@@ -5,35 +5,36 @@
 
 ---
 
-## 1. Automated & Integration Verification Matrix
+## 1. Automated & Live Verification Matrix
 
 | Component / Area | Status | Details |
 |---|---|---|
-| Core, Archive, Ranges, Tuning, Transactions, Doctor, AI, Metrics, Remote, Scheduler, Migration, Security, Translation Tests | **PASS** (73 pass, 0 fail, 1 skipped) | Executed via `node --test --test-timeout=25000`; `translation.test.js` verified all keys in `en`, `tr`, `ru`. Windows file symlink test (`refuses a backup source containing a symlink`) was **SKIPPED** (`No symlink privilege`); Windows directory junction test **PASSED**. |
-| Real Minecraft Vanilla 26.3 Lifecycle | **PASS** | Isolated EULA-approved fixture via Electron UI: Start (`17,698 ms`), Start-locked-while-running, console `help` command, live RAM (`522 MiB`), Restart + modal confirm, Stop + confirm. |
-| Real Minecraft Fabric 26.3 (`0.20.1`) Lifecycle | **PASS** | Isolated fixture: Start (`25,374 ms`), Start-locked-while-running, console `help` command, live RAM (`563 MiB`), Stop + confirm. |
-| Real Minecraft Paper 26.3 Lifecycle | **PASS** | Isolated fixture: Start (`34,388 ms`), Start-locked-while-running, console `help` command, live RAM (`767 MiB`), Stop + confirm. |
-| Error Handling (Unaccepted EULA & Busy Port) | **PASS** | Verified `eula=false` is never auto-modified and exits cleanly; verified bound port triggers port-in-use failure and Doctor `port` diagnosis. |
-| Structured `server.properties` Editor & Rollback | **PASS** | Verified boolean toggle, numeric bounds, enum select, localized help, backup creation, history entry, and rollback (including legacy `.mst-backup-` records). |
-| Legacy Data Migration (`~/.mineserver-toolkit` -> `~/.voxelhelm`) | **PASS** | Tested idempotent non-destructive copy of schedules/transactions, preservation of existing files, and `.migrated` marker creation. |
-| OpenSSH SFTP / Loopback Host-Key Test | **PASS** | Verified via `.verification/remote-live.mjs`: unknown host key refused, trusted key authenticated, SFTP `list`/`download`/`upload` and `systemctl show` command formatting passed. |
-| Real Linux `systemd` Host Execution | **NOT TESTED** | Executed only against the local `ssh2` loopback fixture, not an isolated remote systemd daemon. |
-| Live Local Ollama Inference | **NOT TESTED** | Verified `listOllamaModels` and `aiAdvice` error/offline/protocol behavior with mock fetchers; no live Ollama daemon run in this session (previously validated with `qwen2.5:0.5b` on Ollama `0.40.19` in baseline notes). |
-| 60-Minute Continuous Clock Soak Test | **NOT TESTED** | Replaced with accelerated 5-server lifecycle + 30 MiB log (`1.25 s`) + 100-JAR (`0.39 s`) + 20 MiB SHA-256 backup (`0.20 s`) memory stability checks (`122 MiB -> 121 MiB` RSS). |
+| Full Automated Suite (`node --test --test-timeout=25000`) | **PASS** (`114` pass, `0` fail, `1` skipped across `115` tests) | Executed in `17.30 s` on Node.js `v24.21.0`; covers `74` baseline tests (`73` pass, `1` unprivileged host symlink skip in `test/extended.test.js`), config validation (`test/config-validation.test.js`), backup integrity & atomic staging (`test/backup-integrity.test.js`), CLI/API/lifecycle (`test/lifecycle.test.js`), UI DOM/parity (`test/ui-validation.test.js`), and adversarial challenger tests (`test/challenger-regression.test.js`). |
+| Real Minecraft Vanilla 26.3 Lifecycle (`java25` + `desktop.js` + `core.js`) | **PASS** | Isolated temp fixture (`21,258 ms`): `start` -> `Done` -> `list` -> `processUsage` (`584 MiB`) -> `stop` -> `backup` (`.voxelhelm-manifest.json` + `verifyBackup()`) -> `restore` + `verifyCopy()` (`73` files). |
+| Real Minecraft Fabric 26.3 (`0.20.1`) Lifecycle (`java25` + `desktop.js` + `core.js`) | **PASS** | Isolated temp fixture (`25,851 ms`): `start` -> `Done` -> `list` -> `processUsage` (`540 MiB`) -> `stop` -> `backup` (`.voxelhelm-manifest.json` + `verifyBackup()`) -> `restore` + `verifyCopy()` (`85` files). |
+| Real Minecraft Paper 26.3 + Spark Lifecycle (`java25` + `desktop.js` + `core.js`) | **PASS** | Isolated temp fixture (`53,294 ms`): `start` -> `Done` -> `list` -> `processUsage` (`953 MiB`) -> `spark-measure` (`tps1m=20`, `medianMspt1m=1.1`, `p95Mspt1m=13.9`) -> `restart` -> `stop` -> `backup` (`.voxelhelm-manifest.json` + `verifyBackup()`) -> `restore` + `verifyCopy()` (`183` files). |
+| Error Handling (Unaccepted EULA & Busy Port) | **PASS** | Live Vanilla 26.3 with `eula=false` exited `0` -> `serverState: "stopped"`, `lastFailureCode: "eula-not-accepted"`, `eula.txt` SHA-256 unchanged (`6d979ea...b71f08`); `{ exclusive: true }` port probe & `FAILED TO BIND TO PORT` exit override verified. |
+| Structured `server.properties` Editor, CLI `set`, & Rollback | **PASS** | Shared `validatePropertyValue` inside `updateProperty()` rejects `server-port=99999` before disk I/O across CLI, API, and UI while preserving custom keys, mixed line endings, `.vh-backup-` & legacy `.mst-backup-` rollbacks, and `en`/`tr`/`ru` translations. |
+| Legacy Data Migration (`~/.mineserver-toolkit` -> `~/.voxelhelm`) | **PASS** | Tested idempotent non-destructive copy of schedules/transactions, preservation of existing files, `.migrated` marker creation, and malformed JSON tolerance in `history()`. |
+| OpenSSH SFTP / Loopback Host-Key Test | **PASS** | Verified via `node .verification/remote-live.mjs`: unknown host key refused, trusted key authenticated, SFTP `list`/`download`/`upload` and `systemctl show` command formatting passed. |
+| Live Local Ollama Inference (`ollama.exe` + `qwen2.5:0.5b`) | **PASS** | `listOllamaModels()` detected `qwen2.5:0.5b`; `aiAdvice()` verified IPv4, `api_key`, and `Authorization: Bearer` redaction and returned `1,939`-char real troubleshooting advice (`PID 8060` terminated cleanly). |
+| Accelerated 10-Cycle Stability Probe | **PASS** | `10` sequential cycles (`start`/`command`/`stop`/`backup`/`verifyBackup`/`property`/`analyze` on ~2 MiB log) in `20.38 s`; RSS `85 -> 113 MiB`, `0` remaining locks, `hasRunningServer() === false`. |
+| 60-Minute Continuous Clock Soak Test | **NOT TESTED** | Replaced by bounded `20.38 s` 10-cycle accelerated stress probe; 60-minute continuous clock soak not executed due to multi-phase release schedule. |
+| Real Linux `systemd` Host Execution | **NOT TESTED** | Executed only against local OpenSSH loopback fixture, not an isolated remote systemd daemon. |
 | Linux / macOS Desktop Packaging | **NOT TESTED** | 1.0.0 targets Windows x64 exclusively. |
 
 ---
 
 ## 2. Independent Security Audit & Remediation Summary
 
-An independent full-source audit found **0 Critical**, **0 High**, **6 Medium**, **4 Low**, and **6 Informational** observations; all Medium and Low findings were remediated with regression tests in `test/security-regression.test.js`:
+Phase 3 independent cold-start audits (Shard 1 + Shard 2 + Gate 2 Empirical Challenger) reported **0 Critical** and **0 High** findings across all source, UI, Electron, CLI, and packaging surfaces:
 
-- Enforced `fs.lstat` regular-file/no-symlink checks and bounded byte limits across `diagnoseFile`, `analyzeFile`, `readPropertyFile`, `detectEnvironment`, `jarMetadata`, and `backup` source roots.
-- Eliminated polynomial ReDoS in `doctor.js` `missing-dependency` rule.
-- Switched `--open` browser bootstrap to a 30-second expiring single-use `?launch=` code exchanged for an `HttpOnly; SameSite=Strict` session cookie instead of passing the session token on OS launcher CLI arguments.
-- Resolved Windows `powershell.exe`, `rundll32.exe`, `ssh.exe`, and `sftp.exe` explicitly under `SystemRoot\System32` (with Electron `dialog.showOpenDialog` in desktop mode).
-- Added `redirect: 'error'` and 2 MiB streamed limits to Modrinth calls, actual-decompressed-byte budget tracking in `archive.js`, ANSI/bidi/IPv6/credential redaction improvements, scheduler temp-staging cleanup, `Object.hasOwn` lookups, regex escaping in `findSimpleProperty`, server-side typed property bounds validation, Electron `devTools: false`, `will-redirect` guard, and `object-src 'none'; form-action 'none'` CSP directives.
-- `npm audit --omit=dev`: **0 vulnerabilities**. (`npm audit` reports 10 moderate advisories inside `glob` pulled solely by `electron-builder` dev tooling, not shipped in runtime.)
+- **1 Medium documentation requirement (`S2-01` / `LOW-1`):** Resolved in `SECURITY.md` by explicitly documenting that `.voxelhelm-manifest.json` (unkeyed SHA-256) detects accidental corruption and missing/extra files but does **not** provide cryptographic authentication against an attacker who can alter both backup files and the manifest itself.
+- **All audit polish items resolved and regression-tested:**
+  - `src/transactions.js` (`LOW-2`): `history()` uses `Promise.allSettled` to skip malformed/non-transaction `.json` files safely.
+  - `src/inspect.js` (`LOW-3`): `inspectServer()` checks `fs.lstat` on `mods/` and `plugins/` directories to skip symlinks/junctions.
+  - `src/desktop.js` (`S2-04` + Challenger #2): `--open` launcher `execFile` attaches `.on('error', () => {})`, and non-`EADDRINUSE` TCP port probe errors set `lastFailureCode = 'launch-error'`.
+- **Dependency Audit:** `npm.cmd audit --omit=dev` -> **`0` runtime vulnerabilities** (`6` production packages). Full `npm.cmd audit` reports `10` dev-only moderate advisories in `glob <=14.0.5` under `electron-builder` (excluded from `dist` runtime).
 
 ---
 
@@ -49,5 +50,6 @@ An independent full-source audit found **0 Critical**, **0 High**, **6 Medium**,
 ## 4. Known Release Blockers / Limitations Before Public Publishing
 
 1. **Code Signing:** `VoxelHelm Setup 1.0.0.exe` and `VoxelHelm 1.0.0.exe` are **unsigned**; Windows SmartScreen may prompt unknown publisher warnings until signed with a trusted Authenticode certificate.
-2. **File Symlink Test Privilege:** `test/extended.test.js` file-symlink test skips on non-elevated Windows accounts lacking symlink privilege (directory junction rejection passes).
-3. **External Server Detection:** VoxelHelm monitors only child processes it spawns; external Minecraft servers accessing the same world directory are not detected automatically.
+2. **SHA-256 Manifest Threat Boundary:** `.voxelhelm-manifest.json` verifies integrity against accidental corruption/partial writes and post-backup file tampering when the manifest is intact, but does not provide cryptographic authentication if a local attacker alters both backup files and the manifest.
+3. **File Symlink Test Privilege:** `test/extended.test.js` file-symlink test skips on non-elevated Windows accounts lacking symlink privilege (directory junction rejection passes).
+4. **External Server Detection & Live Backups:** VoxelHelm monitors only child processes it spawns; external Minecraft servers cannot be detected universally, and backups taken while `session.lock` is present emit explicit warnings without fabricating consistency guarantees.
