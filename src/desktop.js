@@ -1,9 +1,10 @@
 import http from 'node:http';
-import { promises as fs } from 'node:fs';
+import net from 'node:net';
+import { promises as fs, lstatSync, readFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { getProcessUsage } from './metrics.js';
 import { createSparkSampler } from './spark.js';
@@ -13,9 +14,20 @@ import { tuningChange, repairDistances } from './tuning.js';
 import { remoteOperation } from './remote.js';
 import { aiAdvice, listOllamaModels } from './ai.js';
 import { compatibleVersions, versionByHash } from './modrinth.js';
-import { resolveJava } from './environment.js';
+import { resolveJavaStrict } from './environment.js';
 import { diagnoseFile, redact } from './doctor.js';
-import { backup, restore, searchModrinth, updateProperty, readPropertyFile, validatePropertyValue } from './core.js';
+import {
+  PROPERTY_SCHEMA,
+  backup,
+  verifyBackup,
+  restore,
+  listBackups,
+  searchModrinth,
+  updateProperty,
+  readPropertyFile,
+  findSimpleProperty,
+  validatePropertyValue,
+} from './core.js';
 import { inspectServer } from './inspect.js';
 import { migrateLegacyData } from './migration.js';
 
@@ -25,6 +37,12 @@ const tokenBuffer = Buffer.from(token, 'utf8');
 let bootstrapCode = null;
 let bootstrapExpiresAt = 0;
 
+const stopTimeoutEnv = Number(process.env.VOXELHELM_STOP_TIMEOUT_MS);
+const DEFAULT_STOP_TIMEOUT_MS =
+  Number.isInteger(stopTimeoutEnv) && stopTimeoutEnv >= 50 && stopTimeoutEnv <= 60_000
+    ? stopTimeoutEnv
+    : 60_000;
+
 let selected = null;
 let child = null;
 let lines = [];
@@ -32,11 +50,234 @@ let started = null;
 let stopping = false;
 let serverState = 'stopped'; // 'stopped' | 'starting' | 'running' | 'stopping' | 'crashed'
 let lastExitCode = null;
+let lastFailureCode = null;
+let activeLock = null;
+let stopTimeoutTimer = null;
 let prev = os.cpus().map((c) => c.times);
 let dialogHandler = null;
 
 export function registerDialogHandler(fn) {
   dialogHandler = typeof fn === 'function' ? fn : null;
+}
+
+function serializePropertySchema() {
+  return {
+    booleanKeys: [...PROPERTY_SCHEMA.booleanKeys],
+    enumValues: PROPERTY_SCHEMA.enumValues,
+    intRanges: PROPERTY_SCHEMA.intRanges,
+  };
+}
+
+function clearStopTimer() {
+  if (stopTimeoutTimer) {
+    clearTimeout(stopTimeoutTimer);
+    stopTimeoutTimer = null;
+  }
+}
+
+function startStopTimeout(proc, prevState) {
+  clearStopTimer();
+  stopTimeoutTimer = setTimeout(() => {
+    stopTimeoutTimer = null;
+    if (child === proc && stopping) {
+      stopping = false;
+      serverState = prevState === 'starting' ? 'starting' : 'running';
+      append('Server did not stop within 60 seconds; stop timed out\n');
+    }
+  }, DEFAULT_STOP_TIMEOUT_MS);
+  stopTimeoutTimer.unref();
+}
+
+function isEulaRejectedFileSync(dir) {
+  try {
+    const eulaPath = path.join(dir, 'eula.txt');
+    const st = lstatSync(eulaPath);
+    if (st.isSymbolicLink() || !st.isFile() || st.size > 65536) return false;
+    const text = readFileSync(eulaPath, 'utf8');
+    const prop = findSimpleProperty(text, 'eula');
+    return prop ? prop.value.trim().toLowerCase() === 'false' : false;
+  } catch {
+    return false;
+  }
+}
+
+async function readServerConfig(dir) {
+  let port = 25565;
+  let host = '0.0.0.0';
+  let levelName = 'world';
+  try {
+    const { contents } = await readPropertyFile(path.join(dir, 'server.properties'));
+    const text = contents.toString('utf8');
+    const portProp = findSimpleProperty(text, 'server-port');
+    if (portProp && /^\d+$/.test(portProp.value.trim())) {
+      const parsedPort = Number(portProp.value.trim());
+      if (parsedPort >= 1 && parsedPort <= 65535) port = parsedPort;
+    }
+    const ipProp = findSimpleProperty(text, 'server-ip');
+    if (ipProp && ipProp.value.trim()) {
+      host = ipProp.value.trim();
+    }
+    const levelProp = findSimpleProperty(text, 'level-name');
+    const rawLevel = levelProp?.value?.trim();
+    if (rawLevel && !/[\\/\0]/.test(rawLevel) && rawLevel !== '.' && rawLevel !== '..') {
+      levelName = rawLevel;
+    }
+  } catch {}
+  return { port, host, levelName };
+}
+
+async function probePortAvailable(port, host) {
+  await new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.unref();
+    probe.once('error', (err) => {
+      probe.close(() => reject(err));
+    });
+    probe.listen({ port, host: host || '0.0.0.0', exclusive: true }, () => {
+      probe.close((closeErr) => (closeErr ? reject(closeErr) : resolve()));
+    });
+  });
+}
+
+async function checkAdvisorySessionLock(dir, levelName) {
+  const lockPath = path.join(dir, levelName, 'session.lock');
+  let st;
+  try {
+    st = await fs.lstat(lockPath);
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    return {
+      code: 'live-server-warning',
+      lockPath,
+      activeLock: false,
+      message: 'World session.lock could not be inspected; external Minecraft processes cannot be universally detected.',
+    };
+  }
+  if (st.isSymbolicLink() || !st.isFile()) return null;
+  let active = false;
+  try {
+    const fh = await fs.open(lockPath, 'r');
+    try {
+      await fh.read(Buffer.alloc(1), 0, 1, 0);
+    } finally {
+      await fh.close();
+    }
+  } catch (err) {
+    if (err.code === 'EBUSY' || err.code === 'EACCES') active = true;
+  }
+  return {
+    code: 'live-server-warning',
+    lockPath,
+    activeLock: active,
+    message: active
+      ? 'World session.lock is actively locked by another process; external processes cannot be universally detected.'
+      : 'World session.lock is present (may belong to a running external server or a previous crash); external processes cannot be universally detected.',
+  };
+}
+
+async function acquireServerLock(dir) {
+  const realDir = await fs.realpath(dir);
+  const lockDir = path.join(stateRoot, 'locks');
+  await fs.mkdir(lockDir, { recursive: true, mode: 0o700 });
+  const lockPath = path.join(lockDir, createHash('sha256').update(realDir).digest('hex') + '.lock');
+  const lockPayload = { pid: process.pid, startedAt: new Date().toISOString() };
+  const serialized = JSON.stringify(lockPayload);
+
+  const tryAcquire = async () => {
+    await fs.writeFile(lockPath, serialized, { flag: 'wx', mode: 0o600, flush: true });
+  };
+
+  try {
+    await tryAcquire();
+  } catch (err) {
+    if (err.code !== 'EEXIST') throw err;
+    let existing;
+    try {
+      existing = JSON.parse(await fs.readFile(lockPath, 'utf8'));
+    } catch {
+      existing = null;
+    }
+    const pid = existing?.pid;
+    if (!Number.isInteger(pid) || pid <= 0) {
+      throw Error('Server folder is already locked by another VoxelHelm process');
+    }
+    let alive = true;
+    try {
+      process.kill(pid, 0);
+    } catch (killErr) {
+      if (killErr.code === 'ESRCH') alive = false;
+    }
+    if (alive) {
+      throw Error('Server folder is already locked by another VoxelHelm process');
+    }
+    try {
+      const verifyParsed = JSON.parse(await fs.readFile(lockPath, 'utf8'));
+      if (verifyParsed?.pid !== existing.pid || verifyParsed?.startedAt !== existing.startedAt) {
+        throw Error('Server folder is already locked by another VoxelHelm process');
+      }
+      await fs.unlink(lockPath);
+    } catch (unlinkErr) {
+      if (unlinkErr.message === 'Server folder is already locked by another VoxelHelm process') throw unlinkErr;
+      if (unlinkErr.code !== 'ENOENT') {
+        throw Error('Server folder is already locked by another VoxelHelm process');
+      }
+    }
+    try {
+      await tryAcquire();
+    } catch (retryErr) {
+      if (retryErr.code === 'EEXIST') {
+        throw Error('Server folder is already locked by another VoxelHelm process');
+      }
+      throw retryErr;
+    }
+  }
+
+  let released = false;
+  let releasePromise = null;
+  const release = () => {
+    if (releasePromise) return releasePromise;
+    releasePromise = (async () => {
+      if (released) return;
+      released = true;
+      if (activeLock?.lockPath === lockPath && activeLock?.startedAt === lockPayload.startedAt) {
+        activeLock = null;
+      }
+      try {
+        const current = JSON.parse(await fs.readFile(lockPath, 'utf8'));
+        if (current?.pid === lockPayload.pid && current?.startedAt === lockPayload.startedAt) {
+          await fs.unlink(lockPath);
+        }
+      } catch (err) {
+        if (err?.code !== 'ENOENT') {
+          await fs.unlink(lockPath).catch(() => {});
+        }
+      }
+    })();
+    return releasePromise;
+  };
+  const releaseSync = () => {
+    if (released) return;
+    released = true;
+    if (activeLock?.lockPath === lockPath && activeLock?.startedAt === lockPayload.startedAt) {
+      activeLock = null;
+    }
+    try {
+      const current = JSON.parse(readFileSync(lockPath, 'utf8'));
+      if (current?.pid === lockPayload.pid && current?.startedAt === lockPayload.startedAt) {
+        unlinkSync(lockPath);
+      }
+    } catch (err) {
+      if (err?.code !== 'ENOENT') {
+        try {
+          unlinkSync(lockPath);
+        } catch {}
+      }
+    }
+  };
+
+  const handle = { lockPath, pid: lockPayload.pid, startedAt: lockPayload.startedAt, release, releaseSync };
+  activeLock = handle;
+  return handle;
 }
 
 function safeTokenEqual(candidate) {
@@ -95,12 +336,13 @@ function append(x) {
 }
 
 let sparkPending = '';
-function appendServerOutput(proc, chunk) {
+function appendServerOutput(proc, chunk, onLine) {
   if (child !== proc) return;
   append(chunk);
   const rows = (sparkPending + chunk).split(/\r?\n/);
   sparkPending = rows.pop().slice(-8192);
   for (const row of rows) {
+    if (onLine) onLine(row);
     if (serverState === 'starting' && /Done \([^)]+\)!|For help, type|Listening on /i.test(row)) {
       serverState = 'running';
     }
@@ -159,7 +401,9 @@ async function apiImpl(action, data) {
     return { language: interfaceLanguage };
   }
   if (action === 'select') {
-    if (child) throw Error('Stop the managed server before switching folders');
+    if (child || serverState === 'starting' || serverState === 'running' || serverState === 'stopping') {
+      throw Error('Stop the managed server before switching folders');
+    }
     let d = data.path;
     if (typeof d !== 'string' || !path.isAbsolute(d)) throw Error('Choose an absolute folder path');
     const st = await fs.lstat(d);
@@ -175,12 +419,33 @@ async function apiImpl(action, data) {
       started = null;
       serverState = 'stopped';
       lastExitCode = null;
+      lastFailureCode = null;
     }
     selected = d;
     return result;
   }
   if (action === 'choose') return nativeChoose('directory');
   if (action === 'choose-file') return nativeChoose('file');
+  if (action === 'properties-schema') return serializePropertySchema();
+  if (action === 'backup-verify') {
+    const target = typeof data.source === 'string' ? data.source : data.path;
+    if (typeof target !== 'string' || !path.isAbsolute(target)) {
+      throw Error('Enter an absolute backup source');
+    }
+    return verifyBackup(target);
+  }
+  if (action === 'backup-list') {
+    const root =
+      typeof data.path === 'string'
+        ? data.path
+        : typeof data.root === 'string'
+        ? data.root
+        : data.destination;
+    if (typeof root !== 'string' || !path.isAbsolute(root)) {
+      throw Error('Choose an absolute backup folder');
+    }
+    return listBackups(root);
+  }
   if (action === 'status') {
     const processAtStart = child;
     const processUsage = processAtStart?.pid ? await getProcessUsage(processAtStart.pid) : null;
@@ -189,6 +454,7 @@ async function apiImpl(action, data) {
       running: !!child,
       serverState: child ? serverState : serverState === 'crashed' ? 'crashed' : 'stopped',
       lastExitCode,
+      lastFailureCode,
       started,
       lines: lines.slice(-250),
       usage: systemUsage(),
@@ -235,6 +501,7 @@ async function apiImpl(action, data) {
   if (action === 'property-history') return transactions().history();
   if (action === 'properties-read') {
     const file = path.join(selected, 'server.properties');
+    const schema = serializePropertySchema();
     try {
       const { contents } = await readPropertyFile(file);
       const entries = [];
@@ -244,9 +511,9 @@ async function apiImpl(action, data) {
         const match = /^([^=: \t\f]+)[ \t\f]*[=:][ \t\f]*(.*)$/.exec(line);
         if (match) entries.push({ key: match[1], value: match[2] });
       }
-      return { exists: true, entries };
+      return { exists: true, entries, schema };
     } catch (error) {
-      if (error.code === 'ENOENT') return { exists: false, entries: [] };
+      if (error.code === 'ENOENT') return { exists: false, entries: [], schema };
       throw error;
     }
   }
@@ -277,45 +544,156 @@ async function apiImpl(action, data) {
     return diagnoseFile(data.path);
   }
   if (action === 'start') {
-    if (child) throw Error('Server is already running');
+    if (child !== null || serverState === 'starting' || serverState === 'running' || serverState === 'stopping') {
+      throw Error('Server is already running');
+    }
     const jar = cleanName(data.jar);
-    const st = await fs.lstat(path.join(selected, jar));
-    if (!st.isFile() || st.isSymbolicLink()) throw Error('JAR must be a regular file');
-    const java = await resolveJava();
-    if (!java || /\.(?:cmd|bat)$/i.test(java)) throw Error('Java executable not found');
-    const proc = spawn(java, ['-jar', jar, 'nogui'], { cwd: selected, stdio: ['pipe', 'pipe', 'pipe'], shell: false });
-    child = proc;
-    started = new Date().toISOString();
-    stopping = false;
-    serverState = 'starting';
-    lastExitCode = null;
-    spark.reset();
-    sparkPending = '';
-    proc.stdout.on('data', (chunk) => appendServerOutput(proc, chunk));
-    proc.stderr.on('data', (chunk) => {
-      if (child === proc) append(chunk);
-    });
-    proc.stdin.on('error', (e) => {
-      if (child === proc) append('Console input error: ' + e.message + '\n');
-    });
-    proc.on('error', (e) => {
-      append('Launch error: ' + e.message + '\n');
-      if (child === proc) {
-        child = null;
-        serverState = 'crashed';
+    let jarStat;
+    try {
+      jarStat = await fs.lstat(path.join(selected, jar));
+    } catch (err) {
+      lastFailureCode = 'corrupt-jar';
+      throw err;
+    }
+    if (!jarStat.isFile() || jarStat.isSymbolicLink()) {
+      lastFailureCode = 'corrupt-jar';
+      throw Error('JAR must be a regular file');
+    }
+
+    let java;
+    try {
+      java = await resolveJavaStrict();
+    } catch (err) {
+      lastFailureCode = 'bad-java';
+      throw err;
+    }
+
+    let lock;
+    try {
+      lock = await acquireServerLock(selected);
+    } catch (err) {
+      lastFailureCode = 'folder-locked';
+      throw err;
+    }
+
+    let proc;
+    try {
+      const cfg = await readServerConfig(selected);
+      const sessionLockWarning = await checkAdvisorySessionLock(selected, cfg.levelName);
+      const warnings = sessionLockWarning ? [sessionLockWarning] : [];
+      if (sessionLockWarning) {
+        append(sessionLockWarning.message + '\n');
       }
-    });
-    proc.on('exit', (code, signal) => {
-      append('Server exited: ' + code + ' ' + (signal || '') + '\n');
-      const unexpected = !stopping && (code !== 0 || Boolean(signal));
-      if (!stopping) append('Unexpected server exit.\n');
-      if (child === proc) {
-        child = null;
-        lastExitCode = code;
-        serverState = unexpected ? 'crashed' : 'stopped';
+
+      try {
+        await probePortAvailable(cfg.port, cfg.host);
+      } catch (err) {
+        if (err.code === 'EADDRINUSE') {
+          lastFailureCode = 'port-in-use';
+          throw Error('The configured server port is already in use');
+        }
+        lastFailureCode = 'launch-error';
+        throw err;
       }
-    });
-    return { ok: true };
+
+      proc = spawn(java, ['-jar', jar, 'nogui'], {
+        cwd: selected,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        shell: false,
+      });
+
+      proc._vhLockRelease = lock.release;
+      proc._vhLockReleaseSync = lock.releaseSync;
+      child = proc;
+      started = new Date().toISOString();
+      stopping = false;
+      serverState = 'starting';
+      lastExitCode = null;
+      lastFailureCode = null;
+      spark.reset();
+      sparkPending = '';
+
+      let eulaRejected = false;
+      let portBindFailed = false;
+      let corruptJarDetected = false;
+      let stderrPending = '';
+
+      const inspectOutputLine = (row) => {
+        if (/You need to agree to the EULA|Failed to load eula\.txt|Go to eula\.txt for more info/i.test(row)) {
+          eulaRejected = true;
+        }
+        if (/FAILED TO BIND TO PORT|Address already in use/i.test(row)) {
+          portBindFailed = true;
+        }
+        if (/Invalid or corrupt jarfile|no main manifest attribute|Unable to access jarfile/i.test(row)) {
+          corruptJarDetected = true;
+        }
+      };
+
+      proc.stdout.on('data', (chunk) => appendServerOutput(proc, chunk, inspectOutputLine));
+      proc.stderr.on('data', (chunk) => {
+        const text = String(chunk);
+        const rows = (stderrPending + text).split(/\r?\n/);
+        stderrPending = rows.pop().slice(-8192);
+        for (const row of rows) {
+          inspectOutputLine(row);
+        }
+        if (child === proc) append(chunk);
+      });
+      proc.stdin.on('error', (e) => {
+        if (child === proc) append('Console input error: ' + e.message + '\n');
+      });
+      proc.on('error', (e) => {
+        clearStopTimer();
+        lock.release();
+        append('Launch error: ' + e.message + '\n');
+        if (child === proc) {
+          child = null;
+          stopping = false;
+          lastFailureCode = 'launch-error';
+          serverState = 'crashed';
+        }
+      });
+      proc.on('exit', (code, signal) => {
+        clearStopTimer();
+        if (sparkPending) inspectOutputLine(sparkPending);
+        if (stderrPending) inspectOutputLine(stderrPending);
+        const wasStopping = stopping;
+        if (!eulaRejected && !wasStopping && !portBindFailed && code === 0 && !signal) {
+          if (isEulaRejectedFileSync(selected)) {
+            eulaRejected = true;
+          }
+        }
+        append('Server exited: ' + code + ' ' + (signal || '') + '\n');
+        lock.release();
+        if (child === proc) {
+          child = null;
+          stopping = false;
+          lastExitCode = code;
+          if (eulaRejected) {
+            serverState = 'stopped';
+            lastFailureCode = 'eula-not-accepted';
+            append('Accept eula.txt manually to start this server\n');
+          } else if (portBindFailed) {
+            serverState = 'crashed';
+            lastFailureCode = 'port-in-use';
+          } else if (!wasStopping && (code !== 0 || Boolean(signal))) {
+            append('Unexpected server exit.\n');
+            serverState = 'crashed';
+            lastFailureCode = corruptJarDetected ? 'corrupt-jar' : 'unexpected-exit';
+          } else {
+            serverState = 'stopped';
+            lastFailureCode = null;
+          }
+        }
+      });
+      return warnings.length ? { ok: true, warnings } : { ok: true };
+    } catch (err) {
+      if (!proc) {
+        await lock.release();
+      }
+      throw err;
+    }
   }
   if (action === 'spark-measure') {
     if (!child || stopping) throw Error('Start the managed server before measuring ticks');
@@ -329,51 +707,154 @@ async function apiImpl(action, data) {
     return { ok: true };
   }
   if (action === 'restart') {
-    if (!child || !child.stdin.writable) throw Error('Server is not running');
+    if (!child || !child.stdin?.writable) throw Error('Server is not running');
     const jar = cleanName(data.jar);
     const previous = child;
+    const prevState = serverState === 'starting' ? 'starting' : 'running';
     stopping = true;
     serverState = 'stopping';
-    const exited = new Promise((resolve) => previous.once('exit', resolve));
-    await writeServerCommand(previous, 'stop');
+    clearStopTimer();
+    const exited = new Promise((resolve) => {
+      if (previous.exitCode !== null || previous.signalCode !== null) resolve();
+      else {
+        previous.once('exit', resolve);
+        previous.once('error', resolve);
+      }
+    });
+    try {
+      await writeServerCommand(previous, 'stop');
+    } catch (err) {
+      if (child === previous) {
+        stopping = false;
+        serverState = prevState;
+      }
+      throw err;
+    }
     let timer;
-    await Promise.race([
-      exited,
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(Error('Server did not stop within 60 seconds; restart cancelled')), 60000);
-      }),
-    ]).finally(() => clearTimeout(timer));
+    try {
+      await Promise.race([
+        exited,
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(Error('Server did not stop within 60 seconds; restart cancelled')),
+            DEFAULT_STOP_TIMEOUT_MS
+          );
+        }),
+      ]);
+    } catch (err) {
+      if (child === previous) {
+        stopping = false;
+        serverState = prevState;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (previous._vhLockRelease) {
+      await previous._vhLockRelease();
+    }
     return apiImpl('start', { jar });
   }
   if (action === 'command') {
-    if (!child || !child.stdin.writable) throw Error('Server is not running');
+    if (!child || !child.stdin?.writable) throw Error('Server is not running');
+    const proc = child;
     const cmd = String(data.command || '');
     if (!cmd || /[\r\n]/.test(cmd) || cmd.length > 1000) throw Error('Invalid command');
-    await writeServerCommand(child, cmd);
-    if (cmd.trim() === 'stop') {
+    const isStopCmd = cmd.trim() === 'stop';
+    const prevState = serverState === 'starting' ? 'starting' : 'running';
+    if (isStopCmd) {
       stopping = true;
       serverState = 'stopping';
+      startStopTimeout(proc, prevState);
+    }
+    try {
+      await writeServerCommand(proc, cmd);
+    } catch (err) {
+      if (isStopCmd) {
+        clearStopTimer();
+        if (child === proc) {
+          stopping = false;
+          serverState = prevState;
+        }
+      }
+      throw err;
     }
     return { ok: true };
   }
   if (action === 'stop') {
-    if (!child || !child.stdin.writable) throw Error('Server is not running');
+    if (!child) throw Error('Server is not running');
+    const proc = child;
+    if (data.force === true) {
+      clearStopTimer();
+      stopping = true;
+      serverState = 'stopping';
+      const exited = new Promise((resolve) => {
+        if (proc.exitCode !== null || proc.signalCode !== null) resolve();
+        else {
+          proc.once('exit', resolve);
+          proc.once('error', resolve);
+        }
+      });
+      try {
+        proc.kill('SIGTERM');
+      } catch {}
+      let killTimer;
+      await Promise.race([
+        exited,
+        new Promise((resolve) => {
+          killTimer = setTimeout(() => {
+            try {
+              proc.kill('SIGKILL');
+            } catch {}
+            resolve();
+          }, 2000);
+        }),
+      ]).finally(() => clearTimeout(killTimer));
+      await exited;
+      if (proc._vhLockRelease) await proc._vhLockRelease();
+      return { ok: true, forced: true };
+    }
+    if (!proc.stdin?.writable) throw Error('Server is not running');
+    const prevState = serverState === 'starting' ? 'starting' : 'running';
     stopping = true;
     serverState = 'stopping';
-    await writeServerCommand(child, 'stop');
+    startStopTimeout(proc, prevState);
+    try {
+      await writeServerCommand(proc, 'stop');
+    } catch (err) {
+      clearStopTimer();
+      if (child === proc) {
+        stopping = false;
+        serverState = prevState;
+      }
+      throw err;
+    }
     return { ok: true };
   }
   if (action === 'backup' || action === 'restore') {
     if (action === 'restore' && (typeof data.source !== 'string' || !path.isAbsolute(data.source))) {
       throw Error('Enter an absolute backup source');
     }
-    if (child) throw Error('Stop the managed server before copying');
+    if (child || serverState === 'starting' || serverState === 'running' || serverState === 'stopping') {
+      throw Error('Stop the managed server before copying');
+    }
     if (typeof data.destination !== 'string' || !path.isAbsolute(data.destination)) {
       throw Error('Enter an absolute new destination path');
     }
-    return {
-      path: action === 'backup' ? await backup(selected, data.destination) : await restore(data.source, data.destination),
-    };
+    const warnings = [];
+    const onWarning = (w) => warnings.push(w);
+    if (action === 'backup') {
+      const backedUp = await backup(selected, data.destination, {
+        onWarning,
+        allowLiveWarning: data.allowLiveWarning === true,
+      });
+      return { path: backedUp, warnings };
+    }
+    const restored = await restore(data.source, data.destination, {
+      allowUnverified: data.allowUnverified === true,
+      onWarning,
+    });
+    return { path: restored, warnings };
   }
   throw Error('Unknown action');
 }
@@ -417,8 +898,56 @@ const scheduleTimer = setInterval(async () => {
 }, 1000);
 scheduleTimer.unref();
 
-export const hasRunningServer = () => !!child || mutationInProgress;
+export const hasRunningServer = () =>
+  !!child || serverState === 'starting' || serverState === 'running' || serverState === 'stopping' || mutationInProgress;
 export const getInterfaceLanguage = () => interfaceLanguage;
+export async function shutdownManagedServer({ timeoutMs = 5000 } = {}) {
+  clearInterval(scheduleTimer);
+  clearStopTimer();
+  const proc = child;
+  if (!proc) {
+    if (activeLock) await activeLock.release();
+    return;
+  }
+  stopping = true;
+  serverState = 'stopping';
+  const exited = new Promise((resolve) => {
+    if (proc.exitCode !== null || proc.signalCode !== null) resolve();
+    else {
+      proc.once('exit', resolve);
+      proc.once('error', resolve);
+    }
+  });
+  try {
+    if (proc.stdin?.writable) {
+      proc.stdin.write('stop\n');
+    } else {
+      proc.kill('SIGTERM');
+    }
+  } catch {
+    try {
+      proc.kill('SIGTERM');
+    } catch {}
+  }
+  let timer;
+  await Promise.race([
+    exited,
+    new Promise((resolve) => {
+      timer = setTimeout(() => {
+        try {
+          proc.kill('SIGKILL');
+        } catch {}
+        resolve();
+      }, timeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
+  await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 500))]);
+  if (proc._vhLockRelease) {
+    await proc._vhLockRelease();
+  } else if (activeLock) {
+    await activeLock.release();
+  }
+}
 export { token };
 
 export const server = http.createServer(async (req, res) => {
@@ -509,13 +1038,13 @@ server.listen(0, '127.0.0.1', () => {
     bootstrapExpiresAt = Date.now() + 30_000;
     const launchUrl = `http://127.0.0.1:${port}/?launch=${bootstrapCode}`;
     console.log(`VoxelHelm: http://127.0.0.1:${port}/ (single-use browser session launched)`);
-    if (process.platform === 'win32') {
-      execFile(windowsSystemExe('rundll32.exe'), ['url.dll,FileProtocolHandler', launchUrl]);
-    } else if (process.platform === 'darwin') {
-      execFile('open', [launchUrl]);
-    } else {
-      execFile('xdg-open', [launchUrl]);
-    }
+    const launcher =
+      process.platform === 'win32'
+        ? execFile(windowsSystemExe('rundll32.exe'), ['url.dll,FileProtocolHandler', launchUrl])
+        : process.platform === 'darwin'
+        ? execFile('open', [launchUrl])
+        : execFile('xdg-open', [launchUrl]);
+    launcher.on('error', () => {});
   } else {
     const url = `http://127.0.0.1:${port}/#${token}`;
     console.log('VoxelHelm: ' + url);
@@ -523,6 +1052,20 @@ server.listen(0, '127.0.0.1', () => {
 });
 
 server.once('close', () => clearInterval(scheduleTimer));
+process.on('exit', () => {
+  if (activeLock) activeLock.releaseSync();
+});
+let terminating = false;
+process.on('SIGTERM', () => {
+  if (terminating) return;
+  terminating = true;
+  Promise.resolve(shutdownManagedServer({ timeoutMs: 2000 }))
+    .catch(() => {})
+    .finally(() => {
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 500).unref();
+    });
+});
 process.on('SIGINT', () => {
   if (hasRunningServer()) {
     console.log('Wait for the operation to finish and stop the server before closing.');

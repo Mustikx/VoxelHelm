@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, session } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { server, token, hasRunningServer, getInterfaceLanguage, registerDialogHandler } from './desktop.js';
+import { server, token, hasRunningServer, getInterfaceLanguage, registerDialogHandler, shutdownManagedServer } from './desktop.js';
 import { technical } from './ui/translation.js';
 
 const appIcon = path.join(path.dirname(fileURLToPath(import.meta.url)), 'assets', 'icon.png');
@@ -59,6 +59,19 @@ app.whenReady().then(async () => {
 
   win.once('ready-to-show', () => win.show());
   await win.loadURL(base + '/#' + token);
+});
+
+let quittingCleanly = false;
+app.on('before-quit', (event) => {
+  if (quittingCleanly || !hasRunningServer()) return;
+  event.preventDefault();
+  quittingCleanly = true;
+  Promise.resolve(shutdownManagedServer({ timeoutMs: 5000 }))
+    .catch(() => {})
+    .finally(() => {
+      server.close();
+      app.quit();
+    });
 });
 
 app.on('window-all-closed', () => {

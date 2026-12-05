@@ -9,27 +9,95 @@ const execute = promisify(execFile);
 const MAX_ENV_LOG_BYTES = 10 * 1024 * 1024;
 const MAX_ROOT_JAR_BYTES = 256 * 1024 * 1024;
 
-export async function resolveJava() {
+export async function verifyJavaExecutable(javaPath) {
+  if (
+    typeof javaPath !== 'string' ||
+    !javaPath.trim() ||
+    !path.isAbsolute(javaPath) ||
+    /\.(?:cmd|bat)$/i.test(javaPath)
+  ) {
+    throw Error('Java executable not found');
+  }
+  try {
+    await fs.access(javaPath, process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK);
+    const st = await fs.stat(javaPath);
+    if (!st.isFile()) throw Error('Java executable not found');
+    const real = await fs.realpath(javaPath);
+    if (/\.(?:cmd|bat)$/i.test(real)) throw Error('Java executable could not be resolved safely');
+  } catch (error) {
+    if (error.message === 'Java executable could not be resolved safely') throw error;
+    throw Error('Java executable not found');
+  }
+  try {
+    await execute(javaPath, ['-version'], { timeout: 5000, windowsHide: true });
+  } catch (error) {
+    throw Error('Java executable failed verification: ' + error.message);
+  }
+  return javaPath;
+}
+
+export async function resolveJava(env = process.env) {
   const executable = process.platform === 'win32' ? 'java.exe' : 'java';
-  const javaHome = process.env.JAVA_HOME?.replace(/^"|"$/g, '');
-  const folders = (process.env.PATH || '').split(path.delimiter).map(folder=>folder.replace(/^"|"$/g, ''));
-  if (javaHome && path.isAbsolute(javaHome)) folders.unshift(path.join(javaHome,'bin'));
+  const javaHome = env.JAVA_HOME?.trim().replace(/^"|"$/g, '');
+  const folders = (env.PATH || '').split(path.delimiter).map(folder => folder.replace(/^"|"$/g, ''));
+  if (javaHome && path.isAbsolute(javaHome)) folders.unshift(path.join(javaHome, 'bin'));
   for (const folder of folders) {
     if (!path.isAbsolute(folder)) continue;
-    const candidate = path.join(folder,executable);
-      try { await fs.access(candidate, process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK); if ((await fs.stat(candidate)).isFile()) {
+    const candidate = path.join(folder, executable);
+    try {
+      await fs.access(candidate, process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK);
+      if ((await fs.stat(candidate)).isFile()) {
+        try {
+          const probe = await execute(candidate, ['-XshowSettings:properties', '-version'], { timeout: 5000, windowsHide: true });
+          const home = /^\s*java\.home\s*=\s*(.+)$/m.exec(probe.stderr + '\n' + probe.stdout)?.[1]?.trim();
+          if (home) {
+            const actual = path.join(home, 'bin', executable);
+            if (path.isAbsolute(home) && (await fs.stat(actual)).isFile()) return actual;
+          }
+        } catch {}
+        return candidate;
+      }
+    } catch {}
+  }
+  return null;
+}
+
+export async function resolveJavaStrict(env = process.env) {
+  const executable = process.platform === 'win32' ? 'java.exe' : 'java';
+  const rawJavaHome = env.JAVA_HOME;
+  if (rawJavaHome !== undefined && rawJavaHome.trim() !== '') {
+    const javaHome = rawJavaHome.trim().replace(/^"|"$/g, '');
+    if (!javaHome || !path.isAbsolute(javaHome)) {
+      throw Error('Configured JAVA_HOME does not contain a valid java executable');
+    }
+    const candidate = path.join(javaHome, 'bin', executable);
+    try {
+      return await verifyJavaExecutable(candidate);
+    } catch {
+      throw Error('Configured JAVA_HOME does not contain a valid java executable');
+    }
+  }
+
+  const folders = (env.PATH || '').split(path.delimiter).map(folder => folder.replace(/^"|"$/g, ''));
+  for (const folder of folders) {
+    if (!path.isAbsolute(folder)) continue;
+    const candidate = path.join(folder, executable);
+    try {
+      await verifyJavaExecutable(candidate);
       try {
-        const probe = await execute(candidate, ['-XshowSettings:properties','-version'], {timeout:5000, windowsHide:true});
+        const probe = await execute(candidate, ['-XshowSettings:properties', '-version'], { timeout: 5000, windowsHide: true });
         const home = /^\s*java\.home\s*=\s*(.+)$/m.exec(probe.stderr + '\n' + probe.stdout)?.[1]?.trim();
         if (home) {
           const actual = path.join(home, 'bin', executable);
-          if (path.isAbsolute(home) && (await fs.stat(actual)).isFile()) return actual;
+          if (path.isAbsolute(home)) {
+            return await verifyJavaExecutable(actual);
+          }
         }
       } catch {}
       return candidate;
-    } } catch {}
+    } catch {}
   }
-  return null;
+  throw Error('Java executable not found');
 }
 
 async function jarVersion(file) {

@@ -198,8 +198,11 @@
               <button id="start" type="button" class="primary" data-i="start"></button>
               <button id="restart" type="button" data-i="restart"></button>
               <button id="stop" type="button" class="danger-outline" data-i="stop"></button>
+              <button id="forceStop" type="button" class="danger-outline" data-i="forceStop" hidden></button>
             </div>
           </div>
+
+          <div id="lifecycleFailure" class="notice-line" role="status" hidden></div>
 
           <div class="console-grid">
             <div class="terminal-shell">
@@ -227,6 +230,9 @@
               <div class="rail-metrics">
                 <div class="rail-item">
                   <div class="rail-label-row"><span data-i="serverStatus"></span><strong id="railStatus">—</strong></div>
+                </div>
+                <div id="railFailureItem" class="rail-item" hidden>
+                  <div class="rail-label-row"><span data-i="lastFailureLabel"></span><strong id="railFailure">—</strong></div>
                 </div>
                 <div class="rail-item">
                   <div class="rail-label-row"><span data-i="jar"></span><strong id="railJar" class="mono-val">—</strong></div>
@@ -510,6 +516,15 @@
                   <select id="propControlEnum" hidden></select>
                   <input id="propControlNum" type="number" hidden>
                   <input id="propertyValue" data-placeholder="propertyValue">
+                  <datalist id="levelTypePresets">
+                    <option value="minecraft:normal"></option>
+                    <option value="minecraft:flat"></option>
+                    <option value="minecraft:large_biomes"></option>
+                    <option value="minecraft:amplified"></option>
+                    <option value="minecraft:single_biome_surface"></option>
+                    <option value="default"></option>
+                    <option value="flat"></option>
+                  </datalist>
                   <div class="row-actions"><button id="propertySave" type="button" class="primary" data-i="propertySave"></button></div>
                 </div>
               </div>
@@ -545,6 +560,7 @@
                 </div>
                 <div class="row-actions"><button id="backup" type="button" class="primary" data-i="backup"></button></div>
               </div>
+              <div id="backupWarnings" class="results structured" aria-live="polite" hidden></div>
               <hr class="divider">
               <div class="form-stack">
                 <label for="source" data-i="source"></label>
@@ -552,7 +568,11 @@
                   <input id="source" data-placeholder="source">
                   <button type="button" data-browse-target="source" data-browse-kind="directory" data-i="browse"></button>
                 </div>
-                <div class="row-actions"><button id="restore" type="button" data-i="restore"></button></div>
+                <div class="row-actions">
+                  <button id="backupVerify" type="button" data-i="backupVerify"></button>
+                  <button id="restore" type="button" data-i="restore"></button>
+                </div>
+                <div id="backupVerifyResult" class="results structured" aria-live="polite" hidden></div>
               </div>
             </div>
 
@@ -574,6 +594,13 @@
                 </div>
               </form>
               <div id="scheduleState" class="results structured" aria-live="polite"></div>
+              <div class="section-block">
+                <div class="section-head-line">
+                  <h2 data-i="backupListTitle"></h2>
+                  <button id="backupListRefresh" type="button" class="ghost-sm" data-i="refresh"></button>
+                </div>
+                <div id="backupList" class="results structured empty" data-empty="backupListEmpty"></div>
+              </div>
             </div>
           </div>
         </section>

@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { backup } from './core.js';
+import { backup } from './backup.js';
 
 const minute = 60_000;
 
@@ -77,22 +77,22 @@ export function createBackupSchedule(settingsDir, clock = Date.now) {
     due() { return plan?.active && clock() >= plan.nextAt; },
     async run() {
       const next = { ...plan };
-      let stage = null;
       try {
         const root = await fs.realpath(next.destination);
         if (path.relative(next.destination, root) || inside(source, root)) throw Error('Backup folder has moved');
         const stamp = new Date(clock()).toISOString().replace(/[:.]/g, '-');
-        stage = await fs.mkdtemp(path.join(root, '.vh-incomplete-'));
-        const copied = await backup(source, path.join(stage, 'snapshot'));
         const completed = path.join(root, 'vh-' + stamp + '-' + randomUUID());
-        await fs.rename(copied, completed);
+        const warnings = [];
+        await backup(source, completed, {
+          onWarning: (warning) => warnings.push(warning?.message || String(warning)),
+        });
         next.lastBackup = completed;
         next.lastSuccessAt = clock();
+        if (warnings.length) next.warning = warnings[0];
+        else delete next.warning;
         delete next.error;
       } catch (error) {
         next.error = error.message;
-      } finally {
-        if (stage) await fs.rm(stage, { recursive: true, force: true }).catch(() => {});
       }
       next.nextAt = clock() + next.minutes * minute;
       plan = next;

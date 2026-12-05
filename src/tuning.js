@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { findSimpleProperty, readPropertyFile, replacePropertyFile } from './core.js';
+import { PROPERTY_SCHEMA, findSimpleProperty, readPropertyFile, replacePropertyFile } from './properties.js';
 
 const freshness = 5 * 60_000;
 const distanceKeys = ['simulation-distance', 'view-distance'];
@@ -49,11 +49,12 @@ export async function repairDistances(server, { key, approval, record } = {}) {
   const changes = [];
   if (Buffer.from(text).equals(contents)) {
     for (const distance of distanceKeys) {
+      const [min, max] = PROPERTY_SCHEMA.intRanges[distance];
       const property = findSimpleProperty(text, distance);
       if (!property || /\\/.test(property.value)) continue;
       const numeric = /^[+-]?\d+$/.test(property.value) ? Number(property.value) : NaN;
-      if (Number.isInteger(numeric) && numeric >= 2 && numeric <= 32) continue;
-      const proposed = Number.isSafeInteger(numeric) ? Math.min(32, Math.max(2, numeric)) : 10;
+      if (Number.isInteger(numeric) && numeric >= min && numeric <= max) continue;
+      const proposed = Number.isSafeInteger(numeric) ? Math.min(max, Math.max(min, numeric)) : 10;
       changes.push({ property, change: { key: distance, current: property.value.slice(0, 100), proposed } });
     }
   }

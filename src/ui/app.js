@@ -3,13 +3,11 @@ import { technical, diagnosis, findingText } from './translation.js';
 
 const $ = (id) => document.getElementById(id);
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const token = location.hash.slice(1) || sessionStorage.vhToken || sessionStorage.mstToken || '';
-if (location.hash) {
-  sessionStorage.vhToken = token;
-  history.replaceState(null, '', location.pathname);
-}
+const continuesProperty = /(?<!\\)(?:\\\\)*\\$/;
 
-let lang = Object.hasOwn(dict, localStorage.lang) ? localStorage.lang : 'tr';
+let token = '';
+let lang =
+  typeof localStorage !== 'undefined' && Object.hasOwn(dict, localStorage.lang) ? localStorage.lang : 'tr';
 let lastInspection = null;
 let lastDiagnosis = null;
 let lastStatus = null;
@@ -27,76 +25,191 @@ const commandHistory = [];
 let historyCursor = -1;
 const perfHistory = [];
 const MAX_PERF_SAMPLES = 40;
+let pollTimer = null;
 
-const BOOLEAN_KEYS = new Set([
-  'pvp',
-  'online-mode',
-  'allow-flight',
-  'allow-nether',
-  'enable-command-block',
-  'spawn-monsters',
-  'spawn-animals',
-  'spawn-npcs',
-  'white-list',
-  'enforce-whitelist',
-  'hardcore',
-  'force-gamemode',
-  'generate-structures',
-  'sync-chunk-writes',
-  'prevent-proxy-connections',
-  'hide-online-players',
-  'enable-status',
-  'enable-jmx-monitoring',
-  'enable-rcon',
-  'enable-query',
-  'accepts-transfers',
-  'broadcast-console-to-ops',
-  'broadcast-rcon-to-ops',
-  'enforce-secure-profile',
-  'log-ips',
-  'require-resource-pack',
-  'snooper-enabled',
-  'use-native-transport',
-]);
+export const DEFAULT_PROPERTY_SCHEMA = Object.freeze({
+  booleanKeys: new Set([
+    'pvp',
+    'online-mode',
+    'allow-flight',
+    'allow-nether',
+    'enable-command-block',
+    'spawn-monsters',
+    'spawn-animals',
+    'spawn-npcs',
+    'white-list',
+    'enforce-whitelist',
+    'hardcore',
+    'force-gamemode',
+    'generate-structures',
+    'sync-chunk-writes',
+    'prevent-proxy-connections',
+    'hide-online-players',
+    'enable-status',
+    'enable-jmx-monitoring',
+    'enable-rcon',
+    'enable-query',
+    'accepts-transfers',
+    'broadcast-console-to-ops',
+    'broadcast-rcon-to-ops',
+    'enforce-secure-profile',
+    'log-ips',
+    'require-resource-pack',
+    'snooper-enabled',
+    'use-native-transport',
+  ]),
+  enumValues: Object.freeze({
+    difficulty: Object.freeze(['peaceful', 'easy', 'normal', 'hard', '0', '1', '2', '3']),
+    gamemode: Object.freeze(['survival', 'creative', 'adventure', 'spectator', '0', '1', '2', '3']),
+  }),
+  intRanges: Object.freeze({
+    'view-distance': Object.freeze([2, 32]),
+    'simulation-distance': Object.freeze([3, 32]),
+    'max-players': Object.freeze([0, 100000]),
+    'server-port': Object.freeze([1, 65535]),
+    'rcon.port': Object.freeze([1, 65535]),
+    'query.port': Object.freeze([1, 65535]),
+    'spawn-protection': Object.freeze([0, 1000]),
+    'max-tick-time': Object.freeze([-1, 600000]),
+    'player-idle-timeout': Object.freeze([0, 10000]),
+    'rate-limit': Object.freeze([0, 10000]),
+    'network-compression-threshold': Object.freeze([-1, 65536]),
+    'entity-broadcast-range-percentage': Object.freeze([10, 1000]),
+    'max-world-size': Object.freeze([1, 29999984]),
+    'op-permission-level': Object.freeze([0, 4]),
+    'function-permission-level': Object.freeze([1, 4]),
+    'max-chained-neighbor-updates': Object.freeze([-1, 10000000]),
+  }),
+});
 
-const ENUM_SCHEMAS = {
-  difficulty: ['peaceful', 'easy', 'normal', 'hard'],
-  gamemode: ['survival', 'creative', 'adventure', 'spectator'],
-  'level-type': [
-    'minecraft:normal',
-    'minecraft:flat',
-    'minecraft:large_biomes',
-    'minecraft:amplified',
-    'minecraft:single_biome_surface',
-    'default',
-    'flat',
-  ],
-};
+export function normalizePropertySchema(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      booleanKeys: new Set(DEFAULT_PROPERTY_SCHEMA.booleanKeys),
+      enumValues: Object.fromEntries(
+        Object.entries(DEFAULT_PROPERTY_SCHEMA.enumValues).map(([k, v]) => [k, [...v]])
+      ),
+      intRanges: Object.fromEntries(
+        Object.entries(DEFAULT_PROPERTY_SCHEMA.intRanges).map(([k, v]) => [k, [...v]])
+      ),
+    };
+  }
+  const booleanKeys = raw.booleanKeys
+    ? new Set(Array.isArray(raw.booleanKeys) ? raw.booleanKeys : [...raw.booleanKeys])
+    : new Set(DEFAULT_PROPERTY_SCHEMA.booleanKeys);
+  const enumValues =
+    raw.enumValues && typeof raw.enumValues === 'object'
+      ? Object.fromEntries(
+          Object.entries(raw.enumValues).map(([k, v]) => [k, Array.isArray(v) ? [...v] : []])
+        )
+      : Object.fromEntries(
+          Object.entries(DEFAULT_PROPERTY_SCHEMA.enumValues).map(([k, v]) => [k, [...v]])
+        );
+  const intRanges =
+    raw.intRanges && typeof raw.intRanges === 'object'
+      ? Object.fromEntries(
+          Object.entries(raw.intRanges).map(([k, v]) => [
+            k,
+            Array.isArray(v) && v.length >= 2 ? [Number(v[0]), Number(v[1])] : [0, 0],
+          ])
+        )
+      : Object.fromEntries(
+          Object.entries(DEFAULT_PROPERTY_SCHEMA.intRanges).map(([k, v]) => [k, [...v]])
+        );
+  return { booleanKeys, enumValues, intRanges };
+}
 
-const INT_SCHEMAS = {
-  'view-distance': [2, 32],
-  'simulation-distance': [3, 32],
-  'max-players': [0, 100000],
-  'server-port': [1, 65535],
-  'rcon.port': [1, 65535],
-  'query.port': [1, 65535],
-  'spawn-protection': [0, 1000],
-  'max-tick-time': [-1, 600000],
-  'player-idle-timeout': [0, 10000],
-  'rate-limit': [0, 10000],
-  'network-compression-threshold': [-1, 65536],
-  'entity-broadcast-range-percentage': [10, 1000],
-  'max-world-size': [1, 29999984],
-  'op-permission-level': [0, 4],
-  'function-permission-level': [1, 4],
-  'max-chained-neighbor-updates': [-1, 10000000],
-};
+let activeSchema = normalizePropertySchema(null);
 
-$('language').value = lang;
-document.body.classList.toggle('light', localStorage.theme === 'light');
+export function getActivePropertySchema() {
+  return activeSchema;
+}
 
-function t(key) {
-  return Object.hasOwn(dict[lang], key) ? dict[lang][key] : key;
+export function setActivePropertySchema(raw) {
+  activeSchema = normalizePropertySchema(raw);
+  if (typeof document !== 'undefined' && $('propertyKey')) {
+    syncTypedEditorControls();
+  }
+  return activeSchema;
+}
+
+function t(key, language = lang) {
+  const table = dict[language] || dict.en;
+  return Object.hasOwn(table, key) ? table[key] : key;
+}
+
+export function getPropertyKind(key, _value, schema = activeSchema) {
+  const cleanKey = (key || '').trim();
+  if (schema.booleanKeys.has(cleanKey)) {
+    return { kind: 'boolean' };
+  }
+  if (Object.hasOwn(schema.enumValues, cleanKey)) {
+    return { kind: 'enum', options: schema.enumValues[cleanKey] };
+  }
+  if (Object.hasOwn(schema.intRanges, cleanKey)) {
+    return { kind: 'number', range: schema.intRanges[cleanKey] };
+  }
+  return { kind: 'string' };
+}
+
+export function validatePropertyValueClient(key, value, schema = activeSchema) {
+  if (
+    typeof key !== 'string' ||
+    !/^[A-Za-z0-9_.-]+$/.test(key) ||
+    typeof value !== 'string' ||
+    value.length > 4096 ||
+    /[\0\r\n]/.test(value) ||
+    continuesProperty.test(value)
+  ) {
+    throw Error('Invalid property key or value');
+  }
+
+  if (schema.booleanKeys.has(key)) {
+    if (value !== 'true' && value !== 'false') throw Error('Invalid boolean property value');
+  } else if (Object.hasOwn(schema.enumValues, key)) {
+    if (!schema.enumValues[key].includes(value)) throw Error('Invalid choice property value');
+  } else if (Object.hasOwn(schema.intRanges, key)) {
+    const [min, max] = schema.intRanges[key];
+    if (!/^-?\d+$/.test(value)) throw Error('Invalid integer property value');
+    const num = Number(value);
+    if (!Number.isSafeInteger(num) || num < min || num > max) {
+      throw Error('Integer property value is outside supported range');
+    }
+  }
+}
+
+export function formatFailureMessage(failureCode, language = lang) {
+  if (!failureCode) return '';
+  const map = {
+    'eula-not-accepted': 'failureEula',
+    'port-in-use': 'failurePort',
+    'bad-java': 'failureJava',
+    'corrupt-jar': 'failureCorruptJar',
+    'folder-locked': 'failureLocked',
+    'launch-error': 'failureLaunch',
+    'unexpected-exit': 'failureUnexpected',
+  };
+  if (Object.hasOwn(map, failureCode)) {
+    return t(map[failureCode], language);
+  }
+  return technical(String(failureCode), language);
+}
+
+export function formatBackupWarnings(warnings, language = lang) {
+  const list = Array.isArray(warnings) ? warnings : warnings ? [warnings] : [];
+  const out = [];
+  for (const item of list) {
+    const code = item && typeof item === 'object' ? item.code : null;
+    const rawMsg = item && typeof item === 'object' ? item.message || '' : String(item || '');
+    if (code === 'live-server-warning' || /session\.lock|live backup/i.test(rawMsg)) {
+      out.push(t('backupLiveWarning', language));
+    } else if (code === 'legacy-unverified-backup' || /legacy backup has no integrity manifest/i.test(rawMsg)) {
+      out.push(t('backupLegacyWarning', language));
+    } else if (rawMsg) {
+      out.push(technical(rawMsg, language));
+    }
+  }
+  return out;
 }
 
 function updateThemeButtonLabel() {
@@ -111,12 +224,17 @@ function updateLifecycleButtons() {
   $('start').disabled = lifecycleBusy || !hasJar || activeRun;
   $('stop').disabled = lifecycleBusy || (state !== 'running' && state !== 'starting');
   $('restart').disabled = lifecycleBusy || !hasJar || (state !== 'running' && state !== 'starting');
+  const forceStopBtn = $('forceStop');
+  if (forceStopBtn) {
+    forceStopBtn.hidden = !activeRun;
+    forceStopBtn.disabled = lifecycleBusy || !activeRun;
+  }
   const canCommand = state === 'running' || state === 'starting';
   $('command').disabled = !canCommand;
   $('send').disabled = !canCommand;
 }
 
-function applyStateIndicators(state) {
+function applyStateIndicators(state, lastFailureCode = lastStatus?.lastFailureCode || null) {
   const labelKey =
     state === 'starting'
       ? 'starting'
@@ -145,6 +263,20 @@ function applyStateIndicators(state) {
     dot.classList.toggle('warn', state === 'starting' || state === 'stopping');
     dot.classList.toggle('danger', state === 'crashed');
   });
+
+  const failureText = formatFailureMessage(lastFailureCode, lang);
+  const failureEl = $('lifecycleFailure');
+  if (failureEl) {
+    failureEl.textContent = failureText;
+    failureEl.hidden = !failureText;
+  }
+  const railFailureItem = $('railFailureItem');
+  const railFailure = $('railFailure');
+  if (railFailureItem && railFailure) {
+    railFailure.textContent = failureText || '—';
+    railFailureItem.hidden = !failureText;
+  }
+
   updateLifecycleButtons();
 }
 
@@ -174,7 +306,7 @@ function translate() {
   renderPerfCharts();
   if (lastStatus) {
     const state = lastStatus.serverState || (lastStatus.running ? 'running' : 'stopped');
-    applyStateIndicators(state);
+    applyStateIndicators(state, lastStatus.lastFailureCode || null);
     $('appmemory').textContent = `${t('appmemory')}: ${Math.round(lastStatus.appMemory / 1048576)} MiB`;
     renderSpark(lastStatus.tickMetrics, lastStatus.running);
     renderSchedule(lastStatus);
@@ -194,8 +326,6 @@ function message(value, tone = 'info') {
   bar.className = `notice-bar tone-${tone}`;
   bar.hidden = false;
 }
-
-$('noticeClose').onclick = () => message('');
 
 async function run(fn, busyBtn = null) {
   if (busyBtn) {
@@ -364,14 +494,6 @@ function updateSelectedIdentity() {
     footerServer.textContent = `· ${folderName}`;
   }
 }
-
-$('copyPath').onclick = () =>
-  run(async () => {
-    if (currentFolderPath && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(currentFolderPath);
-      message(t('pathCopied'), 'success');
-    }
-  });
 
 function renderOverview(x) {
   const emptyBox = $('overviewEmpty');
@@ -646,21 +768,6 @@ function render(x) {
 }
 
 /* Structured server.properties Browser, Descriptions & Typed Control Sync */
-function getPropertyKind(key, value) {
-  const cleanKey = (key || '').trim();
-  const cleanVal = (value || '').trim().toLowerCase();
-  if (BOOLEAN_KEYS.has(cleanKey) || cleanVal === 'true' || cleanVal === 'false') {
-    return { kind: 'boolean' };
-  }
-  if (Object.hasOwn(ENUM_SCHEMAS, cleanKey)) {
-    return { kind: 'enum', options: ENUM_SCHEMAS[cleanKey] };
-  }
-  if (Object.hasOwn(INT_SCHEMAS, cleanKey)) {
-    return { kind: 'number', range: INT_SCHEMAS[cleanKey] };
-  }
-  return { kind: 'string' };
-}
-
 function syncTypedEditorControls() {
   const key = $('propertyKey').value;
   const val = $('propertyValue').value;
@@ -675,7 +782,10 @@ function syncTypedEditorControls() {
 
   const descriptions = propertyDescriptions[lang] || propertyDescriptions.en;
   if (cleanKey && Object.hasOwn(descriptions, cleanKey)) {
-    helpEl.textContent = descriptions[cleanKey];
+    helpEl.textContent = cleanKey === 'level-type' ? `${descriptions[cleanKey]} ${t('levelTypeHint')}` : descriptions[cleanKey];
+    helpEl.hidden = false;
+  } else if (cleanKey === 'level-type') {
+    helpEl.textContent = t('levelTypeHint');
     helpEl.hidden = false;
   } else {
     helpEl.textContent = '';
@@ -686,6 +796,11 @@ function syncTypedEditorControls() {
   enumSel.hidden = true;
   numInput.hidden = true;
   textInput.hidden = false;
+  if (cleanKey === 'level-type') {
+    textInput.setAttribute('list', 'levelTypePresets');
+  } else {
+    textInput.removeAttribute('list');
+  }
 
   if (!cleanKey) {
     badge.textContent = t('propTypeString');
@@ -728,26 +843,6 @@ function syncTypedEditorControls() {
   }
 }
 
-$('propControlBool').querySelectorAll('[data-bool-val]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    $('propertyValue').value = btn.dataset.boolVal;
-    syncTypedEditorControls();
-  });
-});
-
-$('propControlEnum').addEventListener('change', () => {
-  $('propertyValue').value = $('propControlEnum').value;
-});
-
-$('propControlNum').addEventListener('input', () => {
-  $('propertyValue').value = $('propControlNum').value;
-});
-
-$('propertyKey').addEventListener('input', () => {
-  syncTypedEditorControls();
-  renderPropertiesList();
-});
-
 function renderPropertiesList() {
   const container = $('propertiesList');
   container.replaceChildren();
@@ -786,6 +881,14 @@ function renderPropertiesList() {
 async function loadProperties() {
   try {
     const res = await api('properties-read');
+    if (res?.schema) {
+      setActivePropertySchema(res.schema);
+    } else {
+      const schemaRes = await api('properties-schema').catch(() => null);
+      if (schemaRes && (schemaRes.booleanKeys || schemaRes.enumValues || schemaRes.intRanges || schemaRes.schema)) {
+        setActivePropertySchema(schemaRes.schema || schemaRes);
+      }
+    }
     propertyEntries = res?.entries || [];
     if (propertyEntries.length && !$('propertyKey').value.trim()) {
       const first = propertyEntries.find((e) => e.key === 'motd') || propertyEntries[0];
@@ -799,11 +902,6 @@ async function loadProperties() {
     renderPropertiesList();
   }
 }
-
-$('propFilter').addEventListener('input', () => {
-  propFilterText = $('propFilter').value;
-  renderPropertiesList();
-});
 
 async function renderHistory() {
   const entries = await api('property-history');
@@ -904,93 +1002,11 @@ function renderMaintenance(container, result, action, confirmation, applied = ()
   container.append(item);
 }
 
-$('tuningPreview').onclick = () =>
-  run(
-    async () =>
-      renderMaintenance($('tuningResults'), await api('tuning-preview'), 'tuning-apply', 'tuningConfirm'),
-    $('tuningPreview')
-  );
-
-$('repairPreview').onclick = () =>
-  run(async () => {
-    const repairs = await api('repair-preview');
-    const container = $('repairResults');
-    container.replaceChildren();
-    if (!repairs.length) {
-      const note = document.createElement('div');
-      note.className = 'result-meta';
-      note.textContent = t('repairEmpty');
-      container.append(note);
-      return;
-    }
-    for (const repair of repairs) {
-      const row = document.createElement('div');
-      renderMaintenance(row, repair, 'repair-apply', 'repairConfirm', () => container.replaceChildren());
-      container.append(row);
-    }
-  }, $('repairPreview'));
-
-$('historyRefresh').onclick = () => run(renderHistory, $('historyRefresh'));
-
-$('propertySave').onclick = () =>
-  run(async () => {
-    const key = $('propertyKey').value;
-    const value = $('propertyValue').value;
-    if (!(await askConfirm(t('confirmProperty'), `${key} = ${value}`, false))) return;
-    const result = await api('property', { key, value });
-    await renderHistory();
-    await loadProperties();
-    message(result.backup, 'success');
-  }, $('propertySave'));
-
-document.querySelectorAll('[data-prop-preset]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const presetKey = btn.dataset.propPreset;
-    const existing = propertyEntries.find((e) => e.key === presetKey);
-    $('propertyKey').value = presetKey;
-    if (existing) $('propertyValue').value = existing.value;
-    syncTypedEditorControls();
-    renderPropertiesList();
-  });
-});
-
 async function openNativePicker(targetId, kind = 'directory') {
   const action = kind === 'file' ? 'choose-file' : 'choose';
   const x = await api(action);
   if (x?.path) $(targetId).value = x.path;
 }
-
-$('browse').onclick = () => run(() => openNativePicker('folder', 'directory'), $('browse'));
-$('overviewBrowse').onclick = () => run(() => openNativePicker('folder', 'directory'), $('overviewBrowse'));
-document.querySelectorAll('[data-browse-target]').forEach((btn) => {
-  btn.addEventListener('click', () =>
-    run(() => openNativePicker(btn.dataset.browseTarget, btn.dataset.browseKind || 'directory'), btn)
-  );
-});
-
-$('select').onclick = () =>
-  run(async () => {
-    const folderPath = $('folder').value;
-    const inspection = await api('select', { path: folderPath });
-    currentFolderPath = folderPath;
-    $('folder').value = '';
-    $('propertyHistory').replaceChildren();
-    $('tuningResults').replaceChildren();
-    $('repairResults').replaceChildren();
-    $('propertyKey').value = '';
-    $('propertyValue').value = '';
-    render(inspection);
-    if (lastDiagnosis) renderOverview(inspection);
-    renderHistory().catch(() => {});
-    loadProperties().catch(() => {});
-    refreshStatus().catch(() => {});
-  }, $('select'));
-
-$('inspect').onclick = () =>
-  run(async () => {
-    render(await api('inspect'));
-    loadProperties().catch(() => {});
-  }, $('inspect'));
 
 function renderDoctor(report) {
   lastDiagnosis = report;
@@ -1043,60 +1059,6 @@ function renderDoctor(report) {
   if (lastInspection) renderOverview(lastInspection);
 }
 
-$('analyze').onclick = () => run(async () => renderDoctor(await api('analyze')), $('analyze'));
-$('analyzefile').onclick = () =>
-  run(async () => renderDoctor(await api('analyze-file', { path: $('logpath').value })), $('analyzefile'));
-
-$('jar').onchange = () => {
-  $('railJar').textContent = $('jar').value || '—';
-  updateLifecycleButtons();
-};
-
-$('start').onclick = () =>
-  run(async () => {
-    lifecycleBusy = true;
-    updateLifecycleButtons();
-    try {
-      await api('start', { jar: $('jar').value });
-      applyStateIndicators('starting');
-      await refreshStatus();
-    } finally {
-      lifecycleBusy = false;
-      updateLifecycleButtons();
-    }
-  });
-
-$('restart').onclick = () =>
-  run(async () => {
-    if (!(await askConfirm(t('confirmRestart'), $('jar').value || '', true))) return;
-    lifecycleBusy = true;
-    updateLifecycleButtons();
-    applyStateIndicators('stopping');
-    try {
-      await api('restart', { jar: $('jar').value });
-      applyStateIndicators('starting');
-      await refreshStatus();
-    } finally {
-      lifecycleBusy = false;
-      updateLifecycleButtons();
-    }
-  });
-
-$('stop').onclick = () =>
-  run(async () => {
-    if (!(await askConfirm(t('confirmStop'), '', true))) return;
-    lifecycleBusy = true;
-    updateLifecycleButtons();
-    try {
-      await api('stop');
-      applyStateIndicators('stopping');
-      await refreshStatus();
-    } finally {
-      lifecycleBusy = false;
-      updateLifecycleButtons();
-    }
-  });
-
 async function submitCommand() {
   const cmd = $('command').value;
   if (!cmd.trim()) return;
@@ -1108,29 +1070,6 @@ async function submitCommand() {
   historyCursor = -1;
   $('command').value = '';
 }
-
-$('send').onclick = () => run(submitCommand);
-$('command').addEventListener('keydown', (event) => {
-  if (event.key === 'Enter') {
-    event.preventDefault();
-    run(submitCommand);
-  } else if (event.key === 'ArrowUp') {
-    if (!commandHistory.length) return;
-    event.preventDefault();
-    historyCursor = historyCursor < 0 ? commandHistory.length - 1 : Math.max(0, historyCursor - 1);
-    $('command').value = commandHistory[historyCursor];
-  } else if (event.key === 'ArrowDown') {
-    if (historyCursor < 0) return;
-    event.preventDefault();
-    historyCursor += 1;
-    if (historyCursor >= commandHistory.length) {
-      historyCursor = -1;
-      $('command').value = '';
-    } else {
-      $('command').value = commandHistory[historyCursor];
-    }
-  }
-});
 
 function updateConsoleCount() {
   const visible = Math.max(0, allConsoleLines.length - consoleOffset);
@@ -1170,34 +1109,156 @@ function renderConsoleLines() {
   updateConsoleCount();
 }
 
-$('consoleClear').onclick = () => {
-  consoleOffset = allConsoleLines.length;
-  renderConsoleLines();
-};
+function renderBackupWarnings(warnings) {
+  const container = $('backupWarnings');
+  if (!container) return;
+  container.replaceChildren();
+  const formatted = formatBackupWarnings(warnings, lang);
+  if (!formatted.length) {
+    container.hidden = true;
+    return;
+  }
+  for (const text of formatted) {
+    const line = document.createElement('div');
+    line.className = 'notice-line';
+    line.textContent = text;
+    container.append(line);
+  }
+  container.hidden = false;
+}
 
-$('consoleCopy').onclick = () =>
-  run(async () => {
-    const content = lastRenderedConsole;
-    if (content && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(content);
-      message(t('consoleCopied'), 'success');
+function renderBackupVerification(status, error = null) {
+  const container = $('backupVerifyResult');
+  if (!container) return;
+  container.replaceChildren();
+  if (!status && !error) {
+    container.hidden = true;
+    return;
+  }
+
+  const row = document.createElement('div');
+  row.className = 'result-item';
+  const head = document.createElement('div');
+  head.className = 'result-row-head';
+  const group = document.createElement('div');
+  group.className = 'result-title-group';
+
+  if (error) {
+    group.append(createBadge(t('backupCorruptBadge'), 'danger'));
+    head.append(group);
+    row.append(head);
+    const meta = document.createElement('div');
+    meta.className = 'result-meta';
+    meta.textContent = technical(error.message, lang, error.code);
+    row.append(meta);
+    container.append(row);
+    container.hidden = false;
+    return;
+  }
+
+  if (status.verified === true) {
+    group.append(createBadge(t('backupVerifiedBadge'), 'accent'));
+    if (typeof status.files === 'number') {
+      group.append(createBadge(`${status.files} ${t('backupFilesCount')}`, 'subtle'));
     }
-  });
+    head.append(group);
+    row.append(head);
+    if (status.manifest?.createdAt) {
+      const meta = document.createElement('div');
+      meta.className = 'result-meta tabular';
+      meta.textContent = new Date(status.manifest.createdAt).toLocaleString(lang);
+      row.append(meta);
+    }
+  } else {
+    group.append(createBadge(t('backupUnverifiedBadge'), 'warn'));
+    if (typeof status.files === 'number') {
+      group.append(createBadge(`${status.files} ${t('backupFilesCount')}`, 'subtle'));
+    }
+    head.append(group);
+    row.append(head);
+    const warn = document.createElement('div');
+    warn.className = 'result-meta';
+    warn.textContent = t('backupLegacyWarning');
+    row.append(warn);
+  }
 
-$('backup').onclick = () =>
-  run(async () => {
-    const res = await api('backup', { destination: $('destination').value });
-    message(res.path, 'success');
-  }, $('backup'));
+  container.append(row);
+  container.hidden = false;
+}
 
-$('restore').onclick = () =>
-  run(async () => {
-    const res = await api('restore', {
-      source: $('source').value,
-      destination: $('destination').value,
-    });
-    message(res.path, 'success');
-  }, $('restore'));
+async function verifyBackupSource(sourcePath) {
+  try {
+    const result = await api('backup-verify', { source: sourcePath, path: sourcePath });
+    renderBackupVerification(result);
+    return { supported: true, result };
+  } catch (error) {
+    if (error.message === 'Unknown action') {
+      return { supported: false, result: null };
+    }
+    renderBackupVerification(null, error);
+    throw error;
+  }
+}
+
+async function refreshBackupList(rootOverride = null) {
+  const listEl = $('backupList');
+  if (!listEl) return;
+  const root = String(rootOverride ?? $('scheduleDestination')?.value ?? '').trim();
+  listEl.replaceChildren();
+  if (!root) return;
+  try {
+    const items = await api('backup-list', { root, path: root });
+    if (!Array.isArray(items) || !items.length) return;
+    for (const item of items) {
+      const row = document.createElement('div');
+      row.className = 'result-item';
+      const head = document.createElement('div');
+      head.className = 'result-row-head';
+      const group = document.createElement('div');
+      group.className = 'result-title-group';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'result-title mono';
+      nameEl.textContent = item.name || item.path;
+      group.append(nameEl);
+
+      if (item.verified === true) {
+        group.append(createBadge(t('backupVerifiedBadge'), 'accent'));
+      } else {
+        group.append(createBadge(t('backupUnverifiedBadge'), 'warn'));
+      }
+      if (typeof item.files === 'number') {
+        group.append(createBadge(`${item.files} ${t('backupFilesCount')}`, 'subtle'));
+      }
+
+      const useBtn = document.createElement('button');
+      useBtn.type = 'button';
+      useBtn.className = 'ghost-sm';
+      useBtn.textContent = t('backupSelectSource');
+      useBtn.onclick = () => {
+        $('source').value = item.path;
+        renderBackupVerification(item);
+      };
+
+      head.append(group, useBtn);
+      row.append(head);
+
+      const metaParts = [];
+      if (item.createdAt) metaParts.push(new Date(item.createdAt).toLocaleString(lang));
+      if (item.verified !== true) metaParts.push(t('backupLegacyWarning'));
+      if (metaParts.length) {
+        const meta = document.createElement('div');
+        meta.className = 'result-meta';
+        meta.textContent = metaParts.join(' · ');
+        row.append(meta);
+      }
+
+      listEl.append(row);
+    }
+  } catch {
+    // Keep backup list resilient if backend has no backup-list or root doesn't exist
+  }
+}
 
 function renderModrinthResults(items, mode) {
   const container = $('results');
@@ -1244,37 +1305,6 @@ function renderModrinthResults(items, mode) {
     container.append(row);
   }
 }
-
-$('versions').onclick = () =>
-  run(async () => {
-    const listItems = await api('versions', {
-      project: $('query').value,
-      loader: $('loader').value,
-      minecraft: $('mcversion').value,
-    });
-    renderModrinthResults(listItems, 'versions');
-  }, $('versions'));
-
-$('search').onclick = () =>
-  run(async () => {
-    const listItems = await api('search', { query: $('query').value });
-    renderModrinthResults(listItems, 'search');
-  }, $('search'));
-
-$('modsFilter').addEventListener('input', () => {
-  modsFilterText = $('modsFilter').value;
-  if (lastInspection) renderInventory(lastInspection);
-});
-
-document.querySelectorAll('[data-compat-filter]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    compatFilterMode = btn.dataset.compatFilter;
-    document.querySelectorAll('[data-compat-filter]').forEach((other) => {
-      other.classList.toggle('active', other === btn);
-    });
-    if (lastInspection) renderFindings(lastInspection);
-  });
-});
 
 /* Lightweight Honest Performance SVG Charts with Time & Y-Value Axes */
 function svgEl(tag, attrs = {}, text = null) {
@@ -1438,12 +1468,6 @@ function renderSpark(sample, running) {
       : t('sparkHint');
 }
 
-$('sparkMeasure').onclick = () =>
-  run(async () => {
-    await api('spark-measure');
-    renderSpark({ status: 'sampling' }, true);
-  }, $('sparkMeasure'));
-
 async function refreshOllamaModels() {
   const statusEl = $('ollamaStatus');
   const listEl = $('ollamaModels');
@@ -1474,39 +1498,6 @@ async function refreshOllamaModels() {
     listEl.hidden = true;
   }
 }
-
-$('ollamaRefresh').onclick = () => run(refreshOllamaModels, $('ollamaRefresh'));
-$('aiEnabled').onchange = () => {
-  const checked = $('aiEnabled').checked;
-  $('aiFields').disabled = !checked;
-  if (checked) refreshOllamaModels();
-};
-
-$('aiForm').onsubmit = (event) => {
-  event.preventDefault();
-  if (!$('aiEnabled').checked || $('aiSend').disabled) return;
-  run(async () => {
-    $('aiAnswer').textContent = '';
-    $('aiAnswer').hidden = true;
-    $('aiWait').textContent = t('aiWait');
-    $('aiSend').disabled = true;
-    try {
-      const response = await api('ai-advice', {
-        enabled: true,
-        model: $('aiModel').value.trim(),
-        prompt: $('aiPrompt').value,
-        language: lang,
-      });
-      if ($('aiEnabled').checked) {
-        $('aiAnswer').textContent = response.answer;
-        $('aiAnswer').hidden = false;
-      }
-    } finally {
-      $('aiWait').textContent = '';
-      $('aiSend').disabled = false;
-    }
-  });
-};
 
 function runRemote(action, operation) {
   return run(async () => {
@@ -1543,14 +1534,6 @@ function runRemote(action, operation) {
   });
 }
 
-$('remoteList').onclick = () => runRemote('remote-list');
-$('remoteDownload').onclick = () => runRemote('remote-download');
-$('remoteUpload').onclick = () => runRemote('remote-upload');
-for (const operation of ['status', 'start', 'stop', 'restart']) {
-  const id = `remote${operation[0].toUpperCase()}${operation.slice(1)}`;
-  $(id).onclick = () => runRemote('remote-service', operation);
-}
-
 function renderSchedule(status) {
   const plan = status.backupSchedule;
   if (scheduleFolder !== status.selected) {
@@ -1558,6 +1541,7 @@ function renderSchedule(status) {
     $('scheduleDestination').value = plan?.destination ?? '';
     $('scheduleMinutes').value = plan?.minutes ?? 1440;
     $('scheduleManaged').checked = Boolean(plan?.active);
+    if (plan?.destination) refreshBackupList(plan.destination).catch(() => {});
   }
   $('scheduleSave').disabled = !status.selected;
   delete $('scheduleDisable').dataset.runBusy;
@@ -1576,6 +1560,7 @@ function renderSchedule(status) {
     rows.push(t('scheduleOff'));
   }
   if (plan?.lastBackup) rows.push(`${t('scheduleLast')}: ${plan.lastBackup}`);
+  if (plan?.warning) rows.push(formatBackupWarnings([plan.warning], lang)[0]);
   if (plan?.error) rows.push(`${t('error')}: ${technical(plan.error, lang)}`);
 
   for (const text of rows) {
@@ -1586,25 +1571,6 @@ function renderSchedule(status) {
   }
 }
 
-$('scheduleForm').onsubmit = (event) => {
-  event.preventDefault();
-  run(async () => {
-    const backupSchedule = await api('schedule-save', {
-      destination: $('scheduleDestination').value,
-      minutes: $('scheduleMinutes').valueAsNumber,
-      managedOnly: $('scheduleManaged').checked,
-    });
-    renderSchedule({ selected: scheduleFolder, backupSchedule });
-  });
-};
-
-$('scheduleDisable').onclick = () =>
-  run(async () => {
-    await api('schedule-disable');
-    $('scheduleManaged').checked = false;
-    renderSchedule({ selected: scheduleFolder });
-  }, $('scheduleDisable'));
-
 function setPercentBar(id, percent) {
   const el = $(id);
   if (!el) return;
@@ -1612,7 +1578,7 @@ function setPercentBar(id, percent) {
   el.style.setProperty('--pct', `${clamped}%`);
 }
 
-async function refreshStatus() {
+export async function refreshStatus() {
   try {
     const s = await api('status');
     lastStatus = s;
@@ -1620,7 +1586,7 @@ async function refreshStatus() {
     renderSchedule(s);
 
     const state = s.serverState || (s.running ? 'running' : 'stopped');
-    applyStateIndicators(state);
+    applyStateIndicators(state, s.lastFailureCode || null);
 
     const hostCpu = s.usage.cpu;
     const hostRam = s.usage.ram;
@@ -1673,38 +1639,456 @@ async function refreshStatus() {
 
 async function poll() {
   await refreshStatus();
-  setTimeout(poll, 3000);
+  pollTimer = setTimeout(poll, 3000);
 }
 
-$('language').onchange = () => {
-  lang = $('language').value;
-  localStorage.lang = lang;
+export function initApp(options = {}) {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+
+  token =
+    (typeof location !== 'undefined' && location.hash ? location.hash.slice(1) : '') ||
+    (typeof sessionStorage !== 'undefined' ? sessionStorage.vhToken || sessionStorage.mstToken || '' : '');
+  if (typeof location !== 'undefined' && location.hash && typeof sessionStorage !== 'undefined') {
+    sessionStorage.vhToken = token;
+    if (typeof history !== 'undefined' && typeof history.replaceState === 'function') {
+      history.replaceState(null, '', location.pathname);
+    }
+  }
+
+  lang = typeof localStorage !== 'undefined' && Object.hasOwn(dict, localStorage.lang) ? localStorage.lang : 'tr';
+  $('language').value = lang;
+  document.body.classList.toggle('light', typeof localStorage !== 'undefined' && localStorage.theme === 'light');
+
+  $('noticeClose').onclick = () => message('');
+
+  $('copyPath').onclick = () =>
+    run(async () => {
+      if (currentFolderPath && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(currentFolderPath);
+        message(t('pathCopied'), 'success');
+      }
+    });
+
+  $('propControlBool').querySelectorAll('[data-bool-val]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      $('propertyValue').value = btn.dataset.boolVal;
+      syncTypedEditorControls();
+    });
+  });
+
+  $('propControlEnum').addEventListener('change', () => {
+    $('propertyValue').value = $('propControlEnum').value;
+  });
+
+  $('propControlNum').addEventListener('input', () => {
+    $('propertyValue').value = $('propControlNum').value;
+  });
+
+  $('propertyKey').addEventListener('input', () => {
+    syncTypedEditorControls();
+    renderPropertiesList();
+  });
+
+  $('propFilter').addEventListener('input', () => {
+    propFilterText = $('propFilter').value;
+    renderPropertiesList();
+  });
+
+  $('tuningPreview').onclick = () =>
+    run(
+      async () =>
+        renderMaintenance($('tuningResults'), await api('tuning-preview'), 'tuning-apply', 'tuningConfirm'),
+      $('tuningPreview')
+    );
+
+  $('repairPreview').onclick = () =>
+    run(async () => {
+      const repairs = await api('repair-preview');
+      const container = $('repairResults');
+      container.replaceChildren();
+      if (!repairs.length) {
+        const note = document.createElement('div');
+        note.className = 'result-meta';
+        note.textContent = t('repairEmpty');
+        container.append(note);
+        return;
+      }
+      for (const repair of repairs) {
+        const row = document.createElement('div');
+        renderMaintenance(row, repair, 'repair-apply', 'repairConfirm', () => container.replaceChildren());
+        container.append(row);
+      }
+    }, $('repairPreview'));
+
+  $('historyRefresh').onclick = () => run(renderHistory, $('historyRefresh'));
+
+  $('propertySave').onclick = () =>
+    run(async () => {
+      const key = $('propertyKey').value.trim();
+      const numInput = $('propControlNum');
+      if (!numInput.hidden && numInput.validity?.badInput) {
+        throw Error('Invalid integer property value');
+      }
+      const value = $('propertyValue').value;
+      validatePropertyValueClient(key, value);
+      if (!(await askConfirm(t('confirmProperty'), `${key} = ${value}`, false))) return;
+      const result = await api('property', { key, value });
+      await renderHistory();
+      await loadProperties();
+      message(result.backup, 'success');
+    }, $('propertySave'));
+
+  document.querySelectorAll('[data-prop-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const presetKey = btn.dataset.propPreset;
+      const existing = propertyEntries.find((e) => e.key === presetKey);
+      $('propertyKey').value = presetKey;
+      if (existing) $('propertyValue').value = existing.value;
+      syncTypedEditorControls();
+      renderPropertiesList();
+    });
+  });
+
+  $('browse').onclick = () => run(() => openNativePicker('folder', 'directory'), $('browse'));
+  $('overviewBrowse').onclick = () => run(() => openNativePicker('folder', 'directory'), $('overviewBrowse'));
+  document.querySelectorAll('[data-browse-target]').forEach((btn) => {
+    btn.addEventListener('click', () =>
+      run(() => openNativePicker(btn.dataset.browseTarget, btn.dataset.browseKind || 'directory'), btn)
+    );
+  });
+
+  $('select').onclick = () =>
+    run(async () => {
+      const folderPath = $('folder').value;
+      const inspection = await api('select', { path: folderPath });
+      currentFolderPath = folderPath;
+      $('folder').value = '';
+      $('propertyHistory').replaceChildren();
+      $('tuningResults').replaceChildren();
+      $('repairResults').replaceChildren();
+      $('propertyKey').value = '';
+      $('propertyValue').value = '';
+      render(inspection);
+      if (lastDiagnosis) renderOverview(inspection);
+      renderHistory().catch(() => {});
+      loadProperties().catch(() => {});
+      refreshStatus().catch(() => {});
+    }, $('select'));
+
+  $('inspect').onclick = () =>
+    run(async () => {
+      render(await api('inspect'));
+      loadProperties().catch(() => {});
+    }, $('inspect'));
+
+  $('analyze').onclick = () => run(async () => renderDoctor(await api('analyze')), $('analyze'));
+  $('analyzefile').onclick = () =>
+    run(async () => renderDoctor(await api('analyze-file', { path: $('logpath').value })), $('analyzefile'));
+
+  $('jar').onchange = () => {
+    $('railJar').textContent = $('jar').value || '—';
+    updateLifecycleButtons();
+  };
+
+  $('start').onclick = () =>
+    run(async () => {
+      lifecycleBusy = true;
+      updateLifecycleButtons();
+      try {
+        await api('start', { jar: $('jar').value });
+        applyStateIndicators('starting', null);
+      } finally {
+        lifecycleBusy = false;
+        updateLifecycleButtons();
+        refreshStatus().catch(() => {});
+      }
+    });
+
+  $('restart').onclick = () =>
+    run(async () => {
+      if (!(await askConfirm(t('confirmRestart'), $('jar').value || '', true))) return;
+      lifecycleBusy = true;
+      updateLifecycleButtons();
+      applyStateIndicators('stopping', null);
+      try {
+        await api('restart', { jar: $('jar').value });
+        applyStateIndicators('starting', null);
+      } finally {
+        lifecycleBusy = false;
+        updateLifecycleButtons();
+        refreshStatus().catch(() => {});
+      }
+    });
+
+  $('stop').onclick = () =>
+    run(async () => {
+      if (!(await askConfirm(t('confirmStop'), '', true))) return;
+      lifecycleBusy = true;
+      updateLifecycleButtons();
+      try {
+        await api('stop');
+        applyStateIndicators('stopping', null);
+      } finally {
+        lifecycleBusy = false;
+        updateLifecycleButtons();
+        refreshStatus().catch(() => {});
+      }
+    });
+
+  if ($('forceStop')) {
+    $('forceStop').onclick = () =>
+      run(async () => {
+        if (!(await askConfirm(t('confirmStop'), t('forceStop'), true))) return;
+        lifecycleBusy = true;
+        updateLifecycleButtons();
+        try {
+          await api('stop', { force: true });
+          applyStateIndicators('stopping', null);
+        } finally {
+          lifecycleBusy = false;
+          updateLifecycleButtons();
+          refreshStatus().catch(() => {});
+        }
+      });
+  }
+
+  $('send').onclick = () => run(submitCommand);
+  $('command').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      run(submitCommand);
+    } else if (event.key === 'ArrowUp') {
+      if (!commandHistory.length) return;
+      event.preventDefault();
+      historyCursor = historyCursor < 0 ? commandHistory.length - 1 : Math.max(0, historyCursor - 1);
+      $('command').value = commandHistory[historyCursor];
+    } else if (event.key === 'ArrowDown') {
+      if (historyCursor < 0) return;
+      event.preventDefault();
+      historyCursor += 1;
+      if (historyCursor >= commandHistory.length) {
+        historyCursor = -1;
+        $('command').value = '';
+      } else {
+        $('command').value = commandHistory[historyCursor];
+      }
+    }
+  });
+
+  $('consoleClear').onclick = () => {
+    consoleOffset = allConsoleLines.length;
+    renderConsoleLines();
+  };
+
+  $('consoleCopy').onclick = () =>
+    run(async () => {
+      const content = lastRenderedConsole;
+      if (content && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(content);
+        message(t('consoleCopied'), 'success');
+      }
+    });
+
+  $('backup').onclick = () =>
+    run(async () => {
+      renderBackupWarnings([]);
+      const res = await api('backup', { destination: $('destination').value });
+      const warnings = formatBackupWarnings(res?.warnings || (res?.warning ? [res.warning] : []), lang);
+      renderBackupWarnings(warnings);
+      message(warnings.length ? `${res.path} · ${warnings[0]}` : res.path, warnings.length ? 'info' : 'success');
+      refreshBackupList().catch(() => {});
+    }, $('backup'));
+
+  if ($('source')) {
+    $('source').addEventListener('input', () => {
+      renderBackupVerification(null, null);
+    });
+  }
+
+  if ($('backupVerify')) {
+    $('backupVerify').onclick = () =>
+      run(async () => {
+        await verifyBackupSource($('source').value);
+      }, $('backupVerify'));
+  }
+
+  $('restore').onclick = () =>
+    run(async () => {
+      renderBackupWarnings([]);
+      const source = $('source').value;
+      const destination = $('destination').value;
+      const check = await verifyBackupSource(source);
+      let res;
+      if (check.supported) {
+        if (check.result?.verified === false && check.result?.legacy === true) {
+          const ok = await askConfirm(t('confirmLegacyRestore'), `${t('backupLegacyWarning')}\n${source}`, true);
+          if (!ok) return;
+          res = await api('restore', { source, destination, allowUnverified: true });
+        } else {
+          res = await api('restore', { source, destination });
+        }
+      } else {
+        try {
+          res = await api('restore', { source, destination });
+        } catch (err) {
+          if (err.message === 'Unverified legacy backup requires explicit confirmation') {
+            renderBackupVerification({ verified: false, legacy: true });
+            const ok = await askConfirm(t('confirmLegacyRestore'), `${t('backupLegacyWarning')}\n${source}`, true);
+            if (!ok) return;
+            res = await api('restore', { source, destination, allowUnverified: true });
+          } else {
+            throw err;
+          }
+        }
+      }
+      const warnings = formatBackupWarnings(res?.warnings || (res?.warning ? [res.warning] : []), lang);
+      renderBackupWarnings(warnings);
+      message(warnings.length ? `${res.path} · ${warnings[0]}` : res.path, warnings.length ? 'info' : 'success');
+    }, $('restore'));
+
+  if ($('backupListRefresh')) {
+    $('backupListRefresh').onclick = () => run(() => refreshBackupList(), $('backupListRefresh'));
+  }
+
+  $('versions').onclick = () =>
+    run(async () => {
+      const listItems = await api('versions', {
+        project: $('query').value,
+        loader: $('loader').value,
+        minecraft: $('mcversion').value,
+      });
+      renderModrinthResults(listItems, 'versions');
+    }, $('versions'));
+
+  $('search').onclick = () =>
+    run(async () => {
+      const listItems = await api('search', { query: $('query').value });
+      renderModrinthResults(listItems, 'search');
+    }, $('search'));
+
+  $('modsFilter').addEventListener('input', () => {
+    modsFilterText = $('modsFilter').value;
+    if (lastInspection) renderInventory(lastInspection);
+  });
+
+  document.querySelectorAll('[data-compat-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      compatFilterMode = btn.dataset.compatFilter;
+      document.querySelectorAll('[data-compat-filter]').forEach((other) => {
+        other.classList.toggle('active', other === btn);
+      });
+      if (lastInspection) renderFindings(lastInspection);
+    });
+  });
+
+  $('sparkMeasure').onclick = () =>
+    run(async () => {
+      await api('spark-measure');
+      renderSpark({ status: 'sampling' }, true);
+    }, $('sparkMeasure'));
+
+  $('ollamaRefresh').onclick = () => run(refreshOllamaModels, $('ollamaRefresh'));
+  $('aiEnabled').onchange = () => {
+    const checked = $('aiEnabled').checked;
+    $('aiFields').disabled = !checked;
+    if (checked) refreshOllamaModels();
+  };
+
+  $('aiForm').onsubmit = (event) => {
+    event.preventDefault();
+    if (!$('aiEnabled').checked || $('aiSend').disabled) return;
+    run(async () => {
+      $('aiAnswer').textContent = '';
+      $('aiAnswer').hidden = true;
+      $('aiWait').textContent = t('aiWait');
+      $('aiSend').disabled = true;
+      try {
+        const response = await api('ai-advice', {
+          enabled: true,
+          model: $('aiModel').value.trim(),
+          prompt: $('aiPrompt').value,
+          language: lang,
+        });
+        if ($('aiEnabled').checked) {
+          $('aiAnswer').textContent = response.answer;
+          $('aiAnswer').hidden = false;
+        }
+      } finally {
+        $('aiWait').textContent = '';
+        $('aiSend').disabled = false;
+      }
+    });
+  };
+
+  $('remoteList').onclick = () => runRemote('remote-list');
+  $('remoteDownload').onclick = () => runRemote('remote-download');
+  $('remoteUpload').onclick = () => runRemote('remote-upload');
+  for (const operation of ['status', 'start', 'stop', 'restart']) {
+    const id = `remote${operation[0].toUpperCase()}${operation.slice(1)}`;
+    $(id).onclick = () => runRemote('remote-service', operation);
+  }
+
+  $('scheduleForm').onsubmit = (event) => {
+    event.preventDefault();
+    run(async () => {
+      const backupSchedule = await api('schedule-save', {
+        destination: $('scheduleDestination').value,
+        minutes: $('scheduleMinutes').valueAsNumber,
+        managedOnly: $('scheduleManaged').checked,
+      });
+      renderSchedule({ selected: scheduleFolder, backupSchedule });
+      refreshBackupList(backupSchedule?.destination).catch(() => {});
+    });
+  };
+
+  $('scheduleDisable').onclick = () =>
+    run(async () => {
+      await api('schedule-disable');
+      $('scheduleManaged').checked = false;
+      renderSchedule({ selected: scheduleFolder });
+    }, $('scheduleDisable'));
+
+  $('language').onchange = () => {
+    lang = $('language').value;
+    if (typeof localStorage !== 'undefined') localStorage.lang = lang;
+    translate();
+    api('language', { language: lang }).catch(() => {});
+    if (lastInspection) render(lastInspection);
+    if (lastDiagnosis) renderDoctor(lastDiagnosis);
+    if ($('propertyHistory').textContent) run(renderHistory);
+  };
+
+  $('theme').onclick = () => {
+    document.body.classList.toggle('light');
+    if (typeof localStorage !== 'undefined') {
+      localStorage.theme = document.body.classList.contains('light') ? 'light' : 'dark';
+    }
+    updateThemeButtonLabel();
+  };
+
+  for (const button of document.querySelectorAll('[data-page]')) {
+    button.addEventListener('click', () => switchPage(button.dataset.page));
+  }
+
+  document.querySelectorAll('[data-jump]').forEach((btn) => {
+    btn.addEventListener('click', () => switchPage(btn.dataset.jump));
+  });
+
+  $('collapse').onclick = () => {
+    const collapsed = $('shell').classList.toggle('collapsed');
+    $('collapse').setAttribute('aria-expanded', String(!collapsed));
+  };
+
   translate();
   api('language', { language: lang }).catch(() => {});
-  if (lastInspection) render(lastInspection);
-  if (lastDiagnosis) renderDoctor(lastDiagnosis);
-  if ($('propertyHistory').textContent) run(renderHistory);
-};
-
-$('theme').onclick = () => {
-  document.body.classList.toggle('light');
-  localStorage.theme = document.body.classList.contains('light') ? 'light' : 'dark';
-  updateThemeButtonLabel();
-};
-
-for (const button of document.querySelectorAll('[data-page]')) {
-  button.addEventListener('click', () => switchPage(button.dataset.page));
+  if (options.poll !== false) {
+    poll();
+  }
 }
 
-document.querySelectorAll('[data-jump]').forEach((btn) => {
-  btn.addEventListener('click', () => switchPage(btn.dataset.jump));
-});
-
-$('collapse').onclick = () => {
-  const collapsed = $('shell').classList.toggle('collapsed');
-  $('collapse').setAttribute('aria-expanded', String(!collapsed));
-};
-
-translate();
-api('language', { language: lang }).catch(() => {});
-poll();
+if (typeof document !== 'undefined' && typeof globalThis.__VH_MANUAL_INIT__ === 'undefined') {
+  initApp();
+}

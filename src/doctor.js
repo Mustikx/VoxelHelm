@@ -37,7 +37,8 @@ const rules = [
   ['disk', /No space left on device|There is not enough space on the disk/i, 'high', 'The operating system reports insufficient disk space.', 'Free space and verify the world and backup before restarting.'],
   ['watchdog', /A single server tick took|Watchdog detected/i, 'medium', 'The server watchdog reported a stalled tick.', 'Inspect the thread dump and profile the implicated plugin, mod or world operation.'],
   ['plugin', /Could not load .*plugin|Failed to load plugin/i, 'medium', 'A plugin failed to load.', 'Inspect the following exception and check the plugin requirements.'],
-  ['lag', /Can.t keep up!|Can.t keep up, /i, 'medium', 'The server reports it is falling behind.', 'Profile tick times and investigate world generation, entities, mods and plugins.']
+  ['lag', /Can.t keep up!|Can.t keep up, /i, 'medium', 'The server reports it is falling behind.', 'Profile tick times and investigate world generation, entities, mods and plugins.'],
+  ['eula', /You need to agree to the EULA|Failed to load eula\.txt|Go to eula\.txt for more info/i, 'high', 'The Minecraft EULA has not been accepted.', 'Review the Mojang EULA and accept eula.txt manually if you agree.']
 ];
 
 export async function diagnoseFile(file) {

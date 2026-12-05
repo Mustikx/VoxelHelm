@@ -45,7 +45,10 @@ export function propertyTransactions(root, server) {
       let names;
       try { names = await fs.readdir(directory); }
       catch (error) { if (error.code === 'ENOENT') return []; throw error; }
-      const entries = await Promise.all(names.filter(name => name.endsWith('.json')).map(name => get(name.slice(0, -5))));
+      const settled = await Promise.allSettled(
+        names.filter(name => name.endsWith('.json')).map(name => get(name.slice(0, -5)))
+      );
+      const entries = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
       const current = await readPropertyFile(file).then(({ contents }) => digest(contents)).catch(() => null);
       return entries.sort((a, b) => b.at - a.at).map(({ id, key, reverses, at, after }) => ({
         id, key, reverses, at, canUndo: current === after,
