@@ -1,0 +1,24 @@
+import {app,BrowserWindow,dialog,session} from 'electron';
+import { server, token, hasRunningServer, getInterfaceLanguage } from './desktop.js';
+import { technical } from './ui/translation.js';
+let win;
+app.whenReady().then(async()=>{
+ if(!server.listening)await new Promise(resolve=>server.once('listening',resolve));
+ const base=`http://127.0.0.1:${server.address().port}`;
+ session.defaultSession.setPermissionRequestHandler((_webContents,_permission,callback)=>callback(false));
+ win=new BrowserWindow({width:1200,height:850,minWidth:760,minHeight:600,show:false,title:'MineServer Toolkit',webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}});
+ win.removeMenu();win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+ win.webContents.on('will-navigate',event=>event.preventDefault());
+ win.webContents.on('will-attach-webview',event=>event.preventDefault());
+ win.on('close',event=>{
+  if(!hasRunningServer())return;
+  event.preventDefault();
+  const language=getInterfaceLanguage();
+  dialog.showMessageBox(win,{type:'warning',
+   message:technical('Wait for the current operation to finish and stop the managed server before closing MineServer Toolkit.',language),
+   buttons:[language==='tr'?'Tamam':language==='ru'?'ОК':'OK'],
+  });
+ });
+ win.once('ready-to-show',()=>win.show());await win.loadURL(base+'/#'+token);
+});
+app.on('window-all-closed',()=>{server.close();app.quit()});

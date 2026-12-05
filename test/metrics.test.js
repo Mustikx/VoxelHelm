@@ -1,0 +1,3 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {spawn} from 'node:child_process';import {getProcessUsage} from '../src/metrics.js';
+test('reports process CPU and resident memory and handles exit',async t=>{const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)']);t.after(()=>child.kill());await new Promise(r=>setTimeout(r,300));const value=await getProcessUsage(child.pid);assert.ok(value&&value.pid===child.pid&&value.memory>0&&value.cpu>=0);child.kill();await new Promise(r=>child.once('exit',r));assert.equal(await getProcessUsage(child.pid),null)});
+test('unavailable sampler yields no fabricated value',async()=>{assert.equal(await getProcessUsage(42,async()=>{throw Error('no process')}),null)});

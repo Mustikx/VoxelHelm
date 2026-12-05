@@ -1,0 +1,67 @@
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { findSimpleProperty, readPropertyFile, replacePropertyFile } from './core.js';
+
+const freshness = 5 * 60_000;
+const distanceKeys = ['simulation-distance', 'view-distance'];
+
+export function recommendTuning(text, metrics, now = Date.now()) {
+  if (metrics?.status !== 'ready' || !Number.isFinite(metrics.measuredAt) ||
+      now < metrics.measuredAt || now - metrics.measuredAt > freshness) return { reason: 'tuningNeedsSample' };
+  const { tps1m, medianMspt1m, p95Mspt1m } = metrics;
+  if (!Number.isFinite(tps1m) || !Number.isFinite(p95Mspt1m) || !Number.isFinite(medianMspt1m)) {
+    return { reason: 'tuningNeedsSample' };
+  }
+  if (tps1m >= 19.5 || p95Mspt1m < 50) return { reason: 'tuningNoPressure' };
+  const key = medianMspt1m >= 45 ? distanceKeys[0] : distanceKeys[1];
+  const limit = key === 'simulation-distance' ? 6 : 8;
+  const property = findSimpleProperty(text, key);
+  if (!property || !/^\d+$/.test(property.value)) return { reason: 'tuningNoSafeChange' };
+  const current = Number(property.value);
+  if (current <= limit || current > 32) return { reason: 'tuningNoSafeChange' };
+  return { key, current, proposed: Math.max(limit, current - 2), property };
+}
+
+export async function tuningChange(server, metrics, { approval, record } = {}) {
+  const file = path.join(server, 'server.properties');
+  const { contents } = await readPropertyFile(file);
+  const text = contents.toString('utf8');
+  if (!Buffer.from(text).equals(contents)) return { reason: 'tuningNoSafeChange' };
+  const { property, reason, ...change } = recommendTuning(text, metrics);
+  if (!property) return { reason };
+  return previewOrApply(server, contents, text, property, change, ['tuning', metrics.measuredAt], { approval, record });
+}
+
+async function previewOrApply(server, contents, text, property, change, context, { approval, record }) {
+  const ticket = createHash('sha256').update(server).update('\0').update(contents)
+    .update(JSON.stringify([context, change.key, change.proposed])).digest('hex');
+  if (approval === undefined) return { ...change, ticket };
+  if (ticket !== approval) throw Error('The preview is stale; inspect the current recommendation');
+  const rows = text.split(/(\r\n|\n|\r)/);
+  rows[property.index] = property.prefix + change.proposed;
+  const backup = await replacePropertyFile(path.join(server, 'server.properties'), contents, Buffer.from(rows.join('')), record(change.key));
+  return { backup };
+}
+
+export async function repairDistances(server, { key, approval, record } = {}) {
+  const { contents } = await readPropertyFile(path.join(server, 'server.properties'));
+  const text = contents.toString('utf8');
+  const changes = [];
+  if (Buffer.from(text).equals(contents)) {
+    for (const distance of distanceKeys) {
+      const property = findSimpleProperty(text, distance);
+      if (!property || /\\/.test(property.value)) continue;
+      const numeric = /^[+-]?\d+$/.test(property.value) ? Number(property.value) : NaN;
+      if (Number.isInteger(numeric) && numeric >= 2 && numeric <= 32) continue;
+      const proposed = Number.isSafeInteger(numeric) ? Math.min(32, Math.max(2, numeric)) : 10;
+      changes.push({ property, change: { key: distance, current: property.value.slice(0, 100), proposed } });
+    }
+  }
+  if (approval === undefined) {
+    return Promise.all(changes.map(({ property, change }) =>
+      previewOrApply(server, contents, text, property, change, 'repair', {})));
+  }
+  const candidate = changes.find(({ change }) => change.key === key);
+  if (!candidate) throw Error('The repair no longer applies; inspect the current configuration');
+  return previewOrApply(server, contents, text, candidate.property, candidate.change, 'repair', { approval, record });
+}
