@@ -997,6 +997,10 @@ fieldset:disabled {
   gap: 16px;
 }
 
+.chart-grid.three-charts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .chart-box {
   background: var(--bg-sidebar);
   gap: 8px;
@@ -1004,11 +1008,25 @@ fieldset:disabled {
 
 .perf-chart {
   width: 100%;
-  height: 96px;
+  height: 112px;
   display: block;
   background: var(--bg-app);
   border: 1px solid var(--border-subtle);
   border-radius: 4px;
+}
+
+.chart-axis-text {
+  fill: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
+
+.chart-axis-text.end {
+  text-anchor: end;
+}
+
+.chart-axis-text.mid {
+  text-anchor: middle;
 }
 
 body.light .perf-chart {
@@ -1043,7 +1061,7 @@ body.light .perf-chart {
 .chart-empty {
   display: grid;
   place-items: center;
-  height: 96px;
+  height: 112px;
   padding: 12px;
   text-align: center;
   font-size: 12px;
@@ -1244,7 +1262,8 @@ body.light .perf-chart {
   color: var(--text-secondary);
 }
 
-#console {
+#console,
+.console-output {
   margin: 0;
   padding: 12px 14px;
   height: clamp(320px, 52vh, 540px);
@@ -1261,6 +1280,45 @@ body.light .perf-chart {
 #console:empty::before {
   content: attr(data-empty-text);
   color: var(--text-muted);
+}
+
+.log-line {
+  padding: 0 0 1px 6px;
+  border-left: 2px solid transparent;
+}
+
+.log-line.log-info {
+  color: #e5e9f0;
+}
+
+.log-line.log-warn {
+  color: #e8bf6a;
+  border-left-color: #d4a14b;
+}
+
+.log-line.log-error {
+  color: #f28b8b;
+  border-left-color: #d96b6b;
+}
+
+.status-chip.warn {
+  background: var(--warn-soft);
+  border-color: rgba(223, 176, 92, 0.35);
+  color: var(--warn);
+}
+
+.status-chip.danger {
+  background: var(--danger-soft);
+  border-color: rgba(224, 114, 114, 0.35);
+  color: var(--danger);
+}
+
+.status-dot.warn {
+  background: var(--warn);
+}
+
+.status-dot.danger {
+  background: var(--danger);
 }
 
 .command-bar {
@@ -1703,7 +1761,27 @@ body.light .seg-btn.active {
 }
 
 /* Responsive Breakpoints */
+@media (max-width: 1120px) {
+  .chart-grid.three-charts {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 1020px) {
+  .topbar {
+    flex-wrap: wrap;
+    padding: 8px 14px;
+  }
+
+  .server-picker {
+    flex: 1 1 100%;
+  }
+
+  .top-actions {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
   .console-grid,
   .split-layout,
   .split-layout.equal,

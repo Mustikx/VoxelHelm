@@ -8,7 +8,7 @@ import {readModJar} from './archive.js';
 
 // Reads only small root metadata from a JAR; never extracts archive paths.
 export async function jarMetadata(file) {
- const stat=await fs.stat(file); if(stat.size>256*1024*1024) throw Error('JAR exceeds 256 MiB');
+ const stat=await fs.lstat(file); if(!stat.isFile()||stat.isSymbolicLink()) throw Error('Expected a regular JAR file'); if(stat.size>256*1024*1024) throw Error('JAR exceeds 256 MiB');
  const b=await fs.readFile(file); let end=-1;
  for(let i=b.length-22;i>=Math.max(0,b.length-65557);i--) if(b.readUInt32LE(i)===0x06054b50 && i+22+b.readUInt16LE(i+20)===b.length){end=i;break}
  if(end<0) throw Error('Invalid ZIP directory');

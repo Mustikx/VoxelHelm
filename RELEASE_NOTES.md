@@ -1,16 +1,21 @@
 # Release notes
 
-## 1.0.0 — 2026-12-02
+## VoxelHelm 1.0.0 — 2026-12-06
 
-- View measured TPS and MSPT from spark alongside server CPU and RAM.
-- Schedule verified backups, restore into a new folder, and roll back configuration edits.
-- Preview performance changes and supported server-property repairs before applying them.
-- Browse and transfer files with OpenSSH SFTP. Linux systemd service controls are available for authorized accounts.
-- Enable the local Ollama assistant for a single session.
-- Review Fabric dependency ranges, aliases and candidate providers. The interface and CLI support English, Turkish and Russian.
+First public-ready release candidate of **VoxelHelm** (rebranded from MineServer Toolkit) for Windows x64:
 
-The release targets Windows x64 and includes an installer, a portable executable and a source archive. Compare the files with `SHA256SUMS.txt` before use. The Windows binaries are unsigned. See the [validation record](RELEASE_READINESS.md) for tested versions and optional integration coverage.
+- **Live Server Lifecycle & Console:** Launch, monitor (`Starting`, `Running`, `Stopping`, `Stopped`, `Crashed`), restart, and stop local Minecraft Java servers with color-separated `INFO`/`WARN`/`ERROR` console output and command history.
+- **Real-Time Telemetry & History Charts:** Track live managed JVM CPU/RAM alongside host CPU/RAM with time- and scale-indexed SVG history graphs (zero synthetic telemetry) and on-demand `spark` 1-minute TPS and median/p95 MSPT measurements.
+- **Structured `server.properties` Editor:** Browse existing properties, filter live keys, edit via type-aware controls (boolean switches, choice dropdowns, bounded numbers, text) with localized descriptions in English, Turkish, and Russian, backed by SHA-256 verified rollback journals.
+- **Offline Doctor, Mods & Compatibility:** Diagnose `latest.log` and crash reports with secret redaction, run safe distance repairs, inspect Fabric/Forge/NeoForge/Quilt/Paper/Bukkit metadata + nested JARs, and query Modrinth hashes/versions on demand.
+- **SHA-256 Verified Backups & Legacy Migration:** Create and restore exclusive SHA-256 verified backups, schedule managed-server-safe automatic snapshots, and migrate legacy `~/.mineserver-toolkit` state safely into `~/.voxelhelm`.
+- **OpenSSH SFTP/systemd & Local Ollama:** Host-key-pinned SFTP transfers, Linux systemd service controls, and optional local-only Ollama troubleshooting (`127.0.0.1:11434`).
 
-## 0.9.0 beta candidate
+### Artifacts & Checksums
 
-Desktop redesign, server process monitoring, local diagnostics, limited mod inventory and compatibility analysis, manual verified copies, and backed-up property editing. External management, automatic backups, complete compatibility resolution and complete translations remain unavailable. Windows builds are unsigned. Full button-by-button, installer and real-world server verification is still pending, so public-beta readiness is not established.
+- `VoxelHelm Setup 1.0.0.exe` — Windows x64 installer (unsigned).
+- `VoxelHelm 1.0.0.exe` — Windows x64 portable executable (unsigned).
+- `VoxelHelm-1.0.0-Source.zip` — Source archive excluding `node_modules` and local verification fixtures.
+- `SHA256SUMS.txt` — SHA-256 checksums for all release artifacts.
+
+Compare checksums with `SHA256SUMS.txt` before running. See [RELEASE_READINESS.md](RELEASE_READINESS.md) for test matrices, security hardening, licensing, and known limitations.

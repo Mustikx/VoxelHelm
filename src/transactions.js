@@ -15,8 +15,8 @@ export function propertyTransactions(root, server) {
     if (typeof id !== 'string' || !idPattern.test(id)) throw Error('Invalid change ID');
     const entry = JSON.parse(await fs.readFile(path.join(directory, id + '.json'), 'utf8'));
     if (entry.id !== id || typeof entry.backup !== 'string' || path.basename(entry.backup) !== entry.backup ||
-        !entry.backup.startsWith('server.properties.mst-backup-') || !digestPattern.test(entry.before) ||
-        !digestPattern.test(entry.after)) throw Error('Invalid change record');
+        (!entry.backup.startsWith('server.properties.vh-backup-') && !entry.backup.startsWith('server.properties.mst-backup-')) ||
+        !digestPattern.test(entry.before) || !digestPattern.test(entry.after)) throw Error('Invalid change record');
     return entry;
   }
 

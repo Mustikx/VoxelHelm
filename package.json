@@ -1,9 +1,10 @@
 {
-  "name": "mineserver-toolkit",
+  "name": "voxelhelm",
   "version": "1.0.0",
-  "description": "Local Minecraft server diagnostics and safe maintenance",
+  "description": "Local Minecraft Java server management, diagnostics, and verified maintenance",
   "type": "module",
   "bin": {
+    "voxelhelm": "./src/cli.js",
     "mst": "./src/cli.js"
   },
   "engines": {
@@ -24,8 +25,8 @@
   },
   "main": "src/electron.js",
   "build": {
-    "appId": "org.mineservertoolkit.desktop",
-    "productName": "MineServer Toolkit",
+    "appId": "org.voxelhelm.desktop",
+    "productName": "VoxelHelm",
     "npmRebuild": false,
     "directories": {
       "output": "dist"

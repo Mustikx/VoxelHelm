@@ -1,60 +1,83 @@
-# MineServer Toolkit
+# VoxelHelm
 
-[![Downloads](https://img.shields.io/github/downloads/Mustikx/MineServer-Toolkit/total)](https://github.com/Mustikx/MineServer-Toolkit/releases)
-[![Release](https://img.shields.io/github/v/release/Mustikx/MineServer-Toolkit)](https://github.com/Mustikx/MineServer-Toolkit/releases)
-[![MIT](https://img.shields.io/github/license/Mustikx/MineServer-Toolkit)](LICENSE)
-[![CI](https://github.com/Mustikx/MineServer-Toolkit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Mustikx/MineServer-Toolkit/actions/workflows/ci.yml)
+[![MIT License](https://img.shields.io/badge/license-MIT-579B78)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%20x64-343A40)](RELEASE_READINESS.md)
+[![Node](https://img.shields.io/badge/node-%3E%3D24-579B78)](package.json)
 
 [English](#getting-started) · [Türkçe](#türkçe)
 
-MineServer Toolkit is a Windows desktop app for managing Minecraft Java Edition servers. It brings the server console, verified backups, log diagnostics, compatibility checks and spark measurements into one workspace. The interface is available in English, Turkish and Russian.
+VoxelHelm (formerly MineServer Toolkit) is a Windows x64 desktop management application for Minecraft Java Edition servers. It combines live console lifecycle controls, CPU/RAM & spark tick telemetry, offline log diagnostics, mod/plugin metadata inspection, SHA-256 verified backups, typed `server.properties` editing with rollback history, OpenSSH SFTP/systemd operations, and optional local Ollama troubleshooting in a single local workspace.
 
-![MineServer Toolkit measuring TPS and MSPT from a Paper server](docs/screenshots/performance.png)
+The interface and CLI support **English**, **Turkish**, and **Russian** with dark and light themes.
+
+---
 
 ## Getting started
 
-For Windows x64, download the installer or portable EXE from [GitHub Releases](https://github.com/Mustikx/MineServer-Toolkit/releases). Compare the SHA-256 hash with the release checksum file. The executables are unsigned.
+### Download Windows packages
+For Windows x64, use `VoxelHelm Setup 1.0.0.exe` (installer) or `VoxelHelm 1.0.0.exe` (portable) from releases and verify its SHA-256 digest against `SHA256SUMS.txt`. **Windows binaries are currently unsigned.**
 
-A compatible Java installation and a trusted server JAR are required to start Minecraft. To run Toolkit from source, install Node.js 24 or later and run `npm ci` followed by `npm run desktop`. See the [usage guide](docs/USAGE.md) for server setup, backup, remote access and local AI instructions.
+### Run from source
+Requires **Node.js 24+** and an installed Java runtime matching your Minecraft server version (set `JAVA_HOME` when using multiple Java installations). VoxelHelm does **not** bundle Java or Minecraft server JARs.
 
-The Doctor analyzes `logs/latest.log` or a chosen report. Modrinth actions contact Modrinth only when requested. Search results are based on project metadata and are not proof of compatibility.
+```powershell
+npm ci
+npm test
+npm run desktop
+```
 
-[Diagnostics screenshot](docs/screenshots/diagnostics.png) · [Release notes](RELEASE_NOTES.md) · [Verification and limitations](RELEASE_READINESS.md)
+CLI usage (`voxelhelm`, with legacy alias `mst`):
 
-## Performance and repair
+```powershell
+node src/cli.js --lang en analyze <path-to-log>
+node src/cli.js --lang en set <server.properties> <key> <value>
+node src/cli.js --lang en backup <server-dir> <new-backup-dir>
+node src/cli.js --lang en restore <backup-dir> <new-target-dir>
+node src/cli.js --lang en modrinth <query>
+node src/cli.js --lang en run <server-dir> <jar-filename> [java-executable]
+```
 
-Use **Measure with spark** in Performance while a managed server with spark is running. Toolkit displays the one-minute TPS and the median and 95th percentile MSPT from spark. Review a conservative distance change with a fresh sample. The Doctor also checks existing view and simulation distance values for malformed or out-of-range settings. Applying either change requires approval and a stopped managed server.
+See [docs/USAGE.md](docs/USAGE.md), [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md), [RELEASE_NOTES.md](RELEASE_NOTES.md), and [RELEASE_READINESS.md](RELEASE_READINESS.md).
 
-## Backups and configuration
+---
 
-Stop **all** server processes before copying a world. Enable a schedule only for a server started exclusively by Toolkit. The scheduler runs while Toolkit is open with the server selected, and defers a due copy while the managed process is running. Automatic copies are moved to a unique destination after SHA-256 verification. Interrupted copies can remain in a staging directory. Protect copies because they may contain credentials and player data.
+## Supported platforms and versions
 
-Configuration keeps a per-server change history. To roll back an edit, refresh the history and confirm an eligible entry while the server is stopped. Toolkit verifies the recorded backup and current file before replacing it. History recorded by Toolkit lives under `~/.mineserver-toolkit` alongside automatic schedules.
+| Area | Supported in 1.0.0 | Notes |
+|---|---|---|
+| Desktop OS | Windows x64 (NSIS installer + portable EXE) | Linux/macOS desktop packages are not built or validated for 1.0.0 |
+| Node.js (source/CLI) | Node.js 24+ | Zero runtime native dependencies |
+| Minecraft Server Types | Vanilla, Fabric, Paper (console + inspection); Forge, NeoForge, Quilt, Bukkit/Spigot (partial metadata checks) | Users must supply trusted JARs and accept the Minecraft EULA manually |
+| Languages | Turkish (`tr`), English (`en`), Russian (`ru`) | UI + CLI + structured property help |
 
-## Remote servers and optional AI
+---
 
-Remote Servers uses OpenSSH Client with public-key authentication. Verify the host key independently and provide a trusted `known_hosts` entry before connecting. The panel supports SFTP listing, downloading to a new local file, uploading to a new remote subfolder, and managing an authorized Linux systemd service.
+## Key capabilities and safety behavior
 
-To request advice in the Doctor, enable the assistant for the session and enter the name of an installed local Ollama model. The assistant receives the text you submit after best-effort masking. Supported requests go to Ollama on `127.0.0.1:11434` and recognized remote models are rejected. Review advice before acting.
+- **Lifecycle & Live Console:** Starts only user-selected regular `.jar` files via direct spawn (`shell: false`), tracks `Starting` / `Running` / `Stopping` / `Stopped` / `Crashed` states, color-separates `INFO` / `WARN` / `ERROR` lines, and never auto-modifies `eula.txt`.
+- **Performance & Diagnostics:** Samples managed JVM CPU/RAM and system CPU/RAM from real process polls with time and scale axes (`0` synthetic curves), queries `spark tps` when spark is loaded, and analyzes logs offline while redacting IPs and common secret tokens.
+- **Configuration Editor:** Parses `server.properties` safely, exposes type-aware controls (boolean switch, enum dropdown, bounded integer, text) with localized key descriptions, creates a backup before every write, and supports verifiable rollbacks stored under `~/.voxelhelm`.
+- **Legacy Compatibility:** Automatically and non-destructively migrates schedules and rollback records from `~/.mineserver-toolkit` into `~/.voxelhelm` on first launch and continues supporting `.mst-backup-` property rollback files.
+- **Verified Backups:** Enforces destination outside source, refuses symlinks and Windows junctions, verifies every copied file by SHA-256, and defers scheduled backups while a VoxelHelm-managed server is running.
+- **Optional Remote & Local AI:** Remote SFTP/systemd uses OpenSSH Client with strict host-key pinning and explicit confirmation; local AI communicates solely with local Ollama on `127.0.0.1:11434` when explicitly enabled for the current session.
 
-## Known limitations
+## Privacy and limitations
 
-The local API uses a loopback session token. Other applications under the same user account can access that user's files. Toolkit detects only the server process it starts. Concurrent changes made by external programs can race filesystem checks. The Fabric report evaluates declared ranges and observed providers. The loader can choose different candidates or use overrides. Forge, NeoForge and Quilt checks are partial. Server logs and messages from Java, the OS and remote services remain in their original language. See RELEASE_READINESS.md for outstanding validation.
+- Zero telemetry, zero analytics, zero automatic background updates, and zero external network calls except user-triggered Modrinth lookups and explicitly configured SSH/local Ollama operations.
+- VoxelHelm detects only the server process it spawns; always stop external server processes before backing up or restoring worlds.
+- Metadata compatibility checks are advisory and partial for Forge, NeoForge, and Quilt.
+- Linux `systemd` commands are validated against a local OpenSSH loopback fixture, not an isolated production systemd host.
 
-## Development
+## Brand notice & license
 
-Run `npm ci`, `npm test`, and `npm run desktop` with Node.js 24 or later. The CLI accepts `--lang en`, `--lang tr` and `--lang ru` before the command. Windows packaging uses `npm run dist` after the release checks pass. See DESIGN.md and DEVELOPMENT_STATUS.md. Contributions are welcome under MIT. Disclose substantial AI-assisted contributions. Report security issues privately to the maintainers through the repository host.
+VoxelHelm is independent open-source software licensed under the [MIT License](LICENSE). **NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
 
-Minecraft is a trademark of Mojang. This project is independent and is not affiliated with Mojang or Microsoft.
+---
+
 ## Türkçe
 
-MineServer Toolkit, Minecraft Java Edition sunucularını yönetmek için Windows x64 masaüstü uygulamasıdır. Canlı konsolu, log tanılamayı, SHA-256 ile doğrulanan yedekleri ve yapılandırma geçmişini tek pencerede toplar. Yönetilen bir sunucuda spark kuruluysa TPS ve MSPT ölçümlerini gösterir. Mod uyumluluğu denetimleri metadata üzerinden çalışır. Uzak dosya işlemleri OpenSSH SFTP kullanır.
+VoxelHelm (eski adıyla MineServer Toolkit), Minecraft Java Edition sunucularını tek bir yerel çalışma alanından yönetmek için geliştirilmiş Windows x64 masaüstü uygulamasıdır. Canlı sunucu konsolu, gerçek CPU/RAM ve `spark` ölçümleri, çevrimdışı günlük doktoru, mod/eklenti analizi, SHA-256 doğrulamalı yedekleme, tür destekli `server.properties` editörü ve isteğe bağlı OpenSSH/Ollama araçlarını birleştirir.
 
-### Kurulum
-
-1. [GitHub Releases](https://github.com/Mustikx/MineServer-Toolkit/releases) sayfasından kurulum paketini veya taşınabilir EXE'yi indir.
-2. Dosyanın SHA-256 özetini sürümdeki SHA256SUMS.txt ile karşılaştır. Windows paketleri imzasızdır.
-3. Sunucu sürümüne uygun Java'yı kur, güvendiğin sunucu JAR'ını sunucu klasörüne koy ve Toolkit'te klasörü aç.
-4. Konsol üzerinden sunucuyu başlat. Dünya dosyalarını yedeklemeden önce dünyayı kullanan tüm sunucu süreçlerini durdur.
-
-[Tanılama ekranı](docs/screenshots/diagnostics.png) · [Kullanım kılavuzu](docs/USAGE.md) · [Değişiklik günlüğü](CHANGELOG.md) · [Katkı rehberi](CONTRIBUTING.md) · [Güvenlik](SECURITY.md)
+- **Kurulum:** `VoxelHelm Setup 1.0.0.exe` veya taşınabilir `VoxelHelm 1.0.0.exe` dosyasını indirip `SHA256SUMS.txt` ile doğrulayın. Windows paketleri şu anda **imzasızdır**.
+- **Veri Geçişi:** Önceki `~/.mineserver-toolkit` zamanlama ve ayar geri alma kayıtları ilk açılışta bozulmadan `~/.voxelhelm` dizinine kopyalanır; mevcut kullanıcı dosyaları silinmez.
+- **Belgeler:** [Kullanım Kılavuzu](docs/USAGE.md) · [Sorun Giderme](docs/TROUBLESHOOTING.md) · [Sürüm Notları](RELEASE_NOTES.md) · [Doğrulama Kaydı](RELEASE_READINESS.md) · [Güvenlik](SECURITY.md)

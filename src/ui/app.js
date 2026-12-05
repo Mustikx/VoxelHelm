@@ -1,11 +1,13 @@
-import { dict } from './strings.js';
+import { dict, propertyDescriptions } from './strings.js';
 import { technical, diagnosis, findingText } from './translation.js';
 
 const $ = (id) => document.getElementById(id);
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const token = location.hash.slice(1) || sessionStorage.mstToken;
-if (location.hash) sessionStorage.mstToken = token;
-history.replaceState(null, '', location.pathname);
+const token = location.hash.slice(1) || sessionStorage.vhToken || sessionStorage.mstToken || '';
+if (location.hash) {
+  sessionStorage.vhToken = token;
+  history.replaceState(null, '', location.pathname);
+}
 
 let lang = Object.hasOwn(dict, localStorage.lang) ? localStorage.lang : 'tr';
 let lastInspection = null;
@@ -17,8 +19,10 @@ let compatFilterMode = 'all';
 let scheduleFolder;
 let allConsoleLines = [];
 let consoleOffset = 0;
+let lastRenderedConsole = '';
 let propertyEntries = [];
 let propFilterText = '';
+let lifecycleBusy = false;
 const commandHistory = [];
 let historyCursor = -1;
 const perfHistory = [];
@@ -92,12 +96,56 @@ $('language').value = lang;
 document.body.classList.toggle('light', localStorage.theme === 'light');
 
 function t(key) {
-  return dict[lang][key] || key;
+  return Object.hasOwn(dict[lang], key) ? dict[lang][key] : key;
 }
 
 function updateThemeButtonLabel() {
   const isLight = document.body.classList.contains('light');
   $('theme').textContent = isLight ? t('themeLightLabel') : t('themeDarkLabel');
+}
+
+function updateLifecycleButtons() {
+  const state = lastStatus?.serverState || (lastStatus?.running ? 'running' : 'stopped');
+  const hasJar = Boolean(currentFolderPath && $('jar').value);
+  const activeRun = state === 'running' || state === 'starting' || state === 'stopping';
+  $('start').disabled = lifecycleBusy || !hasJar || activeRun;
+  $('stop').disabled = lifecycleBusy || (state !== 'running' && state !== 'starting');
+  $('restart').disabled = lifecycleBusy || !hasJar || (state !== 'running' && state !== 'starting');
+  const canCommand = state === 'running' || state === 'starting';
+  $('command').disabled = !canCommand;
+  $('send').disabled = !canCommand;
+}
+
+function applyStateIndicators(state) {
+  const labelKey =
+    state === 'starting'
+      ? 'starting'
+      : state === 'running'
+      ? 'running'
+      : state === 'stopping'
+      ? 'stopping'
+      : state === 'crashed'
+      ? 'crashed'
+      : 'stopped';
+  const label = t(labelKey);
+  $('status').textContent = label;
+  $('status').className =
+    state === 'running'
+      ? 'status-chip running'
+      : state === 'starting' || state === 'stopping'
+      ? 'status-chip warn'
+      : state === 'crashed'
+      ? 'status-chip danger'
+      : 'status-chip';
+  $('statusFooter').textContent = label;
+  $('overviewStatus').textContent = label;
+  $('railStatus').textContent = label;
+  document.querySelectorAll('.status-dot').forEach((dot) => {
+    dot.classList.toggle('running', state === 'running');
+    dot.classList.toggle('warn', state === 'starting' || state === 'stopping');
+    dot.classList.toggle('danger', state === 'crashed');
+  });
+  updateLifecycleButtons();
 }
 
 function translate() {
@@ -125,10 +173,8 @@ function translate() {
   syncTypedEditorControls();
   renderPerfCharts();
   if (lastStatus) {
-    $('status').textContent = lastStatus.running ? t('running') : t('stopped');
-    $('statusFooter').textContent = $('status').textContent;
-    $('overviewStatus').textContent = $('status').textContent;
-    $('railStatus').textContent = $('status').textContent;
+    const state = lastStatus.serverState || (lastStatus.running ? 'running' : 'stopped');
+    applyStateIndicators(state);
     $('appmemory').textContent = `${t('appmemory')}: ${Math.round(lastStatus.appMemory / 1048576)} MiB`;
     renderSpark(lastStatus.tickMetrics, lastStatus.running);
     renderSchedule(lastStatus);
@@ -151,21 +197,34 @@ function message(value, tone = 'info') {
 
 $('noticeClose').onclick = () => message('');
 
-async function run(fn) {
+async function run(fn, busyBtn = null) {
+  if (busyBtn) {
+    busyBtn.disabled = true;
+    busyBtn.dataset.runBusy = '1';
+    busyBtn.setAttribute('aria-busy', 'true');
+  }
   try {
     message('');
     await fn();
   } catch (error) {
     message(`${t('error')} · ${technical(error.message, lang, error.code)}`, 'error');
+  } finally {
+    if (busyBtn) {
+      busyBtn.removeAttribute('aria-busy');
+      if (busyBtn.dataset.runBusy === '1') busyBtn.disabled = false;
+      delete busyBtn.dataset.runBusy;
+    }
   }
 }
 
 async function api(action, data = {}) {
   let response;
   try {
+    const headers = { 'content-type': 'application/json' };
+    if (token) headers['x-vh-token'] = token;
     response = await fetch('/api', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-mst-token': token },
+      headers,
       body: JSON.stringify({ action, data }),
     });
   } catch {
@@ -477,7 +536,7 @@ function renderInventory(x) {
             lookupResult.hidden = false;
             message(t('noHashMatch'));
           }
-        });
+        }, btn);
       head.append(btn);
       row.append(head);
       const sub = document.createElement('div');
@@ -580,12 +639,13 @@ function render(x) {
   );
   if (x.jars.includes(currentJar)) $('jar').value = currentJar;
   $('railJar').textContent = $('jar').value || '—';
+  updateLifecycleButtons();
 
   renderInventory(x);
   renderFindings(x);
 }
 
-/* Structured server.properties Browser & Typed Control Sync */
+/* Structured server.properties Browser, Descriptions & Typed Control Sync */
 function getPropertyKind(key, value) {
   const cleanKey = (key || '').trim();
   const cleanVal = (value || '').trim().toLowerCase();
@@ -604,19 +664,30 @@ function getPropertyKind(key, value) {
 function syncTypedEditorControls() {
   const key = $('propertyKey').value;
   const val = $('propertyValue').value;
+  const cleanKey = key.trim();
   const spec = getPropertyKind(key, val);
   const badge = $('propTypeBadge');
+  const helpEl = $('propHelpText');
   const boolBox = $('propControlBool');
   const enumSel = $('propControlEnum');
   const numInput = $('propControlNum');
   const textInput = $('propertyValue');
+
+  const descriptions = propertyDescriptions[lang] || propertyDescriptions.en;
+  if (cleanKey && Object.hasOwn(descriptions, cleanKey)) {
+    helpEl.textContent = descriptions[cleanKey];
+    helpEl.hidden = false;
+  } else {
+    helpEl.textContent = '';
+    helpEl.hidden = true;
+  }
 
   boolBox.hidden = true;
   enumSel.hidden = true;
   numInput.hidden = true;
   textInput.hidden = false;
 
-  if (!key.trim()) {
+  if (!cleanKey) {
     badge.textContent = t('propTypeString');
     return;
   }
@@ -780,7 +851,7 @@ async function renderHistory() {
         await renderHistory();
         await loadProperties();
         message(result.backup, 'success');
-      });
+      }, button);
 
     head.append(left, button);
     row.append(head);
@@ -826,7 +897,7 @@ function renderMaintenance(container, result, action, confirmation, applied = ()
       applied();
       loadProperties();
       message(response.backup, 'success');
-    });
+    }, apply);
 
   head.append(label, apply);
   item.append(head);
@@ -834,8 +905,10 @@ function renderMaintenance(container, result, action, confirmation, applied = ()
 }
 
 $('tuningPreview').onclick = () =>
-  run(async () =>
-    renderMaintenance($('tuningResults'), await api('tuning-preview'), 'tuning-apply', 'tuningConfirm')
+  run(
+    async () =>
+      renderMaintenance($('tuningResults'), await api('tuning-preview'), 'tuning-apply', 'tuningConfirm'),
+    $('tuningPreview')
   );
 
 $('repairPreview').onclick = () =>
@@ -855,9 +928,9 @@ $('repairPreview').onclick = () =>
       renderMaintenance(row, repair, 'repair-apply', 'repairConfirm', () => container.replaceChildren());
       container.append(row);
     }
-  });
+  }, $('repairPreview'));
 
-$('historyRefresh').onclick = () => run(renderHistory);
+$('historyRefresh').onclick = () => run(renderHistory, $('historyRefresh'));
 
 $('propertySave').onclick = () =>
   run(async () => {
@@ -868,7 +941,7 @@ $('propertySave').onclick = () =>
     await renderHistory();
     await loadProperties();
     message(result.backup, 'success');
-  });
+  }, $('propertySave'));
 
 document.querySelectorAll('[data-prop-preset]').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -881,13 +954,19 @@ document.querySelectorAll('[data-prop-preset]').forEach((btn) => {
   });
 });
 
-async function openBrowseDialog() {
-  const x = await api('choose');
-  if (x.path) $('folder').value = x.path;
+async function openNativePicker(targetId, kind = 'directory') {
+  const action = kind === 'file' ? 'choose-file' : 'choose';
+  const x = await api(action);
+  if (x?.path) $(targetId).value = x.path;
 }
 
-$('browse').onclick = () => run(openBrowseDialog);
-$('overviewBrowse').onclick = () => run(openBrowseDialog);
+$('browse').onclick = () => run(() => openNativePicker('folder', 'directory'), $('browse'));
+$('overviewBrowse').onclick = () => run(() => openNativePicker('folder', 'directory'), $('overviewBrowse'));
+document.querySelectorAll('[data-browse-target]').forEach((btn) => {
+  btn.addEventListener('click', () =>
+    run(() => openNativePicker(btn.dataset.browseTarget, btn.dataset.browseKind || 'directory'), btn)
+  );
+});
 
 $('select').onclick = () =>
   run(async () => {
@@ -904,13 +983,14 @@ $('select').onclick = () =>
     if (lastDiagnosis) renderOverview(inspection);
     renderHistory().catch(() => {});
     loadProperties().catch(() => {});
-  });
+    refreshStatus().catch(() => {});
+  }, $('select'));
 
 $('inspect').onclick = () =>
   run(async () => {
     render(await api('inspect'));
     loadProperties().catch(() => {});
-  });
+  }, $('inspect'));
 
 function renderDoctor(report) {
   lastDiagnosis = report;
@@ -963,23 +1043,58 @@ function renderDoctor(report) {
   if (lastInspection) renderOverview(lastInspection);
 }
 
-$('analyze').onclick = () => run(async () => renderDoctor(await api('analyze')));
-$('analyzefile').onclick = () => run(async () => renderDoctor(await api('analyze-file', { path: $('logpath').value })));
+$('analyze').onclick = () => run(async () => renderDoctor(await api('analyze')), $('analyze'));
+$('analyzefile').onclick = () =>
+  run(async () => renderDoctor(await api('analyze-file', { path: $('logpath').value })), $('analyzefile'));
 
 $('jar').onchange = () => {
   $('railJar').textContent = $('jar').value || '—';
+  updateLifecycleButtons();
 };
 
-$('start').onclick = () => run(() => api('start', { jar: $('jar').value }));
+$('start').onclick = () =>
+  run(async () => {
+    lifecycleBusy = true;
+    updateLifecycleButtons();
+    try {
+      await api('start', { jar: $('jar').value });
+      applyStateIndicators('starting');
+      await refreshStatus();
+    } finally {
+      lifecycleBusy = false;
+      updateLifecycleButtons();
+    }
+  });
+
 $('restart').onclick = () =>
   run(async () => {
     if (!(await askConfirm(t('confirmRestart'), $('jar').value || '', true))) return;
-    await api('restart', { jar: $('jar').value });
+    lifecycleBusy = true;
+    updateLifecycleButtons();
+    applyStateIndicators('stopping');
+    try {
+      await api('restart', { jar: $('jar').value });
+      applyStateIndicators('starting');
+      await refreshStatus();
+    } finally {
+      lifecycleBusy = false;
+      updateLifecycleButtons();
+    }
   });
+
 $('stop').onclick = () =>
   run(async () => {
     if (!(await askConfirm(t('confirmStop'), '', true))) return;
-    await api('stop');
+    lifecycleBusy = true;
+    updateLifecycleButtons();
+    try {
+      await api('stop');
+      applyStateIndicators('stopping');
+      await refreshStatus();
+    } finally {
+      lifecycleBusy = false;
+      updateLifecycleButtons();
+    }
   });
 
 async function submitCommand() {
@@ -1022,12 +1137,34 @@ function updateConsoleCount() {
   $('consoleCount').textContent = `${visible} ${t('consoleLinesLabel')}`;
 }
 
+function classifyLogLine(line) {
+  if (/\[[^\]]*\/(?:ERROR|FATAL)\]|Exception|Caused by:|Unexpected server exit|Launch error:/i.test(line)) {
+    return 'log-line log-error';
+  }
+  if (/\[[^\]]*\/WARN\]|\bWARN\b/i.test(line)) {
+    return 'log-line log-warn';
+  }
+  if (/\[[^\]]*\/INFO\]|\bINFO\b/i.test(line)) {
+    return 'log-line log-info';
+  }
+  return 'log-line';
+}
+
 function renderConsoleLines() {
   const slice = allConsoleLines.slice(consoleOffset);
   const el = $('console');
-  const nextText = slice.map((line) => technical(line, lang)).join('\n');
-  if (el.textContent !== nextText) {
-    el.textContent = nextText;
+  const translated = slice.map((line) => technical(line, lang));
+  const nextKey = translated.join('\n');
+  if (nextKey !== lastRenderedConsole) {
+    lastRenderedConsole = nextKey;
+    el.replaceChildren(
+      ...translated.map((text) => {
+        const div = document.createElement('div');
+        div.className = classifyLogLine(text);
+        div.textContent = text;
+        return div;
+      })
+    );
     if ($('consoleFollow').checked) el.scrollTop = el.scrollHeight;
   }
   updateConsoleCount();
@@ -1040,7 +1177,7 @@ $('consoleClear').onclick = () => {
 
 $('consoleCopy').onclick = () =>
   run(async () => {
-    const content = $('console').textContent;
+    const content = lastRenderedConsole;
     if (content && navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(content);
       message(t('consoleCopied'), 'success');
@@ -1051,7 +1188,7 @@ $('backup').onclick = () =>
   run(async () => {
     const res = await api('backup', { destination: $('destination').value });
     message(res.path, 'success');
-  });
+  }, $('backup'));
 
 $('restore').onclick = () =>
   run(async () => {
@@ -1060,7 +1197,7 @@ $('restore').onclick = () =>
       destination: $('destination').value,
     });
     message(res.path, 'success');
-  });
+  }, $('restore'));
 
 function renderModrinthResults(items, mode) {
   const container = $('results');
@@ -1116,13 +1253,13 @@ $('versions').onclick = () =>
       minecraft: $('mcversion').value,
     });
     renderModrinthResults(listItems, 'versions');
-  });
+  }, $('versions'));
 
 $('search').onclick = () =>
   run(async () => {
     const listItems = await api('search', { query: $('query').value });
     renderModrinthResults(listItems, 'search');
-  });
+  }, $('search'));
 
 $('modsFilter').addEventListener('input', () => {
   modsFilterText = $('modsFilter').value;
@@ -1139,21 +1276,40 @@ document.querySelectorAll('[data-compat-filter]').forEach((btn) => {
   });
 });
 
-/* Lightweight Honest Performance SVG Charts */
-function svgEl(tag, attrs = {}) {
+/* Lightweight Honest Performance SVG Charts with Time & Y-Value Axes */
+function svgEl(tag, attrs = {}, text = null) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  if (text !== null) el.textContent = text;
   return el;
 }
 
-function buildChartGrid(svg) {
+function buildChartAxes(svg, maxLabel, midLabel, minLabel, spanSeconds) {
   svg.replaceChildren();
-  for (const y of [12, 48, 84]) {
-    svg.append(svgEl('line', { x1: 0, y1: y, x2: 360, y2: y, class: 'chart-gridline' }));
+  const left = 40;
+  const right = 352;
+  const top = 12;
+  const mid = 50;
+  const bottom = 88;
+  for (const y of [top, mid, bottom]) {
+    svg.append(svgEl('line', { x1: left, y1: y, x2: right, y2: y, class: 'chart-gridline' }));
   }
+  svg.append(svgEl('text', { x: 4, y: top + 3, class: 'chart-axis-text' }, maxLabel));
+  svg.append(svgEl('text', { x: 4, y: mid + 3, class: 'chart-axis-text' }, midLabel));
+  svg.append(svgEl('text', { x: 4, y: bottom + 3, class: 'chart-axis-text' }, minLabel));
+
+  const startLabel = `-${Math.max(1, spanSeconds)}s`;
+  const halfLabel = `-${Math.max(1, Math.round(spanSeconds / 2))}s`;
+  svg.append(svgEl('text', { x: left, y: 105, class: 'chart-axis-text' }, startLabel));
+  svg.append(svgEl('text', { x: (left + right) / 2, y: 105, class: 'chart-axis-text mid' }, halfLabel));
+  svg.append(svgEl('text', { x: right, y: 105, class: 'chart-axis-text end' }, t('nowLabel')));
 }
 
-function seriesPoints(values, width = 360, top = 10, bottom = 86, maxVal = 100) {
+function seriesPoints(values, maxVal = 100) {
+  const left = 40;
+  const width = 312;
+  const top = 12;
+  const bottom = 88;
   const stepX = values.length > 1 ? width / (values.length - 1) : width;
   const segments = [];
   let current = [];
@@ -1166,7 +1322,7 @@ function seriesPoints(values, width = 360, top = 10, bottom = 86, maxVal = 100) 
       return;
     }
     const clamped = Math.min(maxVal, Math.max(0, v));
-    const x = Math.round(idx * stepX * 10) / 10;
+    const x = Math.round((left + idx * stepX) * 10) / 10;
     const y = Math.round((bottom - (clamped / maxVal) * (bottom - top)) * 10) / 10;
     current.push([x, y]);
   });
@@ -1181,69 +1337,84 @@ function renderPerfCharts() {
   const ramSvg = $('ramChart');
   const ramEmpty = $('ramChartEmpty');
   const ramFoot = $('ramChartFoot');
+  const srvRamSvg = $('serverRamChart');
+  const srvRamEmpty = $('serverRamChartEmpty');
+  const srvRamFoot = $('serverRamChartFoot');
 
   if (perfHistory.length < 2) {
     cpuSvg.setAttribute('hidden', '');
     cpuEmpty.hidden = false;
     ramSvg.setAttribute('hidden', '');
     ramEmpty.hidden = false;
+    srvRamSvg.setAttribute('hidden', '');
+    srvRamEmpty.hidden = false;
     cpuFoot.textContent = `${perfHistory.length} ${t('perfSamplesUnit')}`;
     ramFoot.textContent = `${perfHistory.length} ${t('perfSamplesUnit')}`;
+    srvRamFoot.textContent = t('perfNoServerMetric');
     return;
   }
 
+  const firstAt = perfHistory[0].at;
+  const last = perfHistory[perfHistory.length - 1];
+  const spanSeconds = Math.round((last.at - firstAt) / 1000);
+
+  // 1. CPU Chart (%)
   cpuSvg.removeAttribute('hidden');
   cpuEmpty.hidden = true;
-  ramSvg.removeAttribute('hidden');
-  ramEmpty.hidden = true;
-
-  buildChartGrid(cpuSvg);
-  for (const seg of seriesPoints(perfHistory.map((s) => s.hostCpu))) {
+  buildChartAxes(cpuSvg, '100%', '50%', '0%', spanSeconds);
+  for (const seg of seriesPoints(perfHistory.map((s) => s.hostCpu), 100)) {
     if (seg.length >= 2) {
-      cpuSvg.append(
-        svgEl('polyline', {
-          points: seg.map(([x, y]) => `${x},${y}`).join(' '),
-          class: 'chart-line-host',
-        })
-      );
+      cpuSvg.append(svgEl('polyline', { points: seg.map(([x, y]) => `${x},${y}`).join(' '), class: 'chart-line-host' }));
     }
   }
-  const serverCpuSegs = seriesPoints(perfHistory.map((s) => s.procCpu));
+  const serverCpuSegs = seriesPoints(perfHistory.map((s) => s.procCpu), 100);
   for (const seg of serverCpuSegs) {
     if (seg.length >= 2) {
-      const areaPts = `${seg[0][0]},86 ${seg.map(([x, y]) => `${x},${y}`).join(' ')} ${seg[seg.length - 1][0]},86`;
+      const areaPts = `${seg[0][0]},88 ${seg.map(([x, y]) => `${x},${y}`).join(' ')} ${seg[seg.length - 1][0]},88`;
       cpuSvg.append(svgEl('polygon', { points: areaPts, class: 'chart-area-server' }));
-      cpuSvg.append(
-        svgEl('polyline', {
-          points: seg.map(([x, y]) => `${x},${y}`).join(' '),
-          class: 'chart-line-server',
-        })
-      );
+      cpuSvg.append(svgEl('polyline', { points: seg.map(([x, y]) => `${x},${y}`).join(' '), class: 'chart-line-server' }));
     }
   }
-
-  const last = perfHistory[perfHistory.length - 1];
   const hasServerCpu = perfHistory.some((s) => s.procCpu != null);
   cpuFoot.textContent = hasServerCpu
     ? `${t('perfLegendServer')}: ${last.procCpu != null ? `${Math.round(last.procCpu)}%` : '—'} · ${t('perfLegendHost')}: ${last.hostCpu}% (${perfHistory.length} ${t('perfSamplesUnit')})`
     : `${t('perfNoServerMetric')} · ${t('perfLegendHost')}: ${last.hostCpu}% (${perfHistory.length} ${t('perfSamplesUnit')})`;
 
-  buildChartGrid(ramSvg);
-  for (const seg of seriesPoints(perfHistory.map((s) => s.hostRam))) {
+  // 2. Host RAM Chart (%)
+  ramSvg.removeAttribute('hidden');
+  ramEmpty.hidden = true;
+  buildChartAxes(ramSvg, '100%', '50%', '0%', spanSeconds);
+  for (const seg of seriesPoints(perfHistory.map((s) => s.hostRam), 100)) {
     if (seg.length >= 2) {
-      ramSvg.append(
-        svgEl('polyline', {
-          points: seg.map(([x, y]) => `${x},${y}`).join(' '),
-          class: 'chart-line-host',
-        })
-      );
+      ramSvg.append(svgEl('polyline', { points: seg.map(([x, y]) => `${x},${y}`).join(' '), class: 'chart-line-host' }));
     }
   }
+  ramFoot.textContent = `${t('systemRam')}: ${last.hostRam}% (${perfHistory.length} ${t('perfSamplesUnit')})`;
 
-  ramFoot.textContent =
-    last.procRamMiB != null
-      ? `${t('serverRam')}: ${last.procRamMiB} MiB · ${t('systemRam')}: ${last.hostRam}% (${perfHistory.length} ${t('perfSamplesUnit')})`
-      : `${t('perfNoServerMetric')} · ${t('systemRam')}: ${last.hostRam}% (${perfHistory.length} ${t('perfSamplesUnit')})`;
+  // 3. Dedicated Managed Server RAM History (MiB, real samples only)
+  const validSrvRam = perfHistory.map((s) => s.procRamMiB).filter((v) => v != null && Number.isFinite(v));
+  if (validSrvRam.length >= 2) {
+    srvRamSvg.removeAttribute('hidden');
+    srvRamEmpty.hidden = true;
+    const peak = Math.max(...validSrvRam);
+    const axisMax = Math.max(128, Math.ceil((peak * 1.15) / 64) * 64);
+    buildChartAxes(srvRamSvg, `${axisMax}`, `${Math.round(axisMax / 2)}`, '0', spanSeconds);
+    for (const seg of seriesPoints(perfHistory.map((s) => s.procRamMiB), axisMax)) {
+      if (seg.length >= 2) {
+        const areaPts = `${seg[0][0]},88 ${seg.map(([x, y]) => `${x},${y}`).join(' ')} ${seg[seg.length - 1][0]},88`;
+        srvRamSvg.append(svgEl('polygon', { points: areaPts, class: 'chart-area-server' }));
+        srvRamSvg.append(svgEl('polyline', { points: seg.map(([x, y]) => `${x},${y}`).join(' '), class: 'chart-line-server' }));
+      }
+    }
+    srvRamFoot.textContent =
+      last.procRamMiB != null
+        ? `${t('serverRam')}: ${last.procRamMiB} MiB (${validSrvRam.length} ${t('perfSamplesUnit')})`
+        : `${t('perfNoServerMetric')} · peak ${peak} MiB`;
+  } else {
+    srvRamSvg.setAttribute('hidden', '');
+    srvRamEmpty.hidden = false;
+    srvRamFoot.textContent = last.procRamMiB != null ? `${t('serverRam')}: ${last.procRamMiB} MiB` : t('perfNoServerMetric');
+  }
 }
 
 function renderSpark(sample, running) {
@@ -1255,6 +1426,7 @@ function renderSpark(sample, running) {
   ]) {
     $(id).textContent = sample?.[key] == null ? '—' : number.format(sample[key]);
   }
+  delete $('sparkMeasure').dataset.runBusy;
   $('sparkMeasure').disabled = !running || sample?.status === 'sampling';
   $('sparkState').textContent =
     sample?.status === 'sampling'
@@ -1270,10 +1442,44 @@ $('sparkMeasure').onclick = () =>
   run(async () => {
     await api('spark-measure');
     renderSpark({ status: 'sampling' }, true);
-  });
+  }, $('sparkMeasure'));
 
+async function refreshOllamaModels() {
+  const statusEl = $('ollamaStatus');
+  const listEl = $('ollamaModels');
+  const res = await api('ollama-models').catch(() => ({ available: false, models: [] }));
+  if (!res.available) {
+    statusEl.textContent = t('ollamaUnavailable');
+    statusEl.hidden = false;
+    listEl.replaceChildren();
+    listEl.hidden = true;
+    return;
+  }
+  statusEl.textContent = res.models.length ? `${t('ollamaDetected')}: ${res.models.length}` : t('ollamaUnavailable');
+  statusEl.hidden = false;
+  listEl.replaceChildren();
+  if (res.models.length) {
+    for (const model of res.models) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip-btn';
+      btn.textContent = model;
+      btn.onclick = () => {
+        $('aiModel').value = model;
+      };
+      listEl.append(btn);
+    }
+    listEl.hidden = false;
+  } else {
+    listEl.hidden = true;
+  }
+}
+
+$('ollamaRefresh').onclick = () => run(refreshOllamaModels, $('ollamaRefresh'));
 $('aiEnabled').onchange = () => {
-  $('aiFields').disabled = !$('aiEnabled').checked;
+  const checked = $('aiEnabled').checked;
+  $('aiFields').disabled = !checked;
+  if (checked) refreshOllamaModels();
 };
 
 $('aiForm').onsubmit = (event) => {
@@ -1354,6 +1560,7 @@ function renderSchedule(status) {
     $('scheduleManaged').checked = Boolean(plan?.active);
   }
   $('scheduleSave').disabled = !status.selected;
+  delete $('scheduleDisable').dataset.runBusy;
   $('scheduleDisable').disabled = !plan?.active;
 
   const container = $('scheduleState');
@@ -1396,7 +1603,7 @@ $('scheduleDisable').onclick = () =>
     await api('schedule-disable');
     $('scheduleManaged').checked = false;
     renderSchedule({ selected: scheduleFolder });
-  });
+  }, $('scheduleDisable'));
 
 function setPercentBar(id, percent) {
   const el = $(id);
@@ -1405,20 +1612,15 @@ function setPercentBar(id, percent) {
   el.style.setProperty('--pct', `${clamped}%`);
 }
 
-async function poll() {
+async function refreshStatus() {
   try {
     const s = await api('status');
     lastStatus = s;
     renderSpark(s.tickMetrics, s.running);
     renderSchedule(s);
 
-    const stateLabel = s.running ? t('running') : t('stopped');
-    $('status').textContent = stateLabel;
-    $('status').className = s.running ? 'status-chip running' : 'status-chip';
-    $('statusFooter').textContent = stateLabel;
-    $('overviewStatus').textContent = stateLabel;
-    $('railStatus').textContent = stateLabel;
-    document.querySelectorAll('.status-dot').forEach((dot) => dot.classList.toggle('running', s.running));
+    const state = s.serverState || (s.running ? 'running' : 'stopped');
+    applyStateIndicators(state);
 
     const hostCpu = s.usage.cpu;
     const hostRam = s.usage.ram;
@@ -1445,6 +1647,7 @@ async function poll() {
     setPercentBar('hostRamBar', hostRam);
 
     perfHistory.push({
+      at: Date.now(),
       hostCpu,
       hostRam,
       procCpu: s.processUsage ? s.processUsage.cpu : null,
@@ -1466,6 +1669,10 @@ async function poll() {
   } catch {
     // Keep polling softly if backend is momentarily busy
   }
+}
+
+async function poll() {
+  await refreshStatus();
   setTimeout(poll, 3000);
 }
 

@@ -4,7 +4,10 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { StringDecoder } from 'node:string_decoder';
 import yauzl from 'yauzl';
+import { redact } from './doctor.js';
 const execute = promisify(execFile);
+const MAX_ENV_LOG_BYTES = 10 * 1024 * 1024;
+const MAX_ROOT_JAR_BYTES = 256 * 1024 * 1024;
 
 export async function resolveJava() {
   const executable = process.platform === 'win32' ? 'java.exe' : 'java';
@@ -30,6 +33,8 @@ export async function resolveJava() {
 }
 
 async function jarVersion(file) {
+  const st = await fs.lstat(file);
+  if (!st.isFile() || st.isSymbolicLink() || st.size > MAX_ROOT_JAR_BYTES) throw Error('Invalid server JAR file');
   const zip = await new Promise((resolve, reject) => yauzl.open(file, {lazyEntries:true}, (error, value) => error ? reject(error) : resolve(value)));
   return new Promise((resolve, reject) => {
     let count = 0, done = false;
@@ -68,15 +73,25 @@ export async function detectEnvironment(dir) {
     catch (error) { evidence.push({field:'jar', value:null, source:entry.name, detail:error.message}); }
   }
   try {
-    const stream = createReadStream(path.join(dir, 'logs', 'latest.log'));
-    const decoder = new StringDecoder('utf8'); let pending = ''; let dropping = false;
+    const logsDir = path.join(dir, 'logs');
+    const latestFile = path.join(logsDir, 'latest.log');
+    const dirStat = await fs.lstat(logsDir);
+    if (!dirStat.isDirectory() || dirStat.isSymbolicLink()) throw Error('Expected regular logs directory');
+    const fileStat = await fs.lstat(latestFile);
+    if (!fileStat.isFile() || fileStat.isSymbolicLink()) throw Error('Expected regular latest.log file');
+    const stream = createReadStream(latestFile);
+    const decoder = new StringDecoder('utf8'); let pending = ''; let dropping = false; let readBytes = 0;
     const consume = line => {
       let match = /Loading Minecraft ([\w.+-]+) with (Fabric|Quilt) Loader ([\w.+-]+)/i.exec(line);
-      if (match) { evidence.push({field:'minecraft',value:match[1],source:'latest.log',detail:line.slice(0,500)}); evidence.push({field:'loader',value:match[2]+' '+match[3],source:'latest.log',detail:line.slice(0,500)}); }
-      else if ((match = /Starting minecraft server version ([\w.+-]+)/i.exec(line))) evidence.push({field:'minecraft',value:match[1],source:'latest.log',detail:line.slice(0,500)});
+      if (match) { evidence.push({field:'minecraft',value:match[1],source:'latest.log',detail:redact(line.slice(0,500))}); evidence.push({field:'loader',value:match[2]+' '+match[3],source:'latest.log',detail:redact(line.slice(0,500))}); }
+      else if ((match = /Starting minecraft server version ([\w.+-]+)/i.exec(line))) evidence.push({field:'minecraft',value:match[1],source:'latest.log',detail:redact(line.slice(0,500))});
     };
     const feed = text => { for (const char of text) { if (char === '\n') { if (!dropping && evidence.length < 200) consume(pending.replace(/\r$/, '')); pending=''; dropping=false; } else if (!dropping) { if (pending.length < 16384) pending += char; else { pending=''; dropping=true; } } } };
-    for await (const chunk of stream) feed(decoder.write(chunk));
+    for await (const chunk of stream) {
+      readBytes += chunk.length;
+      if (readBytes > MAX_ENV_LOG_BYTES) { stream.destroy(); break; }
+      feed(decoder.write(chunk));
+    }
     feed(decoder.end()); if (pending && !dropping && evidence.length < 200) consume(pending);
   } catch (error) { if (error.code !== 'ENOENT') evidence.push({field:'log',value:null,source:'latest.log',detail:error.message}); }
   const conflicts = [];

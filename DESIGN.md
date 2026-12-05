@@ -1,4 +1,6 @@
-# MineServer Toolkit — Desktop design system
+# VoxelHelm — Desktop design system (baseline notes)
+
+> Superseded and expanded in [UI_DESIGN_SYSTEM.md](UI_DESIGN_SYSTEM.md).
 
 Purpose: a dense server-management workspace, with operational status and controls always easy to find.
 

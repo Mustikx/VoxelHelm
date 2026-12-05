@@ -37,8 +37,14 @@ export function createBackupSchedule(settingsDir, clock = Date.now) {
       try {
         const saved = JSON.parse(await fs.readFile(file, 'utf8'));
         if (saved === null) return;
-        if (!validInterval(saved.minutes) || typeof saved.destination !== 'string' ||
-            !path.isAbsolute(saved.destination) || !Number.isSafeInteger(saved.nextAt)) throw Error('Invalid backup schedule');
+        if (
+          !validInterval(saved.minutes) ||
+          typeof saved.destination !== 'string' ||
+          !path.isAbsolute(saved.destination) ||
+          !Number.isSafeInteger(saved.nextAt)
+        ) {
+          throw Error('Invalid backup schedule');
+        }
         plan = saved;
       } catch (error) {
         if (error.code !== 'ENOENT') plan = { active: false, error: error.message };
@@ -46,9 +52,13 @@ export function createBackupSchedule(settingsDir, clock = Date.now) {
     },
     async configure({ destination, minutes, managedOnly }) {
       if (!source) throw Error('Select a server folder first');
-      if (managedOnly !== true) throw Error('Confirm that only Toolkit starts this server');
+      if (managedOnly !== true) throw Error('Confirm that only VoxelHelm starts this server');
       if (!validInterval(minutes)) throw Error('Interval must be a whole number from 1 to 43200 minutes');
       if (typeof destination !== 'string' || !path.isAbsolute(destination)) throw Error('Choose an absolute backup folder');
+      const destStat = await fs.lstat(destination);
+      if (destStat.isSymbolicLink() || !destStat.isDirectory()) {
+        throw Error('Choose an existing backup folder outside the server directory');
+      }
       destination = await fs.realpath(destination);
       if (!(await fs.stat(destination)).isDirectory() || inside(source, destination)) {
         throw Error('Choose an existing backup folder outside the server directory');
@@ -67,20 +77,22 @@ export function createBackupSchedule(settingsDir, clock = Date.now) {
     due() { return plan?.active && clock() >= plan.nextAt; },
     async run() {
       const next = { ...plan };
+      let stage = null;
       try {
         const root = await fs.realpath(next.destination);
         if (path.relative(next.destination, root) || inside(source, root)) throw Error('Backup folder has moved');
         const stamp = new Date(clock()).toISOString().replace(/[:.]/g, '-');
-        const stage = await fs.mkdtemp(path.join(root, '.mst-incomplete-'));
+        stage = await fs.mkdtemp(path.join(root, '.vh-incomplete-'));
         const copied = await backup(source, path.join(stage, 'snapshot'));
-        const completed = path.join(root, 'mst-' + stamp + '-' + randomUUID());
+        const completed = path.join(root, 'vh-' + stamp + '-' + randomUUID());
         await fs.rename(copied, completed);
-        await fs.rmdir(stage).catch(() => {});
         next.lastBackup = completed;
         next.lastSuccessAt = clock();
         delete next.error;
       } catch (error) {
         next.error = error.message;
+      } finally {
+        if (stage) await fs.rm(stage, { recursive: true, force: true }).catch(() => {});
       }
       next.nextAt = clock() + next.minutes * minute;
       plan = next;

@@ -1,3 +1,4 @@
+import { stripControlChars } from './doctor.js';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -39,8 +40,8 @@ function runOpenSSH(program, args, { input = '', cwd, timeout = 30_000 } = {}) {
     const process = execFile(program, args, { cwd, timeout, maxBuffer: 256 * 1024, windowsHide:true }, (error, stdout, stderr) => {
       if (error?.code === 'ENOENT') return reject(Error('Install OpenSSH Client to use remote management'));
       if (error?.killed) return reject(Error('The OpenSSH operation exceeded its time or output limit'));
-      if (error) return reject(Error(stderr.trim() || 'OpenSSH operation failed'));
-      resolve(stdout.trim());
+      if (error) return reject(Error(stripControlChars(stderr).trim() || 'OpenSSH operation failed'));
+      resolve(stripControlChars(stdout).trim());
     });
     process.stdin.on('error', () => {});
     process.stdin.end(input);
@@ -75,7 +76,7 @@ export async function remoteOperation(action, data, execute = runOpenSSH) {
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
-    const stage = await fs.mkdtemp(path.join(parent,'.mst-download-'));
+    const stage = await fs.mkdtemp(path.join(parent,'.vh-download-'));
     const payload = path.join(stage,'payload');
     try {
       await sftp('@get "'+remote+'" payload\n',{ cwd:stage, timeout:180_000 });
@@ -90,9 +91,9 @@ export async function remoteOperation(action, data, execute = runOpenSSH) {
   if (!(await fs.lstat(local)).isFile()) throw Error('Choose a regular local file');
   const name = path.basename(local);
   if (!/^[a-z\d][a-z\d ._-]{0,180}$/i.test(name)) throw Error('The local filename contains unsupported characters');
-  const stage = await fs.mkdtemp(path.join(os.tmpdir(),'mst-upload-'));
+  const stage = await fs.mkdtemp(path.join(os.tmpdir(),'vh-upload-'));
   const payload = path.join(stage,'payload');
-  const folder = remote.replace(/\/+$/,'')+'/mst-upload-'+randomUUID();
+  const folder = remote.replace(/\/+$/,'')+'/vh-upload-'+randomUUID();
   try {
     await fs.copyFile(local,payload,fs.constants.COPYFILE_EXCL);
     await sftp('@mkdir "'+folder+'"\n@put payload "'+folder+'/.incomplete"\n@rename "'+folder+'/.incomplete" "'+folder+'/'+name+'"\n',

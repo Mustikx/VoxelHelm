@@ -2,6 +2,7 @@
 import { analyzeFile,updateProperty,backup,restore,searchModrinth,runServer } from './core.js';
 import { readFileSync } from 'node:fs';
 import { diagnosis, technical } from './ui/translation.js';
+import { stripControlChars } from './doctor.js';
 
 const args = process.argv.slice(2);
 const requested = args[0] === '--lang' ? args.splice(0,2)[1] : 'en';
@@ -14,16 +15,16 @@ const glossary = {
  ru:['журнал','ключ','значение','папка-сервера','новая-папка-копии','папка-копии','новая-целевая-папка','запрос','имя-jar','программа-java','Ошибка'],
 };
 const [log,key,value,serverDir,newBackup,backupDir,target,query,jar,java,errorLabel] = glossary[lang];
-const usage = `MineServer Toolkit ${version}
-  mst [--lang en|tr|ru] analyze <${log}>
-  mst [--lang en|tr|ru] set <server.properties> <${key}> <${value}>
-  mst [--lang en|tr|ru] backup <${serverDir}> <${newBackup}>
-  mst [--lang en|tr|ru] restore <${backupDir}> <${target}>
-  mst [--lang en|tr|ru] modrinth <${query}>
-  mst [--lang en|tr|ru] run <${serverDir}> <${jar}> [${java}]`;
+const usage = `VoxelHelm ${version}
+  voxelhelm [--lang en|tr|ru] analyze <${log}>
+  voxelhelm [--lang en|tr|ru] set <server.properties> <${key}> <${value}>
+  voxelhelm [--lang en|tr|ru] backup <${serverDir}> <${newBackup}>
+  voxelhelm [--lang en|tr|ru] restore <${backupDir}> <${target}>
+  voxelhelm [--lang en|tr|ru] modrinth <${query}>
+  voxelhelm [--lang en|tr|ru] run <${serverDir}> <${jar}> [${java}]`;
 const diagnosticCodes = {'out-of-memory':'memory','java-version':'java-version','server-overloaded':'lag',
   'port-in-use':'port','fabric-mod-resolution':'missing-dependency','plugin-load':'plugin'};
-function reportError(error) {console.error(errorLabel+' · '+technical(error.message,lang,error.code));process.exitCode=1;}
+function reportError(error) {console.error(errorLabel+' · '+stripControlChars(technical(error.message,lang,error.code)));process.exitCode=1;}
 try {
  let result;
  if(cmd==='analyze' && a.length===1) {

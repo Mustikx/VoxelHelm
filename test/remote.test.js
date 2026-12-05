@@ -52,9 +52,9 @@ test('downloads verified-by-SSH bytes without replacing a destination, even if o
   const result = await remoteOperation('remote-upload', {...target,localPath:file,confirmed:true}, async (program,args,{input,cwd})=>{
     assert.equal(program,'sftp');
     assert.equal(args.at(-1),'operator@game.example');
-    assert.match(input, /@mkdir "\/srv\/minecraft server\/mst-upload-[0-9a-f-]+"/);
+    assert.match(input, /@mkdir "\/srv\/minecraft server\/vh-upload-[0-9a-f-]+"/);
     assert.match(input, /@rename ".*\/\.incomplete" ".*\/downloaded\.jar"/);
     assert.equal(await fs.readFile(path.join(cwd,'payload'),'utf8'),'external file');
   });
-  assert.match(result.path, /^\/srv\/minecraft server\/mst-upload-[0-9a-f-]+\/downloaded\.jar$/);
+  assert.match(result.path, /^\/srv\/minecraft server\/vh-upload-[0-9a-f-]+\/downloaded\.jar$/);
 });

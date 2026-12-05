@@ -1,6 +1,6 @@
-# MineServer Toolkit — Desktop UI Design System & Architecture
+# VoxelHelm — Desktop UI Design System & Architecture
 
-> Applies to: MineServer Toolkit Windows Desktop (`Electron` + local web UI served by `src/desktop.js`)
+> Applies to: VoxelHelm (formerly MineServer Toolkit) Windows Desktop (`Electron` + local web UI served by `src/desktop.js`)
 > Reference Inspiration: **GitHub Desktop** (workspace discipline & 1px borders), **JetBrains New UI** (dense desktop hierarchy, vector SVG icons, 28px status strip), **Crafty Controller** (server operational summary), **Pterodactyl** (console-first terminal & resource rail)
 
 ---

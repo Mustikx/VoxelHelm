@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>MineServer Toolkit</title>
+  <title>VoxelHelm</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body class="dark">
@@ -41,8 +41,8 @@
             </svg>
           </span>
           <span class="brand-text">
-            <strong>MineServer</strong>
-            <small>TOOLKIT</small>
+            <strong>VoxelHelm</strong>
+            <small>v1.0.0</small>
           </span>
         </div>
         <button id="collapse" type="button" class="icon-button collapse" data-aria="toggleNavigation" data-title="toggleNavigation" aria-expanded="true">
@@ -75,7 +75,6 @@
 
       <div class="sidebar-bottom">
         <button type="button" data-page="settings" class="nav-item"><svg class="ico nav-icon"><use href="#ico-settings"/></svg><span class="nav-text" data-i="navSettings"></span></button>
-        <div class="build-meta"><span class="build-tag">v1.0.0</span></div>
       </div>
     </aside>
 
@@ -215,7 +214,7 @@
                   <button id="consoleClear" type="button" class="ghost-sm" data-i="consoleClear"></button>
                 </div>
               </div>
-              <pre id="console" tabindex="0" data-empty="consoleEmpty" data-aria="console"></pre>
+              <div id="console" class="console-output" role="log" tabindex="0" data-empty="consoleEmpty" data-aria="console"></div>
               <div class="command-bar">
                 <span class="prompt-glyph" aria-hidden="true">$</span>
                 <input id="command" data-placeholder="command" data-aria="command">
@@ -266,6 +265,7 @@
             <div class="section-head-line"><h2 data-i="reportFile"></h2></div>
             <div class="row">
               <input id="logpath" data-placeholder="logpath" data-aria="logpath">
+              <button type="button" data-browse-target="logpath" data-browse-kind="file" data-i="browse"></button>
               <button id="analyzefile" type="button" data-i="analyzefile"></button>
             </div>
             <div id="diagnostics" class="results structured empty" data-empty="doctorEmpty"></div>
@@ -282,10 +282,15 @@
             </div>
 
             <div class="section-block">
-              <div class="section-head-line"><h2 data-i="aiTitle"></h2></div>
+              <div class="section-head-line">
+                <h2 data-i="aiTitle"></h2>
+                <button id="ollamaRefresh" type="button" class="ghost-sm" data-i="refresh"></button>
+              </div>
               <p class="muted panel-desc" data-i="aiInfo"></p>
               <form id="aiForm" class="form-stack">
                 <label class="inline-check"><input id="aiEnabled" type="checkbox"> <span data-i="aiEnabled"></span></label>
+                <div id="ollamaStatus" class="result-meta" hidden></div>
+                <div id="ollamaModels" class="chip-list" hidden></div>
                 <fieldset id="aiFields" class="form-stack" disabled>
                   <label for="aiModel" data-i="aiModel"></label>
                   <input id="aiModel" placeholder="qwen2.5:3b" required>
@@ -394,7 +399,7 @@
             </div>
           </div>
 
-          <div class="chart-grid">
+          <div class="chart-grid three-charts">
             <div class="panel chart-box">
               <div class="panel-head">
                 <h2 data-i="cpuHistoryTitle"></h2>
@@ -403,7 +408,7 @@
                   <span class="legend-item"><span class="legend-swatch muted"></span><span data-i="perfLegendHost"></span></span>
                 </div>
               </div>
-              <svg id="cpuChart" class="perf-chart" viewBox="0 0 360 96" preserveAspectRatio="none" hidden></svg>
+              <svg id="cpuChart" class="perf-chart" viewBox="0 0 360 112" preserveAspectRatio="none" hidden></svg>
               <div id="cpuChartEmpty" class="chart-empty" data-i="perfChartWaiting"></div>
               <div id="cpuChartFoot" class="chart-foot muted tabular"></div>
             </div>
@@ -415,9 +420,21 @@
                   <span class="legend-item"><span class="legend-swatch muted"></span><span data-i="perfLegendHost"></span> (%)</span>
                 </div>
               </div>
-              <svg id="ramChart" class="perf-chart" viewBox="0 0 360 96" preserveAspectRatio="none" hidden></svg>
+              <svg id="ramChart" class="perf-chart" viewBox="0 0 360 112" preserveAspectRatio="none" hidden></svg>
               <div id="ramChartEmpty" class="chart-empty" data-i="perfChartWaiting"></div>
               <div id="ramChartFoot" class="chart-foot muted tabular"></div>
+            </div>
+
+            <div class="panel chart-box">
+              <div class="panel-head">
+                <h2 data-i="serverRamHistoryTitle"></h2>
+                <div class="chart-legend">
+                  <span class="legend-item"><span class="legend-swatch accent"></span><span>MiB</span></span>
+                </div>
+              </div>
+              <svg id="serverRamChart" class="perf-chart" viewBox="0 0 360 112" preserveAspectRatio="none" hidden></svg>
+              <div id="serverRamChartEmpty" class="chart-empty" data-i="perfNoServerMetric"></div>
+              <div id="serverRamChartFoot" class="chart-foot muted tabular"></div>
             </div>
           </div>
 
@@ -484,6 +501,7 @@
                 <div class="form-stack">
                   <label data-i="propertyKey" for="propertyKey"></label>
                   <input id="propertyKey" data-placeholder="propertyKey">
+                  <div id="propHelpText" class="result-meta" hidden></div>
                   <label data-i="propertyValue" for="propertyValue"></label>
                   <div id="propControlBool" class="segmented" hidden>
                     <button type="button" class="seg-btn" data-bool-val="true" data-i="boolTrue"></button>
@@ -521,13 +539,19 @@
               <div class="section-head-line"><h2 data-i="backupManualTitle"></h2></div>
               <div class="form-stack">
                 <label for="destination" data-i="destination"></label>
-                <input id="destination" data-placeholder="destination">
+                <div class="row">
+                  <input id="destination" data-placeholder="destination">
+                  <button type="button" data-browse-target="destination" data-browse-kind="directory" data-i="browse"></button>
+                </div>
                 <div class="row-actions"><button id="backup" type="button" class="primary" data-i="backup"></button></div>
               </div>
               <hr class="divider">
               <div class="form-stack">
                 <label for="source" data-i="source"></label>
-                <input id="source" data-placeholder="source">
+                <div class="row">
+                  <input id="source" data-placeholder="source">
+                  <button type="button" data-browse-target="source" data-browse-kind="directory" data-i="browse"></button>
+                </div>
                 <div class="row-actions"><button id="restore" type="button" data-i="restore"></button></div>
               </div>
             </div>
@@ -537,7 +561,10 @@
               <p class="muted panel-desc" data-i="scheduleInfo"></p>
               <form id="scheduleForm" class="form-stack">
                 <label for="scheduleDestination" data-i="scheduleDestination"></label>
-                <input id="scheduleDestination" required>
+                <div class="row">
+                  <input id="scheduleDestination" required>
+                  <button type="button" data-browse-target="scheduleDestination" data-browse-kind="directory" data-i="browse"></button>
+                </div>
                 <label for="scheduleMinutes" data-i="scheduleMinutes"></label>
                 <input id="scheduleMinutes" type="number" min="1" max="43200" step="1" value="1440" required>
                 <label class="inline-check"><input id="scheduleManaged" type="checkbox" required> <span data-i="scheduleManaged"></span></label>
@@ -577,9 +604,15 @@
                 <label for="sshUser" data-i="sshUser"></label>
                 <input id="sshUser">
                 <label for="sshKnownHosts" data-i="sshKnownHosts"></label>
-                <input id="sshKnownHosts">
+                <div class="row">
+                  <input id="sshKnownHosts">
+                  <button type="button" data-browse-target="sshKnownHosts" data-browse-kind="file" data-i="browse"></button>
+                </div>
                 <label for="sshIdentity" data-i="sshIdentity"></label>
-                <input id="sshIdentity">
+                <div class="row">
+                  <input id="sshIdentity">
+                  <button type="button" data-browse-target="sshIdentity" data-browse-kind="file" data-i="browse"></button>
+                </div>
               </div>
             </div>
 
@@ -591,7 +624,10 @@
                   <label for="remotePath" data-i="remotePath"></label>
                   <input id="remotePath" value="/">
                   <label for="remoteLocalPath" data-i="remoteLocalPath"></label>
-                  <input id="remoteLocalPath">
+                  <div class="row">
+                    <input id="remoteLocalPath">
+                    <button type="button" data-browse-target="remoteLocalPath" data-browse-kind="file" data-i="browse"></button>
+                  </div>
                   <div class="row-actions">
                     <button id="remoteList" type="button" data-i="remoteList"></button>
                     <button id="remoteDownload" type="button" data-i="remoteDownload"></button>
