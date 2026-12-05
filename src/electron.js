@@ -1,12 +1,15 @@
 import {app,BrowserWindow,dialog,session} from 'electron';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { server, token, hasRunningServer, getInterfaceLanguage } from './desktop.js';
 import { technical } from './ui/translation.js';
+const appIcon=path.join(path.dirname(fileURLToPath(import.meta.url)),'assets','icon.png');
 let win;
 app.whenReady().then(async()=>{
  if(!server.listening)await new Promise(resolve=>server.once('listening',resolve));
  const base=`http://127.0.0.1:${server.address().port}`;
  session.defaultSession.setPermissionRequestHandler((_webContents,_permission,callback)=>callback(false));
- win=new BrowserWindow({width:1280,height:780,minWidth:720,minHeight:460,backgroundColor:'#141619',show:false,title:'MineServer Toolkit',webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}});
+ win=new BrowserWindow({width:1280,height:780,minWidth:720,minHeight:460,backgroundColor:'#141619',icon:appIcon,show:false,title:'MineServer Toolkit',webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}});
  win.removeMenu();win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
  win.webContents.on('will-navigate',event=>event.preventDefault());
  win.webContents.on('will-attach-webview',event=>event.preventDefault());

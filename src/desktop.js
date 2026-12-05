@@ -9,7 +9,7 @@ import { aiAdvice } from './ai.js';
 import { compatibleVersions,versionByHash } from './modrinth.js';
 import { resolveJava } from './environment.js';
 import { diagnoseFile,redact } from './doctor.js';
-import { backup,restore,searchModrinth,updateProperty } from './core.js'; import { inspectServer,extendedAnalysis } from './inspect.js';
+import { backup,restore,searchModrinth,updateProperty,readPropertyFile } from './core.js'; import { inspectServer,extendedAnalysis } from './inspect.js';
 const here=path.dirname(fileURLToPath(import.meta.url)), token=randomBytes(24).toString('hex'); let selected=null, child=null, lines=[], started=null, stopping=false; let prev=os.cpus().map(c=>c.times);
 function systemUsage(){const cpus=os.cpus();let idle=0,total=0;cpus.forEach((c,i)=>{let a=c.times,b=prev[i]||a;idle+=a.idle-b.idle;total+=Object.keys(a).reduce((s,k)=>s+a[k]-b[k],0)});prev=cpus.map(c=>c.times);return {cpu:total?Math.round(100*(1-idle/total)):0,ram:Math.round(100*(1-os.freemem()/os.totalmem()))};}
 const spark = createSparkSampler();
@@ -70,6 +70,23 @@ async function apiImpl(action,data){
  if(action==='schedule-save')return schedule.configure(data);
  if(action==='schedule-disable'){await schedule.disable();return {ok:true};}
  if(action==='property-history')return transactions().history();
+ if(action==='properties-read'){
+  const file=path.join(selected,'server.properties');
+  try{
+   const {contents}=await readPropertyFile(file);
+   const entries=[];
+   for(const raw of contents.toString('utf8').split(/\r\n|\n|\r/)){
+    const line=raw.trimStart();
+    if(!line||line[0]==='#'||line[0]==='!'||/(?<!\\)(?:\\\\)*\\$/.test(raw))continue;
+    const match=/^([^=: \t\f]+)[ \t\f]*[=:][ \t\f]*(.*)$/.exec(line);
+    if(match)entries.push({key:match[1],value:match[2]});
+   }
+   return {exists:true,entries};
+  }catch(error){
+   if(error.code==='ENOENT')return {exists:false,entries:[]};
+   throw error;
+  }
+ }
  if(action==='property-undo'){
   if (child) throw Error('Stop the managed server before undoing a change');
   if (data.confirmed !== true) throw Error('Confirm the rollback first');

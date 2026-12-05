@@ -140,6 +140,9 @@
 
 ## 6. Interactive Safety & Feedback Patterns
 
+- **Brand Identity & Windows Packaging:** Bespoke beveled voxel/server-rack + terminal chevron SVG emblem rendered cleanly into the sidebar brand header and multi-resolution (`16px`–`256px`) [icon.ico](build/icon.ico) / [icon.png](src/assets/icon.png).
+- **Structured Configuration Editor:** Reads `server.properties` via symlink-safe `properties-read`, exposes a live filterable key/value browser, and renders typed native controls (`true`/`false` segmented switch, `difficulty`/`gamemode`/`level-type` dropdowns, bounded numeric inputs, and text fields) wired to transaction-backed `property` saves and rollbacks.
+- **Honest Resource History Charts:** Performance renders inline CSS-styled SVG line charts strictly from observed session `poll()` samples (`perfHistory`), displaying explicit empty/stopped states rather than synthetic curves.
 - **In-App Confirmation Modal (`<dialog id="confirmDialog">`):** Replaces jarring browser-native `window.confirm()` dialogs for server Stop/Restart, Repair Apply, Performance Tuning Apply, Backup Restore, Property Undo, Schedule Disable, and Remote Service control. Supports `Escape`, Focus Trap via native `<dialog>.showModal()`, Enter/Space keyboard semantics, and preserves every warning message across all 3 locales.
 - **Non-Intrusive Notice Banner (`#notice`):** Compact contextual status strip above workspace content with semantic tone (`info`, `warn`, `danger`, `success`) and an explicit Dismiss (`×`) button.
 - **CSP & Security Compliance:** Strictly compatible with `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'`: zero inline scripts, zero inline `style="..."` markup attributes, zero external CDNs or fonts. All SVG icons are local DOM symbols/markup; all text insertion uses `.textContent` (never unsafe HTML concatenation for dynamic/log/server strings).

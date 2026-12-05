@@ -22,6 +22,7 @@
       <symbol id="ico-folder" viewBox="0 0 16 16"><path d="M1.75 4.25A1.25 1.25 0 0 1 3 3h3.25l1.35 1.5H13a1.25 1.25 0 0 1 1.25 1.25v6A1.25 1.25 0 0 1 13 13H3a1.25 1.25 0 0 1-1.25-1.25z"/></symbol>
       <symbol id="ico-chevron" viewBox="0 0 16 16"><path d="M9.75 3.75 5.5 8l4.25 4.25"/></symbol>
       <symbol id="ico-refresh" viewBox="0 0 16 16"><path d="M13 7.75A5 5 0 1 1 11.5 4.2L13 5.75"/><path d="M13 2.75v3h-3"/></symbol>
+      <symbol id="ico-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.25"/><path d="M10.5 5.5V3.75A1.25 1.25 0 0 0 9.25 2.5h-5.5A1.25 1.25 0 0 0 2.5 3.75v5.5a1.25 1.25 0 0 0 1.25 1.25H5.5"/></symbol>
     </defs>
   </svg>
 
@@ -31,8 +32,12 @@
         <div class="brand-id">
           <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" class="brand-svg">
-              <path d="M12 2.5 20.5 7.25v9.5L12 21.5 3.5 16.75v-9.5z" class="brand-cube-outer"/>
-              <path d="M3.5 7.25 12 12l8.5-4.75M12 12v9.5" class="brand-cube-inner"/>
+              <path d="M12 2.4 20.4 7.2v9.6L12 21.6 3.6 16.8V7.2Z" class="brand-block"/>
+              <path d="M12 2.9 19.8 7.4 12 11.9 4.2 7.4Z" class="brand-crown"/>
+              <path d="M12 11.9v9.2" class="brand-seam"/>
+              <path d="M6.2 11l3.6 2.1M6.2 13.7l3.6 2.1M6.2 16.4l2.3 1.3" class="brand-rack"/>
+              <path d="M14.3 12.6l2.7 1.2-2.7 2.8" class="brand-prompt"/>
+              <path d="M16.5 17.5l2.1-1.2" class="brand-prompt"/>
             </svg>
           </span>
           <span class="brand-text">
@@ -83,7 +88,12 @@
               <strong id="selectedName" data-i="noServer"></strong>
               <span id="selectedBadge" class="badge subtle" hidden></span>
             </div>
-            <span id="selected" class="server-path" data-i="selectedServer"></span>
+            <div class="server-path-row">
+              <span id="selected" class="server-path" data-i="selectedServer"></span>
+              <button id="copyPath" type="button" class="icon-button tiny" data-aria="copyPath" data-title="copyPath" hidden>
+                <svg class="ico sm"><use href="#ico-copy"/></svg>
+              </button>
+            </div>
           </div>
         </div>
         <div class="top-actions">
@@ -105,7 +115,6 @@
         <section class="page" data-view="overview">
           <div class="page-head">
             <div>
-              <p class="eyebrow" data-i="groupServer"></p>
               <h1 data-i="navOverview"></h1>
               <p class="muted" data-i="overviewIntro"></p>
             </div>
@@ -143,22 +152,22 @@
               </div>
             </div>
 
-            <div class="two-col">
-              <div class="panel">
-                <div class="panel-head">
+            <div class="split-layout">
+              <div class="split-main">
+                <div class="section-head-line">
                   <h2 data-i="serverDetails"></h2>
                   <span id="serverType" class="badge subtle" data-i="emptyServer"></span>
                 </div>
                 <div id="overviewTable" class="kv-table"></div>
               </div>
 
-              <div class="panel-stack">
-                <div class="panel">
-                  <div class="panel-head"><h2 data-i="healthSummary"></h2></div>
+              <div class="split-aside">
+                <div class="section-block flush">
+                  <div class="section-head-line"><h2 data-i="healthSummary"></h2></div>
                   <div id="overviewSummary" class="kv-table"></div>
                 </div>
-                <div class="panel">
-                  <div class="panel-head"><h2 data-i="quickActions"></h2></div>
+                <div class="section-block">
+                  <div class="section-head-line"><h2 data-i="quickActions"></h2></div>
                   <div id="quickActionsList" class="action-list">
                     <button type="button" class="action-row" data-jump="console"><span data-i="navConsole"></span><span class="action-arrow" data-i="openAction"></span></button>
                     <button type="button" class="action-row" data-jump="doctor"><span data-i="analyze"></span><span class="action-arrow" data-i="openAction"></span></button>
@@ -176,7 +185,6 @@
         <section class="page" data-view="console" hidden>
           <div class="page-head">
             <div>
-              <p class="eyebrow" data-i="groupServer"></p>
               <h1 data-i="navConsole"></h1>
               <p class="muted" data-i="consoleIntro"></p>
             </div>
@@ -215,8 +223,8 @@
               </div>
             </div>
 
-            <aside class="panel rail-panel">
-              <div class="panel-head"><h2 data-i="telemetryLabel"></h2></div>
+            <aside class="rail-pane">
+              <div class="section-head-line"><h2 data-i="telemetryLabel"></h2></div>
               <div class="rail-metrics">
                 <div class="rail-item">
                   <div class="rail-label-row"><span data-i="serverStatus"></span><strong id="railStatus">—</strong></div>
@@ -248,15 +256,14 @@
         <section class="page" data-view="doctor" hidden>
           <div class="page-head">
             <div>
-              <p class="eyebrow" data-i="groupDiagnostics"></p>
               <h1 data-i="navDoctor"></h1>
               <p class="muted" data-i="diaginfo"></p>
             </div>
             <button id="analyze" type="button" class="primary" data-i="analyze"></button>
           </div>
 
-          <div class="panel">
-            <div class="panel-head"><h2 data-i="reportFile"></h2></div>
+          <div class="section-block flush">
+            <div class="section-head-line"><h2 data-i="reportFile"></h2></div>
             <div class="row">
               <input id="logpath" data-placeholder="logpath" data-aria="logpath">
               <button id="analyzefile" type="button" data-i="analyzefile"></button>
@@ -264,9 +271,9 @@
             <div id="diagnostics" class="results structured empty" data-empty="doctorEmpty"></div>
           </div>
 
-          <div class="two-col equal">
-            <div class="panel">
-              <div class="panel-head">
+          <div class="split-layout equal">
+            <div class="section-block">
+              <div class="section-head-line">
                 <h2 data-i="repairTitle"></h2>
                 <button id="repairPreview" type="button" data-i="repairPreview"></button>
               </div>
@@ -274,8 +281,8 @@
               <div id="repairResults" class="results structured"></div>
             </div>
 
-            <div class="panel">
-              <div class="panel-head"><h2 data-i="aiTitle"></h2></div>
+            <div class="section-block">
+              <div class="section-head-line"><h2 data-i="aiTitle"></h2></div>
               <p class="muted panel-desc" data-i="aiInfo"></p>
               <form id="aiForm" class="form-stack">
                 <label class="inline-check"><input id="aiEnabled" type="checkbox"> <span data-i="aiEnabled"></span></label>
@@ -297,28 +304,23 @@
         <section class="page" data-view="mods" hidden>
           <div class="page-head">
             <div>
-              <p class="eyebrow" data-i="groupDiagnostics"></p>
               <h1 data-i="navMods"></h1>
               <p class="muted" data-i="modsIntro"></p>
             </div>
             <span id="modsCount" class="badge subtle tabular" hidden>0</span>
           </div>
 
-          <div class="two-col">
-            <div class="panel">
-              <div class="panel-head">
-                <h2 data-i="installed"></h2>
-              </div>
+          <div class="split-layout">
+            <div class="split-main">
+              <div class="section-head-line"><h2 data-i="installed"></h2></div>
               <div class="filter-bar">
                 <input id="modsFilter" data-placeholder="modsFilterPlaceholder" data-aria="modsFilterPlaceholder">
               </div>
               <div id="inventory" class="results structured empty" data-empty="modsEmpty"></div>
             </div>
 
-            <div class="panel">
-              <div class="panel-head">
-                <h2 data-i="modrinthSearchSection"></h2>
-              </div>
+            <div class="split-aside">
+              <div class="section-head-line"><h2 data-i="modrinthSearchSection"></h2></div>
               <p class="muted panel-desc" data-i="searchinfo"></p>
               <div class="form-stack">
                 <div class="row">
@@ -348,7 +350,6 @@
         <section class="page" data-view="compatibility" hidden>
           <div class="page-head">
             <div>
-              <p class="eyebrow" data-i="groupDiagnostics"></p>
               <h1 data-i="navCompatibility"></h1>
               <p class="muted" data-i="compatIntro"></p>
             </div>
@@ -358,16 +359,13 @@
               <button type="button" class="seg-btn" data-compat-filter="info" data-i="compatFilterInfo"></button>
             </div>
           </div>
-          <div class="panel">
-            <div id="findings" class="results structured empty" data-empty="compatEmpty"></div>
-          </div>
+          <div id="findings" class="results structured empty" data-empty="compatEmpty"></div>
         </section>
 
         <!-- PERFORMANCE -->
         <section class="page" data-view="performance" hidden>
           <div class="page-head">
             <div>
-              <p class="eyebrow" data-i="groupServer"></p>
               <h1 data-i="navPerformance"></h1>
               <p class="muted" data-i="resourceinfo"></p>
             </div>
@@ -396,9 +394,36 @@
             </div>
           </div>
 
-          <div class="two-col equal">
-            <div class="panel">
+          <div class="chart-grid">
+            <div class="panel chart-box">
               <div class="panel-head">
+                <h2 data-i="cpuHistoryTitle"></h2>
+                <div class="chart-legend">
+                  <span class="legend-item"><span class="legend-swatch accent"></span><span data-i="perfLegendServer"></span></span>
+                  <span class="legend-item"><span class="legend-swatch muted"></span><span data-i="perfLegendHost"></span></span>
+                </div>
+              </div>
+              <svg id="cpuChart" class="perf-chart" viewBox="0 0 360 96" preserveAspectRatio="none" hidden></svg>
+              <div id="cpuChartEmpty" class="chart-empty" data-i="perfChartWaiting"></div>
+              <div id="cpuChartFoot" class="chart-foot muted tabular"></div>
+            </div>
+
+            <div class="panel chart-box">
+              <div class="panel-head">
+                <h2 data-i="ramHistoryTitle"></h2>
+                <div class="chart-legend">
+                  <span class="legend-item"><span class="legend-swatch muted"></span><span data-i="perfLegendHost"></span> (%)</span>
+                </div>
+              </div>
+              <svg id="ramChart" class="perf-chart" viewBox="0 0 360 96" preserveAspectRatio="none" hidden></svg>
+              <div id="ramChartEmpty" class="chart-empty" data-i="perfChartWaiting"></div>
+              <div id="ramChartFoot" class="chart-foot muted tabular"></div>
+            </div>
+          </div>
+
+          <div class="split-layout equal">
+            <div class="section-block">
+              <div class="section-head-line">
                 <h2>spark</h2>
                 <button id="sparkMeasure" type="button" data-i="sparkMeasure"></button>
               </div>
@@ -411,8 +436,8 @@
               <div class="notice-line" data-i="tips"></div>
             </div>
 
-            <div class="panel">
-              <div class="panel-head">
+            <div class="section-block">
+              <div class="section-head-line">
                 <h2 data-i="tuningTitle"></h2>
                 <button id="tuningPreview" type="button" data-i="tuningPreview"></button>
               </div>
@@ -426,41 +451,58 @@
         <section class="page" data-view="configuration" hidden>
           <div class="page-head">
             <div>
-              <p class="eyebrow" data-i="groupOperations"></p>
               <h1 data-i="navConfiguration"></h1>
               <p class="muted" data-i="configInfo"></p>
             </div>
           </div>
 
-          <div class="two-col">
-            <div class="panel">
-              <div class="panel-head"><h2 data-i="config"></h2></div>
-              <div class="chip-group">
-                <span class="chip-label" data-i="commonKeysLabel"></span>
-                <div class="chip-list">
-                  <button type="button" class="chip-btn" data-prop-preset="motd">motd</button>
-                  <button type="button" class="chip-btn" data-prop-preset="max-players">max-players</button>
-                  <button type="button" class="chip-btn" data-prop-preset="view-distance">view-distance</button>
-                  <button type="button" class="chip-btn" data-prop-preset="simulation-distance">simulation-distance</button>
-                  <button type="button" class="chip-btn" data-prop-preset="difficulty">difficulty</button>
-                  <button type="button" class="chip-btn" data-prop-preset="pvp">pvp</button>
-                </div>
-              </div>
-              <div class="form-stack">
-                <label data-i="propertyKey" for="propertyKey"></label>
-                <input id="propertyKey" data-placeholder="propertyKey">
-                <label data-i="propertyValue" for="propertyValue"></label>
-                <input id="propertyValue" data-placeholder="propertyValue">
-                <div class="row-actions"><button id="propertySave" type="button" class="primary" data-i="propertySave"></button></div>
-              </div>
+          <div class="config-layout">
+            <div class="config-browser">
+              <div class="section-head-line"><h2 data-i="propertiesListTitle"></h2></div>
+              <input id="propFilter" data-placeholder="propFilterPlaceholder" data-aria="propFilterPlaceholder">
+              <div id="propertiesList" class="prop-list" data-empty="propertiesEmpty"></div>
             </div>
 
-            <div class="panel">
-              <div class="panel-head">
-                <h2 data-i="changeHistory"></h2>
-                <button id="historyRefresh" type="button" data-i="refresh"></button>
+            <div class="config-detail">
+              <div class="section-block flush">
+                <div class="section-head-line">
+                  <h2 data-i="config"></h2>
+                  <span id="propTypeBadge" class="badge subtle" data-i="propTypeString"></span>
+                </div>
+                <div class="chip-group">
+                  <span class="chip-label" data-i="commonKeysLabel"></span>
+                  <div class="chip-list">
+                    <button type="button" class="chip-btn" data-prop-preset="motd">motd</button>
+                    <button type="button" class="chip-btn" data-prop-preset="max-players">max-players</button>
+                    <button type="button" class="chip-btn" data-prop-preset="view-distance">view-distance</button>
+                    <button type="button" class="chip-btn" data-prop-preset="simulation-distance">simulation-distance</button>
+                    <button type="button" class="chip-btn" data-prop-preset="difficulty">difficulty</button>
+                    <button type="button" class="chip-btn" data-prop-preset="pvp">pvp</button>
+                    <button type="button" class="chip-btn" data-prop-preset="online-mode">online-mode</button>
+                  </div>
+                </div>
+                <div class="form-stack">
+                  <label data-i="propertyKey" for="propertyKey"></label>
+                  <input id="propertyKey" data-placeholder="propertyKey">
+                  <label data-i="propertyValue" for="propertyValue"></label>
+                  <div id="propControlBool" class="segmented" hidden>
+                    <button type="button" class="seg-btn" data-bool-val="true" data-i="boolTrue"></button>
+                    <button type="button" class="seg-btn" data-bool-val="false" data-i="boolFalse"></button>
+                  </div>
+                  <select id="propControlEnum" hidden></select>
+                  <input id="propControlNum" type="number" hidden>
+                  <input id="propertyValue" data-placeholder="propertyValue">
+                  <div class="row-actions"><button id="propertySave" type="button" class="primary" data-i="propertySave"></button></div>
+                </div>
               </div>
-              <div id="propertyHistory" class="results structured"></div>
+
+              <div class="section-block">
+                <div class="section-head-line">
+                  <h2 data-i="changeHistory"></h2>
+                  <button id="historyRefresh" type="button" data-i="refresh"></button>
+                </div>
+                <div id="propertyHistory" class="results structured"></div>
+              </div>
             </div>
           </div>
         </section>
@@ -469,15 +511,14 @@
         <section class="page" data-view="backups" hidden>
           <div class="page-head">
             <div>
-              <p class="eyebrow" data-i="groupOperations"></p>
               <h1 data-i="navBackups"></h1>
               <p class="muted" data-i="backupinfo"></p>
             </div>
           </div>
 
-          <div class="two-col equal">
-            <div class="panel">
-              <div class="panel-head"><h2 data-i="backupManualTitle"></h2></div>
+          <div class="split-layout equal">
+            <div class="section-block flush">
+              <div class="section-head-line"><h2 data-i="backupManualTitle"></h2></div>
               <div class="form-stack">
                 <label for="destination" data-i="destination"></label>
                 <input id="destination" data-placeholder="destination">
@@ -491,8 +532,8 @@
               </div>
             </div>
 
-            <div class="panel">
-              <div class="panel-head"><h2 data-i="scheduleTitle"></h2></div>
+            <div class="section-block flush">
+              <div class="section-head-line"><h2 data-i="scheduleTitle"></h2></div>
               <p class="muted panel-desc" data-i="scheduleInfo"></p>
               <form id="scheduleForm" class="form-stack">
                 <label for="scheduleDestination" data-i="scheduleDestination"></label>
@@ -514,15 +555,14 @@
         <section class="page" data-view="remote" hidden>
           <div class="page-head">
             <div>
-              <p class="eyebrow" data-i="groupOperations"></p>
               <h1 data-i="remoteTitle"></h1>
               <p class="muted" data-i="remoteInfo"></p>
             </div>
           </div>
 
-          <div class="two-col equal">
-            <div class="panel">
-              <div class="panel-head"><h2 data-i="sshConnectionTitle"></h2></div>
+          <div class="split-layout equal">
+            <div class="section-block flush">
+              <div class="section-head-line"><h2 data-i="sshConnectionTitle"></h2></div>
               <div class="form-stack">
                 <div class="field-pair">
                   <div>
@@ -544,8 +584,8 @@
             </div>
 
             <div class="panel-stack">
-              <div class="panel">
-                <div class="panel-head"><h2>SFTP</h2></div>
+              <div class="section-block flush">
+                <div class="section-head-line"><h2>SFTP</h2></div>
                 <p class="muted panel-desc" data-i="remotePathInfo"></p>
                 <div class="form-stack">
                   <label for="remotePath" data-i="remotePath"></label>
@@ -560,8 +600,8 @@
                 </div>
               </div>
 
-              <div class="panel">
-                <div class="panel-head"><h2 data-i="remoteService"></h2></div>
+              <div class="section-block">
+                <div class="section-head-line"><h2 data-i="remoteService"></h2></div>
                 <div class="form-stack">
                   <label for="service" data-i="remoteUnit"></label>
                   <input id="service" placeholder="minecraft.service">
@@ -583,7 +623,6 @@
         <section class="page" data-view="settings" hidden>
           <div class="page-head">
             <div>
-              <p class="eyebrow" data-i="workspace"></p>
               <h1 data-i="navSettings"></h1>
             </div>
           </div>
@@ -610,7 +649,7 @@
               </div>
             </div>
 
-            <div class="panel">
+            <div class="section-block">
               <div class="settings-row">
                 <div>
                   <strong data-i="securityAboutTitle"></strong>

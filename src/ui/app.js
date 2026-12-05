@@ -2,6 +2,7 @@ import { dict } from './strings.js';
 import { technical, diagnosis, findingText } from './translation.js';
 
 const $ = (id) => document.getElementById(id);
+const SVG_NS = 'http://www.w3.org/2000/svg';
 const token = location.hash.slice(1) || sessionStorage.mstToken;
 if (location.hash) sessionStorage.mstToken = token;
 history.replaceState(null, '', location.pathname);
@@ -16,8 +17,76 @@ let compatFilterMode = 'all';
 let scheduleFolder;
 let allConsoleLines = [];
 let consoleOffset = 0;
+let propertyEntries = [];
+let propFilterText = '';
 const commandHistory = [];
 let historyCursor = -1;
+const perfHistory = [];
+const MAX_PERF_SAMPLES = 40;
+
+const BOOLEAN_KEYS = new Set([
+  'pvp',
+  'online-mode',
+  'allow-flight',
+  'allow-nether',
+  'enable-command-block',
+  'spawn-monsters',
+  'spawn-animals',
+  'spawn-npcs',
+  'white-list',
+  'enforce-whitelist',
+  'hardcore',
+  'force-gamemode',
+  'generate-structures',
+  'sync-chunk-writes',
+  'prevent-proxy-connections',
+  'hide-online-players',
+  'enable-status',
+  'enable-jmx-monitoring',
+  'enable-rcon',
+  'enable-query',
+  'accepts-transfers',
+  'broadcast-console-to-ops',
+  'broadcast-rcon-to-ops',
+  'enforce-secure-profile',
+  'log-ips',
+  'require-resource-pack',
+  'snooper-enabled',
+  'use-native-transport',
+]);
+
+const ENUM_SCHEMAS = {
+  difficulty: ['peaceful', 'easy', 'normal', 'hard'],
+  gamemode: ['survival', 'creative', 'adventure', 'spectator'],
+  'level-type': [
+    'minecraft:normal',
+    'minecraft:flat',
+    'minecraft:large_biomes',
+    'minecraft:amplified',
+    'minecraft:single_biome_surface',
+    'default',
+    'flat',
+  ],
+};
+
+const INT_SCHEMAS = {
+  'view-distance': [2, 32],
+  'simulation-distance': [3, 32],
+  'max-players': [0, 100000],
+  'server-port': [1, 65535],
+  'rcon.port': [1, 65535],
+  'query.port': [1, 65535],
+  'spawn-protection': [0, 1000],
+  'max-tick-time': [-1, 600000],
+  'player-idle-timeout': [0, 10000],
+  'rate-limit': [0, 10000],
+  'network-compression-threshold': [-1, 65536],
+  'entity-broadcast-range-percentage': [10, 1000],
+  'max-world-size': [1, 29999984],
+  'op-permission-level': [0, 4],
+  'function-permission-level': [1, 4],
+  'max-chained-neighbor-updates': [-1, 10000000],
+};
 
 $('language').value = lang;
 document.body.classList.toggle('light', localStorage.theme === 'light');
@@ -53,6 +122,8 @@ function translate() {
   updateThemeButtonLabel();
   updateSelectedIdentity();
   updateConsoleCount();
+  syncTypedEditorControls();
+  renderPerfCharts();
   if (lastStatus) {
     $('status').textContent = lastStatus.running ? t('running') : t('stopped');
     $('statusFooter').textContent = $('status').textContent;
@@ -181,18 +252,32 @@ function formatServerType(rawType) {
   return rawType;
 }
 
+function formatCompactPath(fullPath) {
+  if (fullPath.length <= 44) return fullPath;
+  const sep = fullPath.includes('\\') ? '\\' : '/';
+  const parts = fullPath.split(/[\\/]/).filter(Boolean);
+  if (parts.length <= 3) return fullPath;
+  const head = fullPath.startsWith('\\\\') ? `\\\\${parts[0]}` : parts[0];
+  const tail = parts.slice(-2).join(sep);
+  return `${head}${sep}…${sep}${tail}`;
+}
+
 function updateSelectedIdentity() {
   const nameEl = $('selectedName');
   const badgeEl = $('selectedBadge');
   const pathEl = $('selected');
+  const copyBtn = $('copyPath');
   const footerServer = $('footerServer');
 
   if (!currentFolderPath) {
     nameEl.textContent = t('noServer');
+    nameEl.removeAttribute('title');
     badgeEl.hidden = true;
     badgeEl.textContent = '';
     pathEl.textContent = t('selectedServer');
     pathEl.removeAttribute('title');
+    copyBtn.hidden = true;
+    $('folder').placeholder = t('folder');
     footerServer.textContent = '';
     return;
   }
@@ -202,8 +287,10 @@ function updateSelectedIdentity() {
   const folderName = parts[parts.length - 1] || currentFolderPath;
   nameEl.textContent = folderName;
   nameEl.title = currentFolderPath;
-  pathEl.textContent = currentFolderPath;
+  pathEl.textContent = formatCompactPath(currentFolderPath);
   pathEl.title = currentFolderPath;
+  copyBtn.hidden = false;
+  $('folder').placeholder = t('switchFolderPlaceholder');
 
   if (lastInspection) {
     const platform = formatServerType(lastInspection.type);
@@ -218,6 +305,14 @@ function updateSelectedIdentity() {
     footerServer.textContent = `· ${folderName}`;
   }
 }
+
+$('copyPath').onclick = () =>
+  run(async () => {
+    if (currentFolderPath && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(currentFolderPath);
+      message(t('pathCopied'), 'success');
+    }
+  });
 
 function renderOverview(x) {
   const emptyBox = $('overviewEmpty');
@@ -251,7 +346,9 @@ function renderOverview(x) {
     }
     const primary = items[0];
     const extraSources = items
-      .map((item) => (item.value === primary.value ? `(${item.source})` : `${item.value || t('valueUnknown')} (${item.source})`))
+      .map((item) =>
+        item.value === primary.value ? `(${item.source})` : `${item.value || t('valueUnknown')} (${item.source})`
+      )
       .join(' · ');
     table.append(
       createKvRow(
@@ -265,20 +362,12 @@ function renderOverview(x) {
 
   for (const conflict of x.environment?.conflicts || []) {
     table.append(
-      createKvRow(
-        t('evidenceConflict'),
-        `${t(conflict.field)}: ${conflict.values.join(', ')}`,
-        false
-      )
+      createKvRow(t('evidenceConflict'), `${t(conflict.field)}: ${conflict.values.join(', ')}`, false)
     );
   }
 
   table.append(
-    createKvRow(
-      t('topLevelJars'),
-      x.jars?.length ? x.jars.join(', ') : t('valueUnknown'),
-      Boolean(x.jars?.length)
-    )
+    createKvRow(t('topLevelJars'), x.jars?.length ? x.jars.join(', ') : t('valueUnknown'), Boolean(x.jars?.length))
   );
 
   const summary = $('overviewSummary');
@@ -296,11 +385,7 @@ function renderOverview(x) {
   summary.append(
     createKvRow(t('installedModsCount'), modsLabel, false),
     createKvRow(t('compatibilityCount'), compatLabel, false),
-    createKvRow(
-      t('diagnostics'),
-      lastDiagnosis ? `${lastDiagnosis.findings.length}` : t('doctorEmpty'),
-      false
-    )
+    createKvRow(t('diagnostics'), lastDiagnosis ? `${lastDiagnosis.findings.length}` : t('doctorEmpty'), false)
   );
 }
 
@@ -314,14 +399,16 @@ function renderInventory(x) {
   }
 
   const term = modsFilterText.trim().toLowerCase();
-  const indexed = x.items.map((item, idx) => ({ item, idx })).filter(({ item }) => {
-    if (!term) return true;
-    const hay = [item.folder, item.file, item.meta?.id, item.meta?.version, item.meta?.nestedIn, item.error]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
-    return hay.includes(term);
-  });
+  const indexed = x.items
+    .map((item, idx) => ({ item, idx }))
+    .filter(({ item }) => {
+      if (!term) return true;
+      const hay = [item.folder, item.file, item.meta?.id, item.meta?.version, item.meta?.nestedIn, item.error]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(term);
+    });
 
   countBadge.textContent = `${indexed.length} / ${x.items.length}`;
   countBadge.hidden = false;
@@ -498,6 +585,155 @@ function render(x) {
   renderFindings(x);
 }
 
+/* Structured server.properties Browser & Typed Control Sync */
+function getPropertyKind(key, value) {
+  const cleanKey = (key || '').trim();
+  const cleanVal = (value || '').trim().toLowerCase();
+  if (BOOLEAN_KEYS.has(cleanKey) || cleanVal === 'true' || cleanVal === 'false') {
+    return { kind: 'boolean' };
+  }
+  if (Object.hasOwn(ENUM_SCHEMAS, cleanKey)) {
+    return { kind: 'enum', options: ENUM_SCHEMAS[cleanKey] };
+  }
+  if (Object.hasOwn(INT_SCHEMAS, cleanKey)) {
+    return { kind: 'number', range: INT_SCHEMAS[cleanKey] };
+  }
+  return { kind: 'string' };
+}
+
+function syncTypedEditorControls() {
+  const key = $('propertyKey').value;
+  const val = $('propertyValue').value;
+  const spec = getPropertyKind(key, val);
+  const badge = $('propTypeBadge');
+  const boolBox = $('propControlBool');
+  const enumSel = $('propControlEnum');
+  const numInput = $('propControlNum');
+  const textInput = $('propertyValue');
+
+  boolBox.hidden = true;
+  enumSel.hidden = true;
+  numInput.hidden = true;
+  textInput.hidden = false;
+
+  if (!key.trim()) {
+    badge.textContent = t('propTypeString');
+    return;
+  }
+
+  if (spec.kind === 'boolean') {
+    badge.textContent = t('propTypeBoolean');
+    boolBox.hidden = false;
+    textInput.hidden = true;
+    const lower = val.trim().toLowerCase();
+    boolBox.querySelectorAll('[data-bool-val]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.boolVal === lower);
+    });
+  } else if (spec.kind === 'enum') {
+    badge.textContent = t('propTypeEnum');
+    enumSel.hidden = false;
+    textInput.hidden = true;
+    const opts = [...spec.options];
+    if (val && !opts.includes(val)) opts.unshift(val);
+    enumSel.replaceChildren(
+      ...opts.map((opt) => {
+        const option = document.createElement('option');
+        option.value = opt;
+        option.textContent = opt;
+        return option;
+      })
+    );
+    if (val) enumSel.value = val;
+  } else if (spec.kind === 'number') {
+    badge.textContent = t('propTypeNumber');
+    numInput.hidden = false;
+    textInput.hidden = true;
+    numInput.min = String(spec.range[0]);
+    numInput.max = String(spec.range[1]);
+    numInput.step = '1';
+    numInput.value = val;
+  } else {
+    badge.textContent = t('propTypeString');
+  }
+}
+
+$('propControlBool').querySelectorAll('[data-bool-val]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    $('propertyValue').value = btn.dataset.boolVal;
+    syncTypedEditorControls();
+  });
+});
+
+$('propControlEnum').addEventListener('change', () => {
+  $('propertyValue').value = $('propControlEnum').value;
+});
+
+$('propControlNum').addEventListener('input', () => {
+  $('propertyValue').value = $('propControlNum').value;
+});
+
+$('propertyKey').addEventListener('input', () => {
+  syncTypedEditorControls();
+  renderPropertiesList();
+});
+
+function renderPropertiesList() {
+  const container = $('propertiesList');
+  container.replaceChildren();
+  const term = propFilterText.trim().toLowerCase();
+  const activeKey = $('propertyKey').value.trim();
+
+  const visible = propertyEntries.filter(
+    (entry) =>
+      !term || entry.key.toLowerCase().includes(term) || String(entry.value).toLowerCase().includes(term)
+  );
+
+  for (const entry of visible) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = entry.key === activeKey ? 'prop-row active' : 'prop-row';
+
+    const keySpan = document.createElement('span');
+    keySpan.className = 'prop-key';
+    keySpan.textContent = entry.key;
+
+    const valSpan = document.createElement('span');
+    valSpan.className = 'prop-val';
+    valSpan.textContent = entry.value === '' ? '""' : entry.value;
+
+    row.append(keySpan, valSpan);
+    row.onclick = () => {
+      $('propertyKey').value = entry.key;
+      $('propertyValue').value = entry.value;
+      syncTypedEditorControls();
+      renderPropertiesList();
+    };
+    container.append(row);
+  }
+}
+
+async function loadProperties() {
+  try {
+    const res = await api('properties-read');
+    propertyEntries = res?.entries || [];
+    if (propertyEntries.length && !$('propertyKey').value.trim()) {
+      const first = propertyEntries.find((e) => e.key === 'motd') || propertyEntries[0];
+      $('propertyKey').value = first.key;
+      $('propertyValue').value = first.value;
+      syncTypedEditorControls();
+    }
+    renderPropertiesList();
+  } catch {
+    propertyEntries = [];
+    renderPropertiesList();
+  }
+}
+
+$('propFilter').addEventListener('input', () => {
+  propFilterText = $('propFilter').value;
+  renderPropertiesList();
+});
+
 async function renderHistory() {
   const entries = await api('property-history');
   const container = $('propertyHistory');
@@ -542,6 +778,7 @@ async function renderHistory() {
         if (!(await askConfirm(t('confirmUndo'), entry.key, false))) return;
         const result = await api('property-undo', { id: entry.id, confirmed: true });
         await renderHistory();
+        await loadProperties();
         message(result.backup, 'success');
       });
 
@@ -587,6 +824,7 @@ function renderMaintenance(container, result, action, confirmation, applied = ()
         return;
       }
       applied();
+      loadProperties();
       message(response.backup, 'success');
     });
 
@@ -628,13 +866,18 @@ $('propertySave').onclick = () =>
     if (!(await askConfirm(t('confirmProperty'), `${key} = ${value}`, false))) return;
     const result = await api('property', { key, value });
     await renderHistory();
+    await loadProperties();
     message(result.backup, 'success');
   });
 
 document.querySelectorAll('[data-prop-preset]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    $('propertyKey').value = btn.dataset.propPreset;
-    $('propertyValue').focus();
+    const presetKey = btn.dataset.propPreset;
+    const existing = propertyEntries.find((e) => e.key === presetKey);
+    $('propertyKey').value = presetKey;
+    if (existing) $('propertyValue').value = existing.value;
+    syncTypedEditorControls();
+    renderPropertiesList();
   });
 });
 
@@ -651,15 +894,23 @@ $('select').onclick = () =>
     const folderPath = $('folder').value;
     const inspection = await api('select', { path: folderPath });
     currentFolderPath = folderPath;
+    $('folder').value = '';
     $('propertyHistory').replaceChildren();
     $('tuningResults').replaceChildren();
     $('repairResults').replaceChildren();
+    $('propertyKey').value = '';
+    $('propertyValue').value = '';
     render(inspection);
     if (lastDiagnosis) renderOverview(inspection);
     renderHistory().catch(() => {});
+    loadProperties().catch(() => {});
   });
 
-$('inspect').onclick = () => run(async () => render(await api('inspect')));
+$('inspect').onclick = () =>
+  run(async () => {
+    render(await api('inspect'));
+    loadProperties().catch(() => {});
+  });
 
 function renderDoctor(report) {
   lastDiagnosis = report;
@@ -888,6 +1139,113 @@ document.querySelectorAll('[data-compat-filter]').forEach((btn) => {
   });
 });
 
+/* Lightweight Honest Performance SVG Charts */
+function svgEl(tag, attrs = {}) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  return el;
+}
+
+function buildChartGrid(svg) {
+  svg.replaceChildren();
+  for (const y of [12, 48, 84]) {
+    svg.append(svgEl('line', { x1: 0, y1: y, x2: 360, y2: y, class: 'chart-gridline' }));
+  }
+}
+
+function seriesPoints(values, width = 360, top = 10, bottom = 86, maxVal = 100) {
+  const stepX = values.length > 1 ? width / (values.length - 1) : width;
+  const segments = [];
+  let current = [];
+  values.forEach((v, idx) => {
+    if (v == null || !Number.isFinite(v)) {
+      if (current.length) {
+        segments.push(current);
+        current = [];
+      }
+      return;
+    }
+    const clamped = Math.min(maxVal, Math.max(0, v));
+    const x = Math.round(idx * stepX * 10) / 10;
+    const y = Math.round((bottom - (clamped / maxVal) * (bottom - top)) * 10) / 10;
+    current.push([x, y]);
+  });
+  if (current.length) segments.push(current);
+  return segments;
+}
+
+function renderPerfCharts() {
+  const cpuSvg = $('cpuChart');
+  const cpuEmpty = $('cpuChartEmpty');
+  const cpuFoot = $('cpuChartFoot');
+  const ramSvg = $('ramChart');
+  const ramEmpty = $('ramChartEmpty');
+  const ramFoot = $('ramChartFoot');
+
+  if (perfHistory.length < 2) {
+    cpuSvg.setAttribute('hidden', '');
+    cpuEmpty.hidden = false;
+    ramSvg.setAttribute('hidden', '');
+    ramEmpty.hidden = false;
+    cpuFoot.textContent = `${perfHistory.length} ${t('perfSamplesUnit')}`;
+    ramFoot.textContent = `${perfHistory.length} ${t('perfSamplesUnit')}`;
+    return;
+  }
+
+  cpuSvg.removeAttribute('hidden');
+  cpuEmpty.hidden = true;
+  ramSvg.removeAttribute('hidden');
+  ramEmpty.hidden = true;
+
+  buildChartGrid(cpuSvg);
+  for (const seg of seriesPoints(perfHistory.map((s) => s.hostCpu))) {
+    if (seg.length >= 2) {
+      cpuSvg.append(
+        svgEl('polyline', {
+          points: seg.map(([x, y]) => `${x},${y}`).join(' '),
+          class: 'chart-line-host',
+        })
+      );
+    }
+  }
+  const serverCpuSegs = seriesPoints(perfHistory.map((s) => s.procCpu));
+  for (const seg of serverCpuSegs) {
+    if (seg.length >= 2) {
+      const areaPts = `${seg[0][0]},86 ${seg.map(([x, y]) => `${x},${y}`).join(' ')} ${seg[seg.length - 1][0]},86`;
+      cpuSvg.append(svgEl('polygon', { points: areaPts, class: 'chart-area-server' }));
+      cpuSvg.append(
+        svgEl('polyline', {
+          points: seg.map(([x, y]) => `${x},${y}`).join(' '),
+          class: 'chart-line-server',
+        })
+      );
+    }
+  }
+
+  const last = perfHistory[perfHistory.length - 1];
+  const hasServerCpu = perfHistory.some((s) => s.procCpu != null);
+  cpuFoot.textContent = hasServerCpu
+    ? `${t('perfLegendServer')}: ${last.procCpu != null ? `${Math.round(last.procCpu)}%` : '—'} · ${t('perfLegendHost')}: ${last.hostCpu}% (${perfHistory.length} ${t('perfSamplesUnit')})`
+    : `${t('perfNoServerMetric')} · ${t('perfLegendHost')}: ${last.hostCpu}% (${perfHistory.length} ${t('perfSamplesUnit')})`;
+
+  buildChartGrid(ramSvg);
+  for (const seg of seriesPoints(perfHistory.map((s) => s.hostRam))) {
+    if (seg.length >= 2) {
+      ramSvg.append(
+        svgEl('polyline', {
+          points: seg.map(([x, y]) => `${x},${y}`).join(' '),
+          class: 'chart-line-host',
+        })
+      );
+    }
+  }
+
+  ramFoot.textContent =
+    last.procRamMiB != null
+      ? `${t('serverRam')}: ${last.procRamMiB} MiB · ${t('systemRam')}: ${last.hostRam}% (${perfHistory.length} ${t('perfSamplesUnit')})`
+      : `${t('perfNoServerMetric')} · ${t('systemRam')}: ${last.hostRam}% (${perfHistory.length} ${t('perfSamplesUnit')})`;
+}
+
 function renderSpark(sample, running) {
   const number = new Intl.NumberFormat(lang, { maximumFractionDigits: 2 });
   for (const [id, key] of [
@@ -960,7 +1318,13 @@ function runRemote(action, operation) {
     if (action !== 'remote-list' && operation !== 'status') {
       const target = `${data.user}@${data.host}:${data.port}`;
       const detail = operation ? `${t(operation)} · ${data.service}` : `${data.remotePath} · ${data.localPath}`;
-      if (!(await askConfirm(t('remoteConfirm'), `${target}\n${detail}`, operation === 'stop' || operation === 'restart'))) {
+      if (
+        !(await askConfirm(
+          t('remoteConfirm'),
+          `${target}\n${detail}`,
+          operation === 'stop' || operation === 'restart'
+        ))
+      ) {
         return;
       }
       data.confirmed = true;
@@ -1058,12 +1422,13 @@ async function poll() {
 
     const hostCpu = s.usage.cpu;
     const hostRam = s.usage.ram;
-    const procCpuPct = s.processUsage ? Math.round(s.processUsage.cpu) : null;
-    const procRamMiB = s.processUsage ? `${(s.processUsage.memory / 1048576).toFixed(0)} MiB` : '—';
+    const procCpuPct = s.processUsage ? Math.min(100, Math.round(s.processUsage.cpu)) : null;
+    const procRamNum = s.processUsage ? Math.round(s.processUsage.memory / 1048576) : null;
+    const procRamMiB = procRamNum !== null ? `${procRamNum} MiB` : '—';
 
     $('cpu').textContent = `${hostCpu}%`;
     $('ram').textContent = `${hostRam}%`;
-    $('processCpu').textContent = procCpuPct !== null ? `${procCpuPct}%` : '—';
+    $('processCpu').textContent = s.processUsage ? `${Math.round(s.processUsage.cpu)}%` : '—';
     $('processRam').textContent = procRamMiB;
     $('overviewCpu').textContent = $('processCpu').textContent;
     $('overviewRam').textContent = procRamMiB;
@@ -1079,6 +1444,16 @@ async function poll() {
     setPercentBar('railHostRamBar', hostRam);
     setPercentBar('hostRamBar', hostRam);
 
+    perfHistory.push({
+      hostCpu,
+      hostRam,
+      procCpu: s.processUsage ? s.processUsage.cpu : null,
+      procRamMiB: procRamNum,
+      running: s.running,
+    });
+    if (perfHistory.length > MAX_PERF_SAMPLES) perfHistory.shift();
+    renderPerfCharts();
+
     const appMiB = `${Math.round(s.appMemory / 1048576)} MiB`;
     $('appmemory').textContent = `${t('appmemory')}: ${appMiB}`;
     $('footerBackend').textContent = appMiB;
@@ -1089,7 +1464,7 @@ async function poll() {
       renderConsoleLines();
     }
   } catch {
-    // Keep polling softly if backend is starting or momentarily busy
+    // Keep polling softly if backend is momentarily busy
   }
   setTimeout(poll, 3000);
 }
