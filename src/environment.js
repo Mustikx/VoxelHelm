@@ -45,18 +45,30 @@ export async function resolveJava(env = process.env) {
     if (!path.isAbsolute(folder)) continue;
     const candidate = path.join(folder, executable);
     try {
+      if (/\.(?:cmd|bat)$/i.test(candidate)) continue;
       await fs.access(candidate, process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK);
-      if ((await fs.stat(candidate)).isFile()) {
-        try {
-          const probe = await execute(candidate, ['-XshowSettings:properties', '-version'], { timeout: 5000, windowsHide: true });
-          const home = /^\s*java\.home\s*=\s*(.+)$/m.exec(probe.stderr + '\n' + probe.stdout)?.[1]?.trim();
-          if (home) {
-            const actual = path.join(home, 'bin', executable);
-            if (path.isAbsolute(home) && (await fs.stat(actual)).isFile()) return actual;
+      const candidateStat = await fs.stat(candidate);
+      if (!candidateStat.isFile()) continue;
+      const realCandidate = await fs.realpath(candidate);
+      if (/\.(?:cmd|bat)$/i.test(realCandidate) || !(await fs.stat(realCandidate)).isFile()) continue;
+      try {
+        const probe = await execute(candidate, ['-XshowSettings:properties', '-version'], { timeout: 5000, windowsHide: true });
+        const home = /^\s*java\.home\s*=\s*(.+)$/m.exec(probe.stderr + '\n' + probe.stdout)?.[1]?.trim();
+        if (home && path.isAbsolute(home)) {
+          const actual = path.join(home, 'bin', executable);
+          if (!/\.(?:cmd|bat)$/i.test(actual)) {
+            await fs.access(actual, process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK);
+            const actualStat = await fs.stat(actual);
+            if (actualStat.isFile()) {
+              const realActual = await fs.realpath(actual);
+              if (!/\.(?:cmd|bat)$/i.test(realActual) && (await fs.stat(realActual)).isFile()) {
+                return actual;
+              }
+            }
           }
-        } catch {}
-        return candidate;
-      }
+        }
+      } catch {}
+      return candidate;
     } catch {}
   }
   return null;

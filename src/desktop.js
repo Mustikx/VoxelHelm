@@ -881,6 +881,15 @@ export const server = http.createServer(async (req, res) => {
       chunks.push(c);
     }
     const input = JSON.parse(Buffer.concat(chunks).toString());
+    if (
+      input === null ||
+      typeof input !== 'object' ||
+      Array.isArray(input) ||
+      typeof input.action !== 'string' ||
+      (input.data !== undefined && (input.data === null || typeof input.data !== 'object' || Array.isArray(input.data)))
+    ) {
+      throw new Error('Invalid request payload');
+    }
     const result = await api(input.action, input.data || {});
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ result }));
