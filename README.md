@@ -38,7 +38,7 @@ node src/cli.js --lang en modrinth <query>
 node src/cli.js --lang en run <server-dir> <jar-filename> [java-executable]
 ```
 
-See [docs/USAGE.md](docs/USAGE.md), [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md), [RELEASE_NOTES.md](RELEASE_NOTES.md), and [RELEASE_READINESS.md](RELEASE_READINESS.md).
+See [docs/USAGE.md](docs/USAGE.md), [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md), [RELEASE_NOTES.md](RELEASE_NOTES.md), [RELEASE_READINESS.md](RELEASE_READINESS.md), and workspace screenshots in [docs/screenshots/](docs/screenshots/overview.png).
 
 ---
 

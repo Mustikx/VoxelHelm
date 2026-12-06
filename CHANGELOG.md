@@ -2,16 +2,14 @@
 
 All notable changes to **VoxelHelm** (formerly MineServer Toolkit) are documented in this file.
 
-## Unreleased
-
-- Reject backups whose integrity manifest exceeds the 16 MiB verification limit, before publishing the staged backup.
-- Share server-folder locks between CLI `run` and the desktop, and leave unreadable lock files untouched during release.
-- Serialize stale-lock recovery so simultaneous recoveries cannot remove a newly acquired lock.
-- Keep the server lock and report an error if a managed process cannot be terminated during forced stop or application shutdown.
-- Refuse CLI and desktop starts when an active world `session.lock` is detected; unlocked remnants remain advisory.
-- Redact common JSON and compound credential fields, including truncated quoted values, from diagnostic output and local AI prompts.
-
 ## 1.0.0 — 2026-12-06
+
+### Hardening & Audit Fixes (Integrated Final Release)
+- Reject backups whose integrity manifest exceeds the 16 MiB verification limit, before publishing the staged backup (`eaf4bab`).
+- Share server-folder locks between CLI `run` and the desktop, leave unreadable lock files untouched during release, and serialize stale-lock recovery (`7e9ab95`, `a48007f`).
+- Keep the server lock and report localized errors if a managed process cannot be terminated during forced stop or application shutdown (`85f6f8f`, `5da85b1`).
+- Refuse CLI and desktop starts when an active world `session.lock` is detected; unlocked remnants remain advisory (`b8ff6d4`, `622fa90`).
+- Redact common JSON and compound credential fields, including truncated quoted values, from diagnostic output and local AI prompts (`1121d54`).
 
 ### Added & Rebranded
 - Rebranded application, desktop window, CLI (`voxelhelm`, keeping `mst` compatibility alias), Electron packaging (`VoxelHelm Setup 1.0.0.exe` / `VoxelHelm 1.0.0.exe`), and data directory (`~/.voxelhelm`).
