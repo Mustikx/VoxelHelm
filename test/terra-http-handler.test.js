@@ -44,3 +44,75 @@ test('HTTP handler enforces host, origin, token, body limit, and CSP without a n
     cwd: process.cwd(), env: { ...process.env, HOME: home, USERPROFILE: home }, timeout: 10000,
   });
 });
+
+test('desktop handler starts and stops a managed process while holding the shared lock', { skip: process.platform !== 'win32' }, async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vh-desktop-handler-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const serverDir = path.join(root, 'server');
+  const javaHome = path.join(root, 'jdk');
+  await fs.mkdir(serverDir);
+  await fs.mkdir(path.join(javaHome, 'bin'), { recursive: true });
+  await fs.writeFile(path.join(serverDir, 'server.jar'), 'test fixture');
+  await fs.writeFile(path.join(serverDir, 'eula.txt'), 'eula=false\n');
+  const source = path.join(root, 'mock.cs');
+  await fs.writeFile(source, `using System; class Mock { static void Main(string[] args) {
+    foreach (var a in args) if (a == "-version") { Console.Error.WriteLine("openjdk version 21"); return; }
+    Console.WriteLine("[INFO]: Done (0.1s)! For help, type help");
+    string line; while ((line = Console.ReadLine()) != null) if (line.Trim() == "stop") return;
+  } }`);
+  const csc = path.join(process.env.SystemRoot || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+  await promisify(execFile)(csc, ['/nologo', `/out:${path.join(javaHome, 'bin', 'java.exe')}`, source], { timeout: 15000 });
+  const desktopUrl = pathToFileURL(path.resolve('src/desktop.js')).href;
+  const lockUrl = pathToFileURL(path.resolve('src/server-lock.js')).href;
+  const script = `
+    import assert from 'node:assert/strict';
+    import { promises as fs } from 'node:fs';
+    import net from 'node:net';
+    import path from 'node:path';
+    import { Readable } from 'node:stream';
+    import { setTimeout as delay } from 'node:timers/promises';
+    import { server, token, shutdownManagedServer } from ${JSON.stringify(desktopUrl)};
+    import { acquireServerLock } from ${JSON.stringify(lockUrl)};
+    if (!server.listening) await new Promise(resolve => server.once('listening', resolve));
+    const probe = net.createServer();
+    await new Promise((resolve, reject) => { probe.once('error', reject); probe.listen(0, '127.0.0.1', resolve); });
+    const port = probe.address().port;
+    await new Promise(resolve => probe.close(resolve));
+    const dir = process.env.TEST_SERVER;
+    await fs.writeFile(path.join(dir, 'server.properties'), 'server-ip=127.0.0.1\\nserver-port=' + port + '\\n');
+    const host = '127.0.0.1:' + server.address().port;
+    async function call(action, data = {}) {
+      const req = Readable.from([Buffer.from(JSON.stringify({action,data}))]);
+      Object.assign(req, { method:'POST', url:'/api', headers:{host, origin:'http://' + host, 'x-vh-token':token} });
+      return new Promise(resolve => {
+        const res = { status:200, setHeader() {}, writeHead(status) { this.status=status; },
+          end(body) { resolve({status:this.status, body:JSON.parse(String(body))}); } };
+        server.emit('request', req, res);
+      });
+    }
+    try {
+      assert.equal((await call('select', {path:dir})).status, 200);
+      assert.equal((await call('start', {jar:'server.jar'})).status, 200);
+      await assert.rejects(acquireServerLock(dir, path.join(process.env.USERPROFILE, '.voxelhelm')), /already locked/);
+      assert.equal((await call('start', {jar:'server.jar'})).status, 400);
+      assert.equal((await call('stop')).status, 200);
+      let status;
+      for (let i=0; i<100; i++) {
+        status = (await call('status')).body.result;
+        if (!status.running) break;
+        await delay(50);
+      }
+      assert.equal(status.running, false);
+      assert.equal(status.serverState, 'stopped');
+      assert.equal(await fs.readFile(path.join(dir, 'eula.txt'), 'utf8'), 'eula=false\\n');
+      const lock = await acquireServerLock(dir, path.join(process.env.USERPROFILE, '.voxelhelm'));
+      await lock.release();
+    } finally {
+      await shutdownManagedServer({timeoutMs:1000});
+      await new Promise(resolve => server.close(resolve));
+    }
+  `;
+  await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: process.cwd(), env: { ...process.env, HOME: root, USERPROFILE: root, JAVA_HOME: javaHome, TEST_SERVER: serverDir }, timeout: 20000,
+  });
+});
