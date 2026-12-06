@@ -9,8 +9,6 @@
 
 MineServer Toolkit is a Windows desktop app for managing Minecraft Java Edition servers. It brings the server console, verified backups, log diagnostics, compatibility checks and spark measurements into one workspace. The interface is available in English, Turkish and Russian.
 
-![MineServer Toolkit measuring TPS and MSPT from a Paper server](docs/screenshots/performance.png)
-
 ## Getting started
 
 For Windows x64, download the installer or portable EXE from [GitHub Releases](https://github.com/Mustikx/MineServer-Toolkit/releases). Compare the SHA-256 hash with the release checksum file. The executables are unsigned.
