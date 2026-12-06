@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,7 +47,15 @@ test('HTTP handler enforces host, origin, token, body limit, and CSP without a n
 
 test('desktop handler starts and stops a managed process while holding the shared lock', { skip: process.platform !== 'win32' }, async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vh-desktop-handler-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  let holder;
+  t.after(async () => {
+    if (holder && holder.exitCode === null && holder.signalCode === null) {
+      const exited = new Promise(resolve => holder.once('exit', resolve));
+      holder.kill();
+      await exited;
+    }
+    await fs.rm(root, { recursive: true, force: true });
+  });
   const serverDir = path.join(root, 'server');
   const javaHome = path.join(root, 'jdk');
   await fs.mkdir(serverDir);
@@ -64,6 +72,19 @@ test('desktop handler starts and stops a managed process while holding the share
   } }`);
   const csc = path.join(process.env.SystemRoot || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
   await promisify(execFile)(csc, ['/nologo', `/out:${path.join(javaHome, 'bin', 'java.exe')}`, source], { timeout: 15000 });
+  const holderSource = path.join(root, 'holder.cs');
+  const holderExe = path.join(root, 'holder.exe');
+  await fs.writeFile(holderSource, `using System; using System.IO; class Holder { static void Main(string[] a) {
+    using (var file = new FileStream(a[0], FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) {
+      file.Lock(0, 1); Console.WriteLine("ready"); Console.ReadLine(); file.Unlock(0, 1);
+    } } }`);
+  await promisify(execFile)(csc, ['/nologo', `/out:${holderExe}`, holderSource], { timeout: 15000 });
+  holder = spawn(holderExe, [path.join(serverDir, 'world', 'session.lock')], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  await new Promise((resolve, reject) => {
+    holder.stdout.once('data', resolve);
+    holder.once('error', reject);
+    holder.once('exit', () => reject(Error('External lock holder exited early')));
+  });
   const desktopUrl = pathToFileURL(path.resolve('src/desktop.js')).href;
   const lockUrl = pathToFileURL(path.resolve('src/server-lock.js')).href;
   const script = `
@@ -96,9 +117,20 @@ test('desktop handler starts and stops a managed process while holding the share
     }
     try {
       assert.equal((await call('select', {path:dir})).status, 200);
+      if (process.env.TEST_EXPECT_LOCKED === '1') {
+        await assert.rejects(promisify(execFile)(process.execPath, ['src/cli.js', 'run', dir, 'server.jar',
+          path.join(process.env.JAVA_HOME, 'bin', 'java.exe')], {cwd:process.cwd(), timeout:10000}), /actively locked/);
+        const blocked = await call('start', {jar:'server.jar'});
+        assert.equal(blocked.status, 400);
+        assert.match(blocked.body.error, /actively locked/);
+        assert.equal((await call('status')).body.result.lastFailureCode, 'folder-locked');
+        const released = await acquireServerLock(dir, path.join(process.env.USERPROFILE, '.voxelhelm'));
+        await released.release();
+      } else {
       const started = await call('start', {jar:'server.jar'});
       assert.equal(started.status, 200);
       assert.equal(started.body.result.warnings[0].code, 'live-server-warning');
+      assert.equal(started.body.result.warnings[0].activeLock, false);
       await assert.rejects(acquireServerLock(dir, path.join(process.env.USERPROFILE, '.voxelhelm')), /already locked/);
       await assert.rejects(promisify(execFile)(process.execPath, ['src/cli.js', 'run', dir, 'server.jar',
         path.join(process.env.JAVA_HOME, 'bin', 'java.exe')], {cwd:process.cwd(), timeout:10000}), /already locked/);
@@ -158,12 +190,23 @@ test('desktop handler starts and stops a managed process while holding the share
         assert.equal((await call('start', {jar:'server.jar'})).status, 400);
         assert.equal((await call('status')).body.result.lastFailureCode, 'port-in-use');
       } finally { await new Promise(resolve => busy.close(resolve)); }
+      }
     } finally {
       await shutdownManagedServer({timeoutMs:1000});
       await new Promise(resolve => server.close(resolve));
     }
   `;
+  const env = { ...process.env, HOME: root, USERPROFILE: root, JAVA_HOME: javaHome, TEST_SERVER: serverDir, VOXELHELM_STOP_TIMEOUT_MS: '300' };
+  try {
+    await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: process.cwd(), env: { ...env, TEST_EXPECT_LOCKED: '1' }, timeout: 20000,
+    });
+  } finally {
+    const exited = holder.exitCode !== null || holder.signalCode !== null ? Promise.resolve() : new Promise(resolve => holder.once('exit', resolve));
+    if (!holder.stdin.writableEnded) holder.stdin.end('\n');
+    await exited;
+  }
   await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], {
-    cwd: process.cwd(), env: { ...process.env, HOME: root, USERPROFILE: root, JAVA_HOME: javaHome, TEST_SERVER: serverDir, VOXELHELM_STOP_TIMEOUT_MS: '300' }, timeout: 20000,
+    cwd: process.cwd(), env: { ...env, TEST_EXPECT_LOCKED: '0' }, timeout: 20000,
   });
 });

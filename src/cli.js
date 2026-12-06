@@ -4,6 +4,7 @@ import { readFileSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { acquireServerLock } from './server-lock.js';
+import { readServerConfig, checkAdvisorySessionLock } from './world-lock.js';
 import { diagnosis, technical } from './ui/translation.js';
 import { stripControlChars } from './doctor.js';
 
@@ -84,6 +85,10 @@ try {
     }
     const lock = await acquireServerLock(dir, path.join(os.homedir(), '.voxelhelm'));
     try {
+      const config = await readServerConfig(dir);
+      const warning = await checkAdvisorySessionLock(dir, config.levelName);
+      if (warning?.activeLock) throw Error('World session.lock is actively locked; stop the other server before starting');
+      if (warning) console.error(technical(warning.message, lang));
       const child = runServer(...a);
       const outcome = await new Promise((resolve) => {
         child.once('error', (error) => resolve({ error }));

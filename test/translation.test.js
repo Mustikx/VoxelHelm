@@ -29,5 +29,7 @@ test('localizes diagnoses, compatibility explanations and actionable errors', ()
   assert.match(technical('Select a server folder first','ru'),/папку сервера/);
   assert.match(technical('Managed server did not exit; stop it before closing VoxelHelm','tr'), /sunucuyu durdurun/);
   assert.match(technical('Managed server did not exit; stop it before closing VoxelHelm','ru'), /остановите/);
+  assert.match(technical('World session.lock is actively locked; stop the other server before starting','tr'), /diğer sunucuyu durdurun/);
+  assert.match(technical('World session.lock is actively locked; stop the other server before starting','ru'), /другой сервер/);
   assert.match(technical("ENOENT: no such file or directory, open 'latest.log'",'tr','ENOENT'),/bulunamadı.*latest\.log/);
 });

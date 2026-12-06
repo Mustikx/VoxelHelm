@@ -138,6 +138,10 @@ const messages = {
     'Sunucu klasörü başka bir VoxelHelm süreci tarafından kilitlenmiş.',
     'Папка сервера уже заблокирована другим процессом VoxelHelm.',
   ],
+  'World session.lock is actively locked; stop the other server before starting': [
+    'Dünya session.lock dosyası etkin olarak kilitli; başlatmadan önce diğer sunucuyu durdurun.',
+    'Файл session.lock мира заблокирован; остановите другой сервер перед запуском.',
+  ],
   'Server EULA has not been accepted': [
     'Sunucu EULA sözleşmesi kabul edilmemiş.',
     'Лицензионное соглашение EULA сервера не принято.',

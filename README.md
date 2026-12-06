@@ -68,6 +68,7 @@ See [docs/USAGE.md](docs/USAGE.md), [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTI
 - Windows binaries (`VoxelHelm Setup 1.0.0.exe`, `VoxelHelm 1.0.0.exe`) are **unsigned**; verify checksums against `SHA256SUMS.txt`.
 - VoxelHelm monitors only the server processes it spawns; external Minecraft processes cannot be detected universally. Always stop external server processes before backing up or restoring worlds; live backups (`session.lock` present) emit an explicit warning and are not guaranteed consistent.
 - CLI `run` and the desktop share a per-server-folder lock. This lock cannot prevent an independently launched Java process from accessing the same world.
+- When an active world `session.lock` is detected, CLI and desktop start requests are rejected. A present but readable lock is only a warning; external processes cannot be detected universally.
 - If the managed process cannot be terminated, VoxelHelm reports the failure and retains its folder lock while the application stays open.
 - If VoxelHelm is interrupted while recovering a stale lock, a `.recovery` file can remain under `~/.voxelhelm/locks/` and blocks further recovery. After confirming that no VoxelHelm or Java process is using that server, remove the corresponding `.recovery` file to retry.
 - A SHA-256 backup manifest detects accidental corruption, missing files, and unexpected extra files, **not** cryptographic tampering by an attacker able to rewrite both backup files and the manifest.

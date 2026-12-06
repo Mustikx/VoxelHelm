@@ -8,6 +8,7 @@ All notable changes to **VoxelHelm** (formerly MineServer Toolkit) are documente
 - Share server-folder locks between CLI `run` and the desktop, and leave unreadable lock files untouched during release.
 - Serialize stale-lock recovery so simultaneous recoveries cannot remove a newly acquired lock.
 - Keep the server lock and report an error if a managed process cannot be terminated during forced stop or application shutdown.
+- Refuse CLI and desktop starts when an active world `session.lock` is detected; unlocked remnants remain advisory.
 
 ## 1.0.0 — 2026-12-06
 
