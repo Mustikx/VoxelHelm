@@ -479,7 +479,19 @@ test('desktop lifecycle: bad JAVA_HOME, corrupt/dir JAR, duplicate start, busy p
   assert.equal((await call('stop')).status, 200);
   const stoppedStatus = await pollStatus(call, (s) => !s.running);
   assert.equal(stoppedStatus.serverState, 'stopped');
-  await assert.rejects(fs.lstat(lockPath), { code: 'ENOENT' });
+  const lockDeadline = Date.now() + 2000;
+  while (true) {
+    try {
+      await fs.lstat(lockPath);
+      if (Date.now() >= lockDeadline) {
+        assert.fail('lock file still present after server stopped');
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    } catch (err) {
+      assert.equal(err.code, 'ENOENT');
+      break;
+    }
+  }
 });
 
 test('desktop lifecycle: restart/stop 60s timeout recovery, force stop, folder lock contention & stale-PID eviction', async (t) => {

@@ -733,15 +733,17 @@ test('Lifecycle & concurrency: active PID / corrupt lock non-eviction, case-vari
   await fs.unlink(lockPath);
 
   // Case-variant path lock contention on Windows across two processes
-  assert.equal((await deskA.call('start', { jar: 'server.jar' })).status, 200);
-  await pollStatus(deskA.call, (s) => s.serverState === 'running');
-  assert.equal((await deskB.call('select', { path: srvDir.toLowerCase() })).status, 200);
-  const lockedCase = await deskB.call('start', { jar: 'server.jar' });
-  assert.equal(lockedCase.status, 400);
-  assert.equal((await deskB.call('status')).body.result.lastFailureCode, 'folder-locked');
+  if (process.platform === 'win32') {
+    assert.equal((await deskA.call('start', { jar: 'server.jar' })).status, 200);
+    await pollStatus(deskA.call, (s) => s.serverState === 'running');
+    assert.equal((await deskB.call('select', { path: srvDir.toLowerCase() })).status, 200);
+    const lockedCase = await deskB.call('start', { jar: 'server.jar' });
+    assert.equal(lockedCase.status, 400);
+    assert.equal((await deskB.call('status')).body.result.lastFailureCode, 'folder-locked');
 
-  assert.equal((await deskA.call('stop', { force: true })).status, 200);
-  await pollStatus(deskA.call, (s) => !s.running);
+    assert.equal((await deskA.call('stop', { force: true })).status, 200);
+    await pollStatus(deskA.call, (s) => !s.running);
+  }
 
   // Invalid JAVA_HOME variants: .cmd shim, file path, relative path, missing path
   const badCmdHome = path.join(dir, 'bad-cmd-jdk');
