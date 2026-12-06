@@ -31,6 +31,8 @@ export async function jarMetadata(file) {
  return null;
 }
 export async function inspectServer(dir){
+ const dirStat=await fs.lstat(dir);
+ if(dirStat.isSymbolicLink()||!dirStat.isDirectory()) throw new Error('Symlinks are not supported: '+dir);
  const entries=await fs.readdir(dir,{withFileTypes:true}); const jars=entries.filter(e=>e.isFile()&&e.name.toLowerCase().endsWith('.jar')).map(e=>e.name);
  const lower=jars.join(' ').toLowerCase();const type=/neoforge/.test(lower)?'NeoForge':/quilt/.test(lower)?'Quilt':/fabric/.test(lower)?'Fabric':/purpur/.test(lower)?'Purpur':/paper/.test(lower)?'Paper':/forge/.test(lower)?'Forge':jars.length?'Vanilla or unknown':'Unknown';
  const items=[];for(const folder of ['mods','plugins']){const folderPath=path.join(dir,folder);let folderStat;try{folderStat=await fs.lstat(folderPath)}catch(e){if(e.code==='ENOENT')continue;throw e}if(folderStat.isSymbolicLink()||!folderStat.isDirectory())continue;const list=await fs.readdir(folderPath,{withFileTypes:true});

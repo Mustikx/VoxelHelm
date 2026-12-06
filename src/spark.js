@@ -4,7 +4,7 @@ const msptHeader = /^Tick durations \(min\/med\/95%ile\/max ms\) from last 10s, 
 function values(text, divider, length) {
   const parts = text.split(divider).map(part => part.trim());
   if (parts.length !== length || parts.some(part => !/^\*?\d+(?:[.,]\d+)?$/.test(part))) return null;
-  const numbers = parts.map(part => Number(part.replace('*', '').replace(',', '.')));
+  const numbers = parts.map(part => Number(part.replace(/\*/g, '').replace(/,/g, '.')));
   return numbers.every(Number.isFinite) ? numbers : null;
 }
 

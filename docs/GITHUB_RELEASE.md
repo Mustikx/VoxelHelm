@@ -1,24 +1,23 @@
-# GitHub Publication Draft — VoxelHelm 1.0.0
+# GitHub Publication Draft — VoxelHelm 1.0.1
 
-Tag: `v1.0.0`  
-Release title: `VoxelHelm 1.0.0`
+Tag: `v1.0.1`  
+Release title: `VoxelHelm 1.0.1`
 
 ## English Release Notes
 
-VoxelHelm 1.0.0 is the first public Windows x64 release of an offline-capable local Minecraft Java Edition server management application (formerly MineServer Toolkit).
+VoxelHelm 1.0.1 is a security hardening, CodeQL remediation, and cross-platform CI maintenance release for Windows x64 (preserving all VoxelHelm 1.0.0 capabilities).
 
 ### Highlights
-- **Server Console & Lifecycle:** Start, stop, restart, send commands, view color-coded `INFO`/`WARN`/`ERROR` output, and monitor `Starting`/`Running`/`Stopping`/`Stopped`/`Crashed` states.
-- **Live Telemetry & History Charts:** Inspect real-time CPU, Host RAM, and dedicated Managed Server RAM SVG history charts plus on-demand `spark` 1-minute TPS and median/p95 MSPT readings.
-- **Typed `server.properties` Editor & Rollback:** Edit properties with type-aware controls, localized help in English/Turkish/Russian, automatic pre-edit backups, and verified rollback history under `~/.voxelhelm` (auto-migrating `~/.mineserver-toolkit`).
-- **Doctor, Mods & Compatibility:** Analyze logs offline with secret redaction, inspect Fabric/Forge/NeoForge/Quilt/Paper/Bukkit metadata and nested JARs, and query Modrinth on demand.
-- **SHA-256 Verified Backups & OpenSSH / Local Ollama:** Run exclusive verified backups, scheduled snapshots, host-key-pinned SFTP/systemd actions, and session-opted local Ollama (`127.0.0.1:11434`) troubleshooting.
+- **CodeQL Remediation (`0` Open Alerts):** Eliminated ReDoS backtracking (`js/redos`) in `src/doctor.js` secret redaction patterns and fixed incomplete sanitization (`js/incomplete-sanitization`) in `src/spark.js`.
+- **Defense-in-Depth Hardening:** Added strict plain-object payload validation on `POST /api`, global `web-contents-created` navigation/popup lockdown and `win.isDestroyed()` guards in Electron, string-type guards in Modrinth compatibility checks, `lstat` symlink checks in `inspectServer(dir)`, and pre-execution `realpath` + `.cmd`/`.bat` shim rejection in `resolveJava()`.
+- **Least-Privilege CI & Cross-Platform Verification:** Enforced `permissions: {}` defaults in GitHub Actions CI & CodeQL (`codeql-action@v4`), verified across `ubuntu-latest`, `windows-latest`, and `macos-latest` on Node.js `24` and `26`, plus live Vanilla 26.3, Fabric 26.3 / `0.20.1`, and Paper 26.3 + Spark runtime validation.
+- **Core Capabilities Preserved:** Live console lifecycle, real CPU/RAM & `spark` telemetry, offline Doctor + log redaction, mod/plugin compatibility inspection, SHA-256 verified backups & schedules, typed `server.properties` editor with rollback, OpenSSH SFTP/systemd, and optional local Ollama (`127.0.0.1:11434`).
 
 ### Artifacts
-- `VoxelHelm Setup 1.0.0.exe` — Windows x64 installer (unsigned).
-- `VoxelHelm 1.0.0.exe` — Windows x64 portable executable (unsigned).
-- `VoxelHelm-1.0.0-Source.zip` — Source archive excluding dependencies and private verification artifacts.
-- `SHA256SUMS.txt` — SHA-256 verification digests.
+- `VoxelHelm Setup 1.0.1.exe` (`122,833,343` bytes, **unsigned**) — Windows x64 installer. SHA-256: `a769bfbeab6cd64dbe2f3e8c9d96853c9dfccac05ce38b8023cfcdd3cc0f78d3`.
+- `VoxelHelm 1.0.1.exe` (`376,663,406` bytes, **unsigned**) — Windows x64 portable executable. SHA-256: `7e55e5d02fd23a20b79fed00e82eb536d03880f684b1b4110cee089bb973efea`.
+- `VoxelHelm-1.0.1-Source.zip` — Clean source archive excluding dependencies, `.git`, `.verification`, `dist`, and `runtime` (see `SHA256SUMS.txt` for digest).
+- `SHA256SUMS.txt` — SHA-256 verification digests for all artifacts.
 
 Compare downloaded binaries against `SHA256SUMS.txt`. Executables are unsigned. MIT-licensed; not an official Minecraft product and not affiliated with Mojang or Microsoft.
 
@@ -26,11 +25,10 @@ Compare downloaded binaries against `SHA256SUMS.txt`. Executables are unsigned. 
 
 ## Türkçe Sürüm Notları
 
-VoxelHelm 1.0.0 (eski adıyla MineServer Toolkit), Minecraft Java Edition sunucuları için geliştirilmiş Windows x64 yerel masaüstü yönetim uygulamasıdır.
+VoxelHelm 1.0.1, Windows x64 için güvenlik sertleştirmesi, CodeQL düzeltmeleri ve çoklu platform CI iyileştirmeleri içeren bakım sürümüdür (tüm VoxelHelm 1.0.0 özellikleri korunmuştur).
 
 ### Öne Çıkanlar
-- **Canlı Konsol ve Yaşam Döngüsü:** `INFO`/`WARN`/`ERROR` ayrımı, komut geçmişi ve `Başlatılıyor`/`Çalışıyor`/`Durduruluyor`/`Durdu`/`Çöktü` durum takibi.
-- **Gerçek Ölçümlü Grafikler & `spark`:** Zaman/ölçek eksenli CPU, Sistem RAM ve Sunucu RAM geçmiş grafikleri; çalışan yönetilen sunucuda `spark` TPS/MSPT ölçümü.
-- **Tür Destekli Yapılandırma Editörü:** Yerelleştirilmiş ayar açıklamaları, yedekli kayıt ve `~/.voxelhelm` altında geri alma geçmişi (`~/.mineserver-toolkit` otomatik geçişiyle).
-- **Sunucu Doktoru, Modlar, SHA-256 Yedekleme & OpenSSH / Yerel Ollama.**
+- **CodeQL Düzeltmeleri (`0` Açık Uyarı):** `src/doctor.js` gizli veri maskeleme desenlerindeki ReDoS (`js/redos`) riski ve `src/spark.js` eksik temizleme (`js/incomplete-sanitization`) kök nedeninden çözüldü.
+- **Derinlemesine Güvenlik Sertleştirmesi:** `POST /api` düz nesne doğrulaması, Electron `web-contents-created` koruması, Modrinth tür denetimi, `inspectServer(dir)` `lstat` sembolik bağlantı reddi ve `resolveJava()` çalıştırma öncesi `.cmd`/`.bat` engellemesi eklendi.
+- **En Az Ayrıcalıklı CI & Canlı Doğrulama:** GitHub Actions CI ve CodeQL (`v4`) iş akışları Ubuntu, Windows ve macOS üzerinde Node.js `24` ve `26` ile doğrulandı; Vanilla 26.3, Fabric 26.3 ve Paper 26.3 + Spark canlı sunucu testleri geçti.
 - Windows paketleri **imzasızdır**; kullanım öncesi `SHA256SUMS.txt` ile doğrulama yapın.

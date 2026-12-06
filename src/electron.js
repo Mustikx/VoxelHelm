@@ -7,6 +7,13 @@ import { technical } from './ui/translation.js';
 const appIcon = path.join(path.dirname(fileURLToPath(import.meta.url)), 'assets', 'icon.png');
 let win;
 
+app.on('web-contents-created', (_, contents) => {
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-navigate', (event) => event.preventDefault());
+  contents.on('will-redirect', (event) => event.preventDefault());
+  contents.on('will-attach-webview', (event) => event.preventDefault());
+});
+
 app.whenReady().then(async () => {
   if (!server.listening) await new Promise((resolve) => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -73,7 +80,12 @@ app.on('before-quit', (event) => {
     })
     .catch((error) => {
       quittingCleanly = false;
-      dialog.showMessageBox(win, { type: 'error', message: technical(error.message, getInterfaceLanguage()) });
+      const options = { type: 'error', message: technical(error.message, getInterfaceLanguage()) };
+      if (win && !win.isDestroyed()) {
+        dialog.showMessageBox(win, options);
+      } else {
+        dialog.showMessageBox(options);
+      }
     });
 });
 

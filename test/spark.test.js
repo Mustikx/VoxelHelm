@@ -62,3 +62,51 @@ test('reads colored Paper reports after carriage-return console redraws', () => 
   ]) sampler.consume('> \r  \r[20:56:32 INFO]: \x1b[93m[?] '+line+'\x1b[0m');
   assert.deepEqual(sampler.read(),{status:'ready',measuredAt:1234,tps1m:19.75,medianMspt1m:0.8,p95Mspt1m:5.9});
 });
+
+test('sanitizes leading * and comma decimals and rejects invalid multiple * or malformed numbers', () => {
+  let now = 100;
+  const sampler = createSparkSampler(() => now);
+
+  // Valid leading * and comma decimal on TPS and MSPT
+  sampler.request();
+  sampler.consume(header);
+  sampler.consume('[20:00:00 INFO]: [spark] *20.0, 19,9, *19,8, 19.5, 20,0');
+  sampler.consume('[20:00:00 INFO]: [spark] Tick durations (min/med/95%ile/max ms) from last 10s, 1m:');
+  sampler.consume('[20:00:00 INFO]: [spark] 1,0/2,5/4,0/8,0; 1,2/*3,4/5,6/7,8');
+  assert.deepEqual(sampler.read(), {
+    status: 'ready',
+    tps1m: 19.8,
+    measuredAt: 100,
+    medianMspt1m: 3.4,
+    p95Mspt1m: 5.6,
+  });
+
+  // Multiple leading * (e.g., **19,8) or embedded * (*2*0.0) or trailing * (20.0*) must be rejected
+  for (const badTpsLine of [
+    '[20:00:00 INFO]: [spark] *20.0, 19.9, **19,8, 19.5, 20.0',
+    '[20:00:00 INFO]: [spark] *2*0.0, 19.9, 19.8, 19.5, 20.0',
+    '[20:00:00 INFO]: [spark] 20.0*, 19.9, 19.8, 19.5, 20.0',
+    '[20:00:00 INFO]: [spark] 20.0, 19.9, 19,8,1, 19.5, 20.0',
+  ]) {
+    sampler.reset();
+    sampler.request();
+    sampler.consume(header);
+    sampler.consume(badTpsLine);
+    now += 5000;
+    assert.deepEqual(sampler.read(), { status: 'unavailable' });
+  }
+
+  // Invalid multiple * in MSPT must also be rejected without populating median/p95
+  sampler.reset();
+  sampler.request();
+  sampler.consume(header);
+  sampler.consume('[20:00:00 INFO]: [spark] *20.0, 19.9, *19,8, 19.5, 20.0');
+  sampler.consume('[20:00:00 INFO]: [spark] Tick durations (min/med/95%ile/max ms) from last 10s, 1m:');
+  sampler.consume('[20:00:00 INFO]: [spark] 1/2/3/4; 1/**2/3/4');
+  now += 5000;
+  assert.deepEqual(sampler.read(), {
+    status: 'ready',
+    tps1m: 19.8,
+    measuredAt: now - 5000,
+  });
+});

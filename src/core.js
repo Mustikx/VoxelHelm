@@ -36,7 +36,7 @@ export function analyzeLog(text) {
 export async function analyzeFile(file) { const st=await fs.lstat(file); if(!st.isFile()||st.isSymbolicLink()) throw Error('Expected a regular log file'); if(st.size>25*1024*1024) throw Error('Log exceeds 25 MiB; select a smaller excerpt.'); return analyzeLog(await fs.readFile(file,'utf8')); }
 export async function searchModrinth(query, fetcher=fetch) {
   const url=new URL('https://api.modrinth.com/v2/search'); url.searchParams.set('query',query); url.searchParams.set('limit','10');
-  const response=await fetcher(url,{headers:{'User-Agent':'VoxelHelm/1.0.0 (local CLI)'},redirect:'error',signal:AbortSignal.timeout(10000)});
+  const response=await fetcher(url,{headers:{'User-Agent':'VoxelHelm/1.0.1 (local CLI)'},redirect:'error',signal:AbortSignal.timeout(10000)});
   if(!response.ok){await response.body?.cancel?.().catch(()=>{});throw Error('Modrinth HTTP '+response.status);}
   const data=await readBoundedJson(response); return (Array.isArray(data?.hits)?data.hits:[]).map(({slug,title,project_type,description})=>({slug,title,project_type,description}));
 }

@@ -21,7 +21,7 @@ export function redact(text) {
     })
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b(?::\d{1,5})?/g, '[IP]')
     .replace(
-      /\b(?:client[_-]?secret|refresh[_-]?token|access[_-]?token|password|passwd|token|secret|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*(?:"(?:\\[^\r\n]?|[^"\\\r\n])*(?:"|(?=\r?\n|$))|'(?:\\[^\r\n]?|[^'\\\r\n])*(?:'|(?=\r?\n|$))|[^\s,;"']+)/gi,
+      /\b(?:client[_-]?secret|refresh[_-]?token|access[_-]?token|password|passwd|token|secret|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*(?:"(?:\\[^\r\n]|[^"\\\r\n])*(?:"|\\(?=\r?\n|$)|(?=\r?\n|$))|'(?:\\[^\r\n]|[^'\\\r\n])*(?:'|\\(?=\r?\n|$)|(?=\r?\n|$))|[^\s,;"']+)/gi,
       (m) => m.replace(/([:=]\s*).*/, '$1[REDACTED]')
     )
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [REDACTED]');

@@ -16,14 +16,21 @@ export async function readBoundedJson(response, maxBytes = MAX_MODRINTH_BYTES) {
 }
 
 export async function compatibleVersions(project, loader, minecraft, fetcher = fetch) {
-  if (!/^[A-Za-z0-9_-]{1,100}$/.test(project) || !/^(fabric|quilt|forge|neoforge|paper|spigot|bukkit)$/.test(loader) || !/^[A-Za-z0-9._-]{1,40}$/.test(minecraft)) {
+  if (
+    typeof project !== 'string' ||
+    typeof loader !== 'string' ||
+    typeof minecraft !== 'string' ||
+    !/^[A-Za-z0-9_-]{1,100}$/.test(project) ||
+    !/^(fabric|quilt|forge|neoforge|paper|spigot|bukkit)$/.test(loader) ||
+    !/^[A-Za-z0-9._-]{1,40}$/.test(minecraft)
+  ) {
     throw Error('Invalid project, loader or Minecraft version');
   }
   const url = new URL('https://api.modrinth.com/v2/project/' + encodeURIComponent(project) + '/version');
   url.searchParams.set('loaders', JSON.stringify([loader]));
   url.searchParams.set('game_versions', JSON.stringify([minecraft]));
   const r = await fetcher(url, {
-    headers: { 'User-Agent': 'VoxelHelm/1.0.0' },
+    headers: { 'User-Agent': 'VoxelHelm/1.0.1' },
     redirect: 'error',
     signal: AbortSignal.timeout(10000),
   });
@@ -47,7 +54,7 @@ export async function compatibleVersions(project, loader, minecraft, fetcher = f
 export async function versionByHash(hash, fetcher = fetch) {
   if (typeof hash !== 'string' || !/^[0-9a-f]{128}$/.test(hash)) throw Error('Invalid SHA-512');
   const response = await fetcher('https://api.modrinth.com/v2/version_file/' + hash + '?algorithm=sha512', {
-    headers: { 'User-Agent': 'VoxelHelm/1.0.0' },
+    headers: { 'User-Agent': 'VoxelHelm/1.0.1' },
     redirect: 'error',
     signal: AbortSignal.timeout(10000),
   });
