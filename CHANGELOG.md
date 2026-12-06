@@ -2,6 +2,10 @@
 
 All notable changes to **VoxelHelm** (formerly MineServer Toolkit) are documented in this file.
 
+## Unreleased
+
+- Reject backups whose integrity manifest exceeds the 16 MiB verification limit, before publishing the staged backup.
+
 ## 1.0.0 — 2026-12-06
 
 ### Added & Rebranded

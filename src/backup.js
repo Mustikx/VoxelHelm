@@ -465,7 +465,11 @@ export async function backup(source, destination, options = {}) {
     if (typeof hooks.beforeWriteManifest === 'function') {
       await hooks.beforeWriteManifest({ src, stage, actual, manifest });
     }
-    await fs.writeFile(path.join(stage, BACKUP_MANIFEST_FILE), JSON.stringify(manifest, null, 2), {
+    const manifestText = JSON.stringify(manifest, null, 2);
+    if (Buffer.byteLength(manifestText, 'utf8') > MAX_MANIFEST_BYTES) {
+      throw Error('Backup manifest exceeds the supported size limit');
+    }
+    await fs.writeFile(path.join(stage, BACKUP_MANIFEST_FILE), manifestText, {
       flag: 'wx',
       flush: true,
     });
