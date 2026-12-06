@@ -54,11 +54,13 @@ test('desktop handler starts and stops a managed process while holding the share
   await fs.mkdir(path.join(javaHome, 'bin'), { recursive: true });
   await fs.writeFile(path.join(serverDir, 'server.jar'), 'test fixture');
   await fs.writeFile(path.join(serverDir, 'eula.txt'), 'eula=false\n');
+  await fs.mkdir(path.join(serverDir, 'world'));
+  await fs.writeFile(path.join(serverDir, 'world', 'session.lock'), 'fixture');
   const source = path.join(root, 'mock.cs');
-  await fs.writeFile(source, `using System; class Mock { static void Main(string[] args) {
+  await fs.writeFile(source, `using System; using System.IO; class Mock { static void Main(string[] args) {
     foreach (var a in args) if (a == "-version") { Console.Error.WriteLine("openjdk version 21"); return; }
     Console.WriteLine("[INFO]: Done (0.1s)! For help, type help");
-    string line; while ((line = Console.ReadLine()) != null) if (line.Trim() == "stop") return;
+    string line; while ((line = Console.ReadLine()) != null) if (line.Trim() == "stop" && !File.Exists("hang")) return;
   } }`);
   const csc = path.join(process.env.SystemRoot || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
   await promisify(execFile)(csc, ['/nologo', `/out:${path.join(javaHome, 'bin', 'java.exe')}`, source], { timeout: 15000 });
@@ -94,7 +96,9 @@ test('desktop handler starts and stops a managed process while holding the share
     }
     try {
       assert.equal((await call('select', {path:dir})).status, 200);
-      assert.equal((await call('start', {jar:'server.jar'})).status, 200);
+      const started = await call('start', {jar:'server.jar'});
+      assert.equal(started.status, 200);
+      assert.equal(started.body.result.warnings[0].code, 'live-server-warning');
       await assert.rejects(acquireServerLock(dir, path.join(process.env.USERPROFILE, '.voxelhelm')), /already locked/);
       await assert.rejects(promisify(execFile)(process.execPath, ['src/cli.js', 'run', dir, 'server.jar',
         path.join(process.env.JAVA_HOME, 'bin', 'java.exe')], {cwd:process.cwd(), timeout:10000}), /already locked/);
@@ -111,12 +115,40 @@ test('desktop handler starts and stops a managed process while holding the share
       assert.equal(await fs.readFile(path.join(dir, 'eula.txt'), 'utf8'), 'eula=false\\n');
       const lock = await acquireServerLock(dir, path.join(process.env.USERPROFILE, '.voxelhelm'));
       await lock.release();
+      await fs.writeFile(path.join(dir, 'hang'), 'fixture');
+      assert.equal((await call('start', {jar:'server.jar'})).status, 200);
+      for (let i=0; i<100; i++) {
+        status = (await call('status')).body.result;
+        if (status.serverState === 'running') break;
+        await delay(50);
+      }
+      assert.equal(status.serverState, 'running');
+      const restart = await call('restart', {jar:'server.jar'});
+      assert.equal(restart.status, 400);
+      assert.match(restart.body.error, /restart cancelled/);
+      assert.equal((await call('status')).body.result.serverState, 'running');
+      assert.equal((await call('stop')).status, 200);
+      for (let i=0; i<100; i++) {
+        status = (await call('status')).body.result;
+        if (status.serverState === 'running' && status.lines.some(line => line.includes('stop timed out'))) break;
+        await delay(50);
+      }
+      assert.equal(status.serverState, 'running');
+      assert.ok(status.lines.some(line => line.includes('stop timed out')));
+      assert.equal((await call('stop', {force:true})).status, 200);
+      assert.equal((await call('status')).body.result.running, false);
+      const busy = net.createServer();
+      await new Promise((resolve, reject) => { busy.once('error', reject); busy.listen(port, '127.0.0.1', resolve); });
+      try {
+        assert.equal((await call('start', {jar:'server.jar'})).status, 400);
+        assert.equal((await call('status')).body.result.lastFailureCode, 'port-in-use');
+      } finally { await new Promise(resolve => busy.close(resolve)); }
     } finally {
       await shutdownManagedServer({timeoutMs:1000});
       await new Promise(resolve => server.close(resolve));
     }
   `;
   await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], {
-    cwd: process.cwd(), env: { ...process.env, HOME: root, USERPROFILE: root, JAVA_HOME: javaHome, TEST_SERVER: serverDir }, timeout: 20000,
+    cwd: process.cwd(), env: { ...process.env, HOME: root, USERPROFILE: root, JAVA_HOME: javaHome, TEST_SERVER: serverDir, VOXELHELM_STOP_TIMEOUT_MS: '300' }, timeout: 20000,
   });
 });
