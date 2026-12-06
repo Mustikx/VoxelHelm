@@ -18,7 +18,7 @@ test('property update refuses a file changed while the backup is created', async
   try {
     await assert.rejects(updateProperty(file, 'motd', 'new'), /changed during edit/);
     assert.equal(await fs.readFile(file, 'utf8'), 'motd=external\n');
-    const backups = (await fs.readdir(dir)).filter(name => name.includes('.mst-backup-'));
+    const backups = (await fs.readdir(dir)).filter(name => name.includes('.vh-backup-') || name.includes('.mst-backup-'));
     assert.equal(backups.length, 1);
     assert.equal(await fs.readFile(path.join(dir, backups[0]), 'utf8'), 'motd=old\n');
   } finally { fs.copyFile = copyFile; }

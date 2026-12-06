@@ -25,7 +25,8 @@ const messages = {
   'Backup destination must be outside the source': ['Yedek hedefi kaynak klasörün dışında olmalı.', 'Папка копии должна находиться вне исходной папки.'],
   'Invalid backup schedule': ['Yedekleme zamanlaması geçersiz.', 'Недопустимое расписание копирования.'],
   'Backup folder has moved': ['Yedek klasörünün konumu değişti.', 'Папка резервных копий перемещена.'],
-  'Confirm that only Toolkit starts this server': ['Bu sunucuyu yalnızca Toolkit’in başlattığını onaylayın.', 'Подтвердите, что сервер запускается только через Toolkit.'],
+  'Confirm that only Toolkit starts this server': ['Bu sunucuyu yalnızca VoxelHelm’in başlattığını onaylayın.', 'Подтвердите, что сервер запускается только через VoxelHelm.'],
+  'Confirm that only VoxelHelm starts this server': ['Bu sunucuyu yalnızca VoxelHelm’in başlattığını onaylayın.', 'Подтвердите, что сервер запускается только через VoxelHelm.'],
   'Interval must be a whole number from 1 to 43200 minutes': ['Aralık, 1 ile 43200 arasında bir tam dakika olmalı.', 'Интервал должен быть целым числом от 1 до 43200 минут.'],
   'Choose an absolute backup folder': ['Yedek klasörünün tam yolunu girin.', 'Укажите абсолютный путь к папке копий.'],
   'Choose an existing backup folder outside the server directory': ['Sunucu klasörü dışında bulunan mevcut bir yedek klasörü seçin.', 'Выберите существующую папку копий вне папки сервера.'],
@@ -96,9 +97,86 @@ const messages = {
   'Nested JAR depth limit exceeded': ['İç içe JAR derinlik sınırı aşıldı.', 'Превышен предел вложенности JAR.'],
   'Invalid Jar-in-Jar metadata': ['İç içe JAR üst verisi geçersiz.', 'Недопустимые метаданные вложенного JAR.'],
   'Invalid Jar-in-Jar path': ['İç içe JAR yolu geçersiz.', 'Недопустимый путь к вложенному JAR.'],
+  'Expected a regular log file': ['Normal bir günlük dosyası gerekir.', 'Требуется обычный файл журнала.'],
+  'Expected a regular log or report file': ['Normal bir günlük veya rapor dosyası gerekir.', 'Требуется обычный файл журнала или отчёта.'],
+  'Log file exceeds diagnostic read limit (64 MiB)': ['Günlük dosyası tanılama okuma sınırını (64 MiB) aşıyor.', 'Размер файла журнала превышает предел анализа (64 МиБ).'],
+  'Property file exceeds 2 MiB': ['Ayar dosyası 2 MiB sınırını aşıyor.', 'Файл настроек превышает 2 МиБ.'],
+  'Invalid boolean property value': ['Açık/kapalı ayar için true veya false girin.', 'Для логического параметра укажите true или false.'],
+  'Invalid choice property value': ['Geçerli seçeneklerden birini seçin.', 'Выберите одно из допустимых значений.'],
+  'Invalid integer property value': ['Geçerli bir tam sayı girin.', 'Введите допустимое целое число.'],
+  'Integer property value is outside supported range': ['Girilen sayı desteklenen aralığın dışında.', 'Числовое значение вне поддерживаемого диапазона.'],
+  'Modrinth response exceeded size limit': ['Modrinth yanıtı boyut sınırını aştı.', 'Ответ Modrinth превысил допустимый размер.'],
+  'Insufficient disk space for backup': [
+    'Yedekleme için disk alanı yetersiz.',
+    'Недостаточно места на диске для резервной копии.',
+  ],
+  'Backup manifest is corrupt': [
+    'Yedekleme bildirimi (manifest) bozuk.',
+    'Манифест резервной копии повреждён.',
+  ],
+  'Backup is incomplete': [
+    'Yedekleme tamamlanmamış.',
+    'Резервная копия не завершена.',
+  ],
+  'Unverified legacy backup requires explicit confirmation': [
+    'Doğrulanmamış eski yedek için açık onay gerekiyor.',
+    'Для неподтверждённой устаревшей резервной копии требуется явное подтверждение.',
+  ],
+  'Configured JAVA_HOME does not contain a valid java executable': [
+    'Yapılandırılan JAVA_HOME geçerli bir java çalıştırılabilir dosyası içermiyor.',
+    'Указанный JAVA_HOME не содержит допустимый исполняемый файл java.',
+  ],
+  'The configured server port is already in use': [
+    'Yapılandırılan sunucu bağlantı noktası zaten kullanılıyor.',
+    'Настроенный порт сервера уже используется.',
+  ],
+  'Server folder is already in use by another VoxelHelm session': [
+    'Sunucu klasörü başka bir VoxelHelm oturumu tarafından kullanılıyor.',
+    'Папка сервера уже используется другой сессией VoxelHelm.',
+  ],
+  'Server folder is already locked by another VoxelHelm process': [
+    'Sunucu klasörü başka bir VoxelHelm süreci tarafından kilitlenmiş.',
+    'Папка сервера уже заблокирована другим процессом VoxelHelm.',
+  ],
+  'World session.lock is actively locked; stop the other server before starting': [
+    'Dünya session.lock dosyası etkin olarak kilitli; başlatmadan önce diğer sunucuyu durdurun.',
+    'Файл session.lock мира заблокирован; остановите другой сервер перед запуском.',
+  ],
+  'Server EULA has not been accepted': [
+    'Sunucu EULA sözleşmesi kabul edilmemiş.',
+    'Лицензионное соглашение EULA сервера не принято.',
+  ],
+  'Accept eula.txt manually to start this server': [
+    'Bu sunucuyu başlatmak için eula.txt dosyasını elle onaylayın.',
+    'Чтобы запустить сервер, примите eula.txt вручную.',
+  ],
+  'Server is already starting, running, or stopping': [
+    'Sunucu zaten başlatılıyor, çalışıyor veya durduruluyor.',
+    'Сервер уже запускается, работает или останавливается.',
+  ],
+  'Server did not stop within 60 seconds; stop timed out': [
+    'Sunucu 60 saniye içinde durmadı; durdurma zaman aşımına uğradı.',
+    'Сервер не остановился за 60 секунд; время остановки истекло.',
+  ],
+  'Managed server did not exit; stop it before closing VoxelHelm': [
+    'Yönetilen sunucu kapanmadı; VoxelHelm’i kapatmadan önce sunucuyu durdurun.',
+    'Управляемый сервер не завершил работу; остановите его перед закрытием VoxelHelm.',
+  ],
+  'Legacy backup has no integrity manifest; files could not be verified before restore.': [
+    'Eski yedekte bütünlük bildirimi yok; dosyalar geri yüklemeden önce doğrulanamadı.',
+    'У старой резервной копии нет манифеста целостности; файлы не удалось проверить перед восстановлением.',
+  ],
+  'Server session.lock detected or live backup requested; live backups are not guaranteed consistent without stopping the server.': [
+    'Sunucu session.lock algılandı veya canlı yedek istendi; sunucu durdurulmadan alınan yedeklerin tutarlılığı garanti edilmez.',
+    'Обнаружен session.lock или запрошено копирование на лету; целостность копии работающего сервера не гарантируется.',
+  ],
+  'Wait for the current operation to finish and stop the managed server before closing VoxelHelm.': [
+    'VoxelHelm’i kapatmadan önce işlemin bitmesini bekleyin ve yönetilen sunucuyu durdurun.',
+    'Перед закрытием VoxelHelm дождитесь завершения операции и остановите управляемый сервер.',
+  ],
   'Wait for the current operation to finish and stop the managed server before closing MineServer Toolkit.': [
-    'MineServer Toolkit’i kapatmadan önce işlemin bitmesini bekleyin ve yönetilen sunucuyu durdurun.',
-    'Перед закрытием MineServer Toolkit дождитесь завершения операции и остановите управляемый сервер.',
+    'VoxelHelm’i kapatmadan önce işlemin bitmesini bekleyin ve yönetilen sunucuyu durdurun.',
+    'Перед закрытием VoxelHelm дождитесь завершения операции и остановите управляемый сервер.',
   ],
 };
 
@@ -115,6 +193,9 @@ const prefixes = {
   'Symlinks are not supported: ': ['Sembolik bağlantılar desteklenmez · ', 'Символические ссылки не поддерживаются · '],
   'Special files are not supported: ': ['Özel dosyalar desteklenmez · ', 'Специальные файлы не поддерживаются · '],
   'Backup incomplete at ': ['Tamamlanmamış yedek · ', 'Незавершённая копия · '],
+  'Restore incomplete at ': ['Tamamlanmamış geri yükleme · ', 'Незавершённое восстановление · '],
+  'Backup verification failed: ': ['Yedek doğrulaması başarısız · ', 'Ошибка проверки резервной копии · '],
+  'Destination already exists: ': ['Hedef zaten var · ', 'Назначение уже существует · '],
   'Declared nested JAR missing: ': ['Bildirilen iç JAR bulunamadı · ', 'Заявленный вложенный JAR не найден · '],
   'Server exited: ': ['Sunucu kapandı · ', 'Сервер завершил работу · '],
   'Console input error: ': ['Konsol girdi hatası · ', 'Ошибка ввода консоли · '],
@@ -127,12 +208,13 @@ const index = lang => lang === 'tr' ? 0 : lang === 'ru' ? 1 : -1;
 export function technical(message, lang, code) {
   const i = index(lang);
   if (i < 0) return message;
-  const direct = messages[message]?.[i];
+  const text = String(message ?? '');
+  const direct = Object.hasOwn(messages, text) ? messages[text]?.[i] : undefined;
   if (direct) return direct;
-  const system = systemErrors[code]?.[i];
-  if (system) return system+' '+String(message).replace(/^[A-Z]+:.*?(?=, |$),?\s*/, '');
+  const system = code && Object.hasOwn(systemErrors, code) ? systemErrors[code]?.[i] : undefined;
+  if (system) return system + ' ' + text.replace(/^[A-Z]+:.*?(?=, |$),?\s*/, '');
   for (const [prefix, translations] of Object.entries(prefixes)) {
-    if (message.startsWith(prefix)) return translations[i] + message.slice(prefix.length);
+    if (text.startsWith(prefix)) return translations[i] + text.slice(prefix.length);
   }
   return message;
 }
@@ -178,10 +260,18 @@ const diagnoses = {
     ['Sunucu tick’leri zamanında tamamlayamadığını bildirdi.', 'Tick sürelerini ölçün ve dünya üretimini, varlıkları, modları ve eklentileri inceleyin.'],
     ['Сервер сообщил, что не успевает обрабатывать тики.', 'Измерьте длительность тиков и проверьте генерацию мира, сущности, моды и плагины.'],
   ],
+  eula: [
+    ['Minecraft EULA sözleşmesi kabul edilmemiş.', 'Mojang EULA metnini inceleyin ve kabul ediyorsanız eula.txt dosyasını elle güncelleyin.'],
+    ['Лицензионное соглашение Minecraft EULA не принято.', 'Ознакомьтесь с EULA Mojang и при согласии вручную примите условия в eula.txt.'],
+  ],
 };
 
 export function diagnosis(item, lang) {
-  return diagnoses[item.code]?.[index(lang)] ?? [item.cause, item.solution];
+  const i = index(lang);
+  if (i >= 0 && item && Object.hasOwn(diagnoses, item.code)) {
+    return diagnoses[item.code][i];
+  }
+  return [item.cause, item.solution];
 }
 
 const findings = {
@@ -202,5 +292,9 @@ const findings = {
 };
 
 export function findingText(item, lang) {
-  return findings[item.kind]?.[index(lang)] ?? technical(item.reason, lang);
+  const i = index(lang);
+  if (i >= 0 && item && Object.hasOwn(findings, item.kind)) {
+    return findings[item.kind][i];
+  }
+  return technical(item.reason, lang);
 }

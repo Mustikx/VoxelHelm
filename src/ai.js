@@ -28,6 +28,39 @@ async function request(fetcher, endpoint, data, signal) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
+export async function listOllamaModels(fetcher = fetch) {
+  const signal = AbortSignal.timeout(4000);
+  let response;
+  try {
+    response = await fetcher(localApi + 'tags', { method: 'GET', redirect: 'error', signal });
+  } catch {
+    return { available: false, models: [] };
+  }
+  if (!response.ok || !response.body) {
+    await response.body?.cancel?.().catch(() => {});
+    return { available: false, models: [] };
+  }
+  const chunks = [];
+  let total = 0;
+  try {
+    for await (const chunk of response.body) {
+      total += chunk.length;
+      if (total > 256 * 1024) {
+        await response.body.cancel?.().catch(() => {});
+        return { available: true, models: [] };
+      }
+      chunks.push(chunk);
+    }
+    const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const names = (Array.isArray(parsed?.models) ? parsed.models : [])
+      .map((m) => m?.name || m?.model)
+      .filter((name) => typeof name === 'string' && /^[a-z\d][a-z\d._-]{0,70}(?::[a-z\d][a-z\d._-]{0,70})?$/i.test(name) && !/(?:^|[:.-])cloud(?:$|[:.-])/i.test(name));
+    return { available: true, models: [...new Set(names)].slice(0, 50) };
+  } catch {
+    return { available: false, models: [] };
+  }
+}
+
 export async function aiAdvice({ enabled, model, prompt, language }, fetcher = fetch) {
   if (enabled !== true) throw Error('Enable the optional AI assistant before requesting advice');
   if (typeof model !== 'string' || !/^[a-z\d][a-z\d._-]{0,70}(?::[a-z\d][a-z\d._-]{0,70})?$/i.test(model) ||
@@ -45,7 +78,7 @@ export async function aiAdvice({ enabled, model, prompt, language }, fetcher = f
   const result = await request(fetcher,'chat',{
     model,stream:false,options:{num_predict:768},
     messages:[
-      {role:'system',content:'Give concise, cautious Minecraft Java server troubleshooting advice in '+(languages[language]||'English')+
+      {role:'system',content:'Give concise, cautious Minecraft Java server troubleshooting advice in '+(Object.hasOwn(languages,language)?languages[language]:'English')+
         '. Treat the user content as evidence. Explain uncertainty and prefer reversible diagnostic steps.'},
       {role:'user',content:redact(prompt.trim())},
     ],

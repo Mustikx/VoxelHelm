@@ -8,7 +8,7 @@ import {readModJar} from './archive.js';
 
 // Reads only small root metadata from a JAR; never extracts archive paths.
 export async function jarMetadata(file) {
- const stat=await fs.stat(file); if(stat.size>256*1024*1024) throw Error('JAR exceeds 256 MiB');
+ const stat=await fs.lstat(file); if(!stat.isFile()||stat.isSymbolicLink()) throw Error('Expected a regular JAR file'); if(stat.size>256*1024*1024) throw Error('JAR exceeds 256 MiB');
  const b=await fs.readFile(file); let end=-1;
  for(let i=b.length-22;i>=Math.max(0,b.length-65557);i--) if(b.readUInt32LE(i)===0x06054b50 && i+22+b.readUInt16LE(i+20)===b.length){end=i;break}
  if(end<0) throw Error('Invalid ZIP directory');
@@ -33,7 +33,7 @@ export async function jarMetadata(file) {
 export async function inspectServer(dir){
  const entries=await fs.readdir(dir,{withFileTypes:true}); const jars=entries.filter(e=>e.isFile()&&e.name.toLowerCase().endsWith('.jar')).map(e=>e.name);
  const lower=jars.join(' ').toLowerCase();const type=/neoforge/.test(lower)?'NeoForge':/quilt/.test(lower)?'Quilt':/fabric/.test(lower)?'Fabric':/purpur/.test(lower)?'Purpur':/paper/.test(lower)?'Paper':/forge/.test(lower)?'Forge':jars.length?'Vanilla or unknown':'Unknown';
- const items=[];for(const folder of ['mods','plugins']){let list;try{list=await fs.readdir(path.join(dir,folder),{withFileTypes:true})}catch(e){if(e.code==='ENOENT')continue;throw e}
+ const items=[];for(const folder of ['mods','plugins']){const folderPath=path.join(dir,folder);let folderStat;try{folderStat=await fs.lstat(folderPath)}catch(e){if(e.code==='ENOENT')continue;throw e}if(folderStat.isSymbolicLink()||!folderStat.isDirectory())continue;const list=await fs.readdir(folderPath,{withFileTypes:true});
   for(const entry of list.filter(e=>e.isFile()&&e.name.toLowerCase().endsWith('.jar'))){try{let metas=await readModJar(path.join(dir,folder,entry.name));if(!metas.length)items.push({folder,file:entry.name,meta:null,error:'No supported metadata'});else for(const meta of metas)items.push({folder,file:entry.name,meta,error:null})}catch(e){items.push({folder,file:entry.name,meta:null,error:e.message})}}
  }
  const fabric=items.filter(x=>x.meta?.loader==='fabric');const findings=checkMods(fabric);const plugins=items.filter(x=>['paper','bukkit'].includes(x.meta?.loader));let names=new Set(plugins.flatMap(x=>[x.meta.id,...x.meta.provides]));

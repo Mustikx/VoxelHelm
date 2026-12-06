@@ -15,8 +15,8 @@ export function propertyTransactions(root, server) {
     if (typeof id !== 'string' || !idPattern.test(id)) throw Error('Invalid change ID');
     const entry = JSON.parse(await fs.readFile(path.join(directory, id + '.json'), 'utf8'));
     if (entry.id !== id || typeof entry.backup !== 'string' || path.basename(entry.backup) !== entry.backup ||
-        !entry.backup.startsWith('server.properties.mst-backup-') || !digestPattern.test(entry.before) ||
-        !digestPattern.test(entry.after)) throw Error('Invalid change record');
+        (!entry.backup.startsWith('server.properties.vh-backup-') && !entry.backup.startsWith('server.properties.mst-backup-')) ||
+        !digestPattern.test(entry.before) || !digestPattern.test(entry.after)) throw Error('Invalid change record');
     return entry;
   }
 
@@ -45,7 +45,10 @@ export function propertyTransactions(root, server) {
       let names;
       try { names = await fs.readdir(directory); }
       catch (error) { if (error.code === 'ENOENT') return []; throw error; }
-      const entries = await Promise.all(names.filter(name => name.endsWith('.json')).map(name => get(name.slice(0, -5))));
+      const settled = await Promise.allSettled(
+        names.filter(name => name.endsWith('.json')).map(name => get(name.slice(0, -5)))
+      );
+      const entries = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
       const current = await readPropertyFile(file).then(({ contents }) => digest(contents)).catch(() => null);
       return entries.sort((a, b) => b.at - a.at).map(({ id, key, reverses, at, after }) => ({
         id, key, reverses, at, canUndo: current === after,

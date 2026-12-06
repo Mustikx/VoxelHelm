@@ -1,6 +1,13 @@
 # Third-party software notices
 
-MineServer Toolkit includes third-party software in its Windows applications and development toolchain. The root project is licensed under MIT; that license does not replace the licenses below.
+**VoxelHelm** (formerly MineServer Toolkit) includes third-party software in its Windows desktop packages and development toolchain. The root project is licensed under the [MIT License](LICENSE); that license does not replace the third-party licenses listed below.
+
+## Runtime & Packaged Desktop Notices
+
+- **Runtime JavaScript dependencies (4 direct, 1 transitive, 0 `dev` dependencies):** `pidusage@4.1.0` (`MIT`), `smol-toml@1.9.1` (`BSD-3-Clause`), `yaml@2.9.1` (`ISC`), `yauzl@3.4.0` (`MIT`), and `pend@1.2.0` (`MIT`). All runtime dependencies use permissive open-source licenses compatible with MIT distribution and future commercial/dual-use tooling provided copyright/permission notices are preserved.
+- **Electron & Chromium runtime (`electron@45.5.0`, MIT + Chromium/BSD/LGPL notices):** Packaged Windows builds (`VoxelHelm Setup 1.0.0.exe`, `VoxelHelm 1.0.0.exe`, and `dist/win-unpacked/`) distribute the Electron and Chromium runtime binaries alongside `LICENSE.electron.txt` and `LICENSES.chromium.html` inside the unpacked installation directory.
+- **Original brand artwork & icons:** All vector icons and the VoxelHelm emblem (`build/icon.ico`, `src/assets/icon.png`, and SVG icons in `src/ui/index.html`) were created specifically for VoxelHelm. No Minecraft, Mojang, Microsoft, Nintendo, or third-party game assets are bundled.
+- **Not bundled:** Minecraft server JAR files and Java runtime distributions (JRE/JDK) are intentionally excluded and must be supplied by the user under their respective terms.
 
 The locked npm dependency graph contains 282 packages. Their package names, exact locked versions and declared SPDX license identifiers are listed below. This includes build and test dependencies as well as runtime dependencies. The identifier is taken from `package-lock.json`; consult the corresponding package's license file for its full terms. Package source and license files are available from the registry URLs recorded in the lockfile.
 

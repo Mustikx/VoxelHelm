@@ -1,29 +1,757 @@
 <!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MineServer Toolkit</title><link rel="stylesheet" href="/style.css"></head>
-<body class="dark"><div class="shell" id="shell">
-<aside class="sidebar"><div class="brand"><span class="brand-mark" aria-hidden="true"><span></span></span><span class="brand-text"><strong>MineServer</strong><small>TOOLKIT</small></span><button id="collapse" class="icon-button collapse" data-aria="toggleNavigation" data-title="toggleNavigation">‹</button></div>
-<div class="nav-label" data-i="workspace"></div><nav id="navigation" data-aria="navigation">
-<button data-page="overview" class="nav-item active"><span class="nav-icon">◫</span><span data-i="navOverview"></span></button>
-<button data-page="console" class="nav-item"><span class="nav-icon">›_</span><span data-i="navConsole"></span></button>
-<button data-page="doctor" class="nav-item"><span class="nav-icon">✚</span><span data-i="navDoctor"></span></button>
-<button data-page="mods" class="nav-item"><span class="nav-icon">▦</span><span data-i="navMods"></span></button>
-<button data-page="compatibility" class="nav-item"><span class="nav-icon">◇</span><span data-i="navCompatibility"></span></button>
-<button data-page="performance" class="nav-item"><span class="nav-icon">▥</span><span data-i="navPerformance"></span></button>
-<button data-page="configuration" class="nav-item"><span class="nav-icon">☷</span><span data-i="navConfiguration"></span></button>
-<button data-page="backups" class="nav-item"><span class="nav-icon">▤</span><span data-i="navBackups"></span></button>
-<button data-page="remote" class="nav-item"><span class="nav-icon" aria-hidden="true">↗</span><span data-i="remoteTitle"></span></button>
-</nav><div class="sidebar-bottom"><button data-page="settings" class="nav-item"><span class="nav-icon">⚙</span><span data-i="navSettings"></span></button><div class="build">1.0.0</div></div></aside>
-<div class="workspace"><header class="topbar"><div class="server-picker"><span class="server-symbol">▣</span><div class="server-details"><span data-i="selectedServer"></span><strong id="selected" data-i="noServer"></strong></div></div><div class="top-actions"><button id="browse" data-i="browse"></button><input id="folder" data-placeholder="folder" data-aria="folder"><button id="select" class="primary" data-i="select"></button></div></header>
-<main id="main"><div id="notice" role="status"></div>
-<section class="page" data-view="overview"><div class="page-head"><div><p class="eyebrow" data-i="workspace"></p><h1 data-i="navOverview"></h1><p class="muted" data-i="overviewIntro"></p></div><button id="inspect" data-i="refresh"></button></div><div class="summary"><div><span data-i="serverStatus"></span><strong id="overviewStatus">—</strong></div><div><span data-i="serverCpu"></span><strong id="overviewCpu">—</strong></div><div><span data-i="serverRam"></span><strong id="overviewRam">—</strong></div></div><div class="section-head"><h2 data-i="serverDetails"></h2></div><p id="serverType" class="detail-empty" data-i="emptyServer"></p><p class="muted" data-i="overviewHint"></p></section>
-<section class="page" data-view="console" hidden><div class="page-head"><div><p class="eyebrow" data-i="workspace"></p><h1 data-i="navConsole"></h1><p class="muted" data-i="consoleIntro"></p></div><span id="status" class="status-chip"></span></div><div class="toolbar"><select id="jar" data-aria="jarLabel"></select><button id="start" class="primary" data-i="start"></button><button id="stop" data-i="stop"></button><button id="restart" data-i="restart"></button></div><pre id="console" tabindex="0" data-aria="console"></pre><div class="row"><input id="command" data-placeholder="command" data-aria="command"><button id="send" data-i="send"></button></div></section>
-<section class="page" data-view="doctor" hidden><div class="page-head"><div><p class="eyebrow" data-i="analysis"></p><h1 data-i="navDoctor"></h1><p class="muted" data-i="diaginfo"></p></div><button id="analyze" class="primary" data-i="analyze"></button></div><div class="section-head"><h2 data-i="reportFile"></h2></div><div class="row"><input id="logpath" data-placeholder="logpath" data-aria="logpath"><button id="analyzefile" data-i="analyzefile"></button></div><div id="diagnostics" class="results empty" data-empty="doctorEmpty"></div><div class="section-head space"><h2 data-i="repairTitle"></h2><button id="repairPreview" data-i="repairPreview"></button></div><p class="muted" data-i="repairInfo"></p><div id="repairResults" class="results"></div><div class="section-head space"><h2 data-i="aiTitle"></h2></div><p class="muted" data-i="aiInfo"></p><form id="aiForm" class="form-stack"><label><input id="aiEnabled" type="checkbox"> <span data-i="aiEnabled"></span></label><fieldset id="aiFields" class="form-stack" disabled><label for="aiModel" data-i="aiModel"></label><input id="aiModel" placeholder="qwen2.5:3b" required><label for="aiPrompt" data-i="aiPrompt"></label><textarea id="aiPrompt" rows="5" maxlength="4000" required></textarea><div><button id="aiSend" type="submit" data-i="aiSend"></button></div></fieldset></form><div id="aiWait" class="muted" role="status"></div><pre id="aiAnswer" class="results" aria-live="polite"></pre></section>
-<section class="page" data-view="mods" hidden><div class="page-head"><div><p class="eyebrow" data-i="analysis"></p><h1 data-i="navMods"></h1><p class="muted" data-i="modsIntro"></p></div></div><div class="section-head"><h2 data-i="installed"></h2></div><div id="inventory" class="results empty" data-empty="modsEmpty"></div><div class="section-head space"><h2>Modrinth</h2></div><p class="muted" data-i="searchinfo"></p><div class="row"><input id="query" data-placeholder="query" data-aria="query"><button id="search" data-i="search"></button></div><div class="row"><input id="mcversion" data-placeholder="mcversion" data-aria="mcversion"><select id="loader" data-aria="loaderLabel"><option>fabric</option><option>quilt</option><option>forge</option><option>neoforge</option><option>paper</option><option>spigot</option><option>bukkit</option></select><button id="versions" data-i="versions"></button></div><div id="results" class="results"></div></section>
-<section class="page" data-view="compatibility" hidden><div class="page-head"><div><p class="eyebrow" data-i="analysis"></p><h1 data-i="navCompatibility"></h1><p class="muted" data-i="compatIntro"></p></div></div><div id="findings" class="results empty" data-empty="compatEmpty"></div></section>
-<section class="page" data-view="performance" hidden><div class="page-head"><div><p class="eyebrow" data-i="monitoring"></p><h1 data-i="navPerformance"></h1><p class="muted" data-i="resourceinfo"></p></div></div><div class="metric-grid"><div><span data-i="serverCpu"></span><strong id="processCpu">—</strong></div><div><span data-i="serverRam"></span><strong id="processRam">—</strong></div><div><span data-i="systemCpu"></span><strong id="cpu">—</strong></div><div><span data-i="systemRam"></span><strong id="ram">—</strong></div></div><div class="metric-grid tick-grid"><div><span data-i="sparkTps"></span><strong id="sparkTps">—</strong></div><div><span data-i="sparkMedian"></span><strong id="sparkMedian">—</strong></div><div><span data-i="sparkP95"></span><strong id="sparkP95">—</strong></div></div><div class="toolbar"><button id="sparkMeasure" data-i="sparkMeasure"></button><span id="sparkState" class="muted" role="status"></span></div><p id="appmemory" class="muted"></p><div class="notice-line" data-i="tips"></div><div class="section-head space"><h2 data-i="tuningTitle"></h2><button id="tuningPreview" data-i="tuningPreview"></button></div><p class="muted" data-i="tuningInfo"></p><div id="tuningResults" class="results"></div></section>
-<section class="page" data-view="configuration" hidden><div class="page-head"><div><p class="eyebrow" data-i="manage"></p><h1 data-i="navConfiguration"></h1><p class="muted" data-i="configInfo"></p></div></div><div class="form-stack"><label data-i="propertyKey" for="propertyKey"></label><input id="propertyKey" data-placeholder="propertyKey"><label data-i="propertyValue" for="propertyValue"></label><input id="propertyValue" data-placeholder="propertyValue"><div><button id="propertySave" class="primary" data-i="propertySave"></button></div></div><div class="section-head space"><h2 data-i="changeHistory"></h2><button id="historyRefresh" data-i="refresh"></button></div><div id="propertyHistory" class="results"></div></section>
-<section class="page" data-view="backups" hidden><div class="page-head"><div><p class="eyebrow" data-i="manage"></p><h1 data-i="navBackups"></h1><p class="muted" data-i="backupinfo"></p></div></div><div class="form-stack"><label for="destination" data-i="destination"></label><input id="destination" data-placeholder="destination"><div><button id="backup" data-i="backup"></button></div><hr><label for="source" data-i="source"></label><input id="source" data-placeholder="source"><div><button id="restore" data-i="restore"></button></div><hr><h2 data-i="scheduleTitle"></h2><p class="muted" data-i="scheduleInfo"></p><form id="scheduleForm" class="form-stack"><label for="scheduleDestination" data-i="scheduleDestination"></label><input id="scheduleDestination" required><label for="scheduleMinutes" data-i="scheduleMinutes"></label><input id="scheduleMinutes" type="number" min="1" max="43200" step="1" value="1440" required><label><input id="scheduleManaged" type="checkbox" required> <span data-i="scheduleManaged"></span></label><div><button id="scheduleSave" type="submit" data-i="scheduleSave"></button> <button id="scheduleDisable" type="button" data-i="scheduleDisable"></button></div></form><div id="scheduleState" class="results" aria-live="polite"></div></div></section>
-<section class="page" data-view="remote" hidden><div class="page-head"><div><h1 data-i="remoteTitle"></h1><p class="muted" data-i="remoteInfo"></p></div></div><div class="form-stack"><label for="sshHost" data-i="sshHost"></label><input id="sshHost"><label for="sshUser" data-i="sshUser"></label><input id="sshUser"><label for="sshPort" data-i="sshPort"></label><input id="sshPort" type="number" min="1" max="65535" value="22"><label for="sshKnownHosts" data-i="sshKnownHosts"></label><input id="sshKnownHosts"><label for="sshIdentity" data-i="sshIdentity"></label><input id="sshIdentity"><h2>SFTP</h2><p class="muted" data-i="remotePathInfo"></p><label for="remotePath" data-i="remotePath"></label><input id="remotePath" value="/"><label for="remoteLocalPath" data-i="remoteLocalPath"></label><input id="remoteLocalPath"><div><button id="remoteList" data-i="remoteList"></button> <button id="remoteDownload" data-i="remoteDownload"></button> <button id="remoteUpload" data-i="remoteUpload"></button></div><h2 data-i="remoteService"></h2><label for="service" data-i="remoteUnit"></label><input id="service" placeholder="minecraft.service"><div><button id="remoteStatus" data-i="remoteStatus"></button> <button id="remoteStart" data-i="start"></button> <button id="remoteStop" data-i="stop"></button> <button id="remoteRestart" data-i="restart"></button></div></div><pre id="remoteOutput" class="results" aria-live="polite"></pre></section>
-<section class="page" data-view="settings" hidden><div class="page-head"><div><p class="eyebrow" data-i="workspace"></p><h1 data-i="navSettings"></h1></div></div><div class="settings-row"><div><strong data-i="language"></strong><p class="muted" data-i="languageHint"></p></div><select id="language" data-aria="language"><option value="tr">Türkçe</option><option value="en">English</option><option value="ru">Русский</option></select></div><div class="settings-row"><div><strong data-i="theme"></strong><p class="muted" data-i="themeHint"></p></div><button id="theme" data-i="theme"></button></div><div class="settings-row"><div><strong>MineServer Toolkit</strong><p class="muted">1.0.0</p></div></div></section>
-</main><footer class="statusbar"><div><span class="status-dot"></span><span id="statusFooter" data-i="stopped"></span></div><span data-i="localOnly"></span></footer></div></div><script type="module" src="/app.js"></script></body></html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>VoxelHelm</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="dark">
+  <svg class="svg-sprite" hidden aria-hidden="true">
+    <defs>
+      <symbol id="ico-overview" viewBox="0 0 16 16"><rect x="2" y="2.5" width="5" height="5" rx="1"/><rect x="9" y="2.5" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="4.5" rx="1"/><rect x="9" y="9" width="5" height="4.5" rx="1"/></symbol>
+      <symbol id="ico-console" viewBox="0 0 16 16"><rect x="1.75" y="2.5" width="12.5" height="11" rx="1.5"/><path d="M4.5 6.25 7 8 4.5 9.75"/><path d="M8.5 10h3"/></symbol>
+      <symbol id="ico-doctor" viewBox="0 0 16 16"><path d="M8 2.25v11.5M2.25 8h11.5"/><circle cx="8" cy="8" r="6"/></symbol>
+      <symbol id="ico-mods" viewBox="0 0 16 16"><path d="M8 1.75 13.5 4.75v6.5L8 14.25l-5.5-3v-6.5z"/><path d="M2.5 4.75 8 7.75l5.5-3M8 7.75v6.5"/></symbol>
+      <symbol id="ico-compat" viewBox="0 0 16 16"><path d="m8 2 5.25 3.5-5.25 3.5L2.75 5.5z"/><path d="M2.75 8.75 8 12.25l5.25-3.5"/><path d="M2.75 11.75 8 14.75l5.25-3"/></symbol>
+      <symbol id="ico-perf" viewBox="0 0 16 16"><path d="M2.25 13.25h11.5"/><path d="M3.75 10.5v-3M7 10.5V4.25M10.25 10.5V6.5M12.5 10.5V3"/></symbol>
+      <symbol id="ico-config" viewBox="0 0 16 16"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.4" fill="currentColor"/><circle cx="10.5" cy="8" r="1.4" fill="currentColor"/><circle cx="6.5" cy="11.5" r="1.4" fill="currentColor"/></symbol>
+      <symbol id="ico-backup" viewBox="0 0 16 16"><path d="M2.5 5.25v7.5A1.25 1.25 0 0 0 3.75 14h8.5a1.25 1.25 0 0 0 1.25-1.25v-7.5"/><path d="M1.75 3.25h12.5v2H1.75z"/><path d="M6.25 8.5h3.5"/></symbol>
+      <symbol id="ico-remote" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="4.25" rx="1"/><rect x="2" y="9.25" width="12" height="4.25" rx="1"/><circle cx="4.5" cy="4.6" r=".6" fill="currentColor"/><circle cx="4.5" cy="11.4" r=".6" fill="currentColor"/><path d="M7.5 4.6h4M7.5 11.4h4"/></symbol>
+      <symbol id="ico-settings" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.25"/><path d="M8 1.75v1.5M8 12.75v1.5M3.58 3.58l1.06 1.06M11.36 11.36l1.06 1.06M1.75 8h1.5M12.75 8h1.5M3.58 12.42l1.06-1.06M11.36 4.64l1.06-1.06"/></symbol>
+      <symbol id="ico-folder" viewBox="0 0 16 16"><path d="M1.75 4.25A1.25 1.25 0 0 1 3 3h3.25l1.35 1.5H13a1.25 1.25 0 0 1 1.25 1.25v6A1.25 1.25 0 0 1 13 13H3a1.25 1.25 0 0 1-1.25-1.25z"/></symbol>
+      <symbol id="ico-chevron" viewBox="0 0 16 16"><path d="M9.75 3.75 5.5 8l4.25 4.25"/></symbol>
+      <symbol id="ico-refresh" viewBox="0 0 16 16"><path d="M13 7.75A5 5 0 1 1 11.5 4.2L13 5.75"/><path d="M13 2.75v3h-3"/></symbol>
+      <symbol id="ico-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.25"/><path d="M10.5 5.5V3.75A1.25 1.25 0 0 0 9.25 2.5h-5.5A1.25 1.25 0 0 0 2.5 3.75v5.5a1.25 1.25 0 0 0 1.25 1.25H5.5"/></symbol>
+    </defs>
+  </svg>
 
+  <div class="shell" id="shell">
+    <aside class="sidebar" aria-label="Sidebar">
+      <div class="brand">
+        <div class="brand-id">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" class="brand-svg">
+              <path d="M12 2.4 20.4 7.2v9.6L12 21.6 3.6 16.8V7.2Z" class="brand-block"/>
+              <path d="M12 2.9 19.8 7.4 12 11.9 4.2 7.4Z" class="brand-crown"/>
+              <path d="M12 11.9v9.2" class="brand-seam"/>
+              <path d="M6.2 11l3.6 2.1M6.2 13.7l3.6 2.1M6.2 16.4l2.3 1.3" class="brand-rack"/>
+              <path d="M14.3 12.6l2.7 1.2-2.7 2.8" class="brand-prompt"/>
+              <path d="M16.5 17.5l2.1-1.2" class="brand-prompt"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>VoxelHelm</strong>
+            <small>v1.0.0</small>
+          </span>
+        </div>
+        <button id="collapse" type="button" class="icon-button collapse" data-aria="toggleNavigation" data-title="toggleNavigation" aria-expanded="true">
+          <svg class="ico"><use href="#ico-chevron"/></svg>
+        </button>
+      </div>
+
+      <nav id="navigation" class="nav-scroll" data-aria="navigation">
+        <div class="nav-group">
+          <div class="nav-label" data-i="groupServer"></div>
+          <button type="button" data-page="overview" class="nav-item active"><svg class="ico nav-icon"><use href="#ico-overview"/></svg><span class="nav-text" data-i="navOverview"></span></button>
+          <button type="button" data-page="console" class="nav-item"><svg class="ico nav-icon"><use href="#ico-console"/></svg><span class="nav-text" data-i="navConsole"></span></button>
+          <button type="button" data-page="performance" class="nav-item"><svg class="ico nav-icon"><use href="#ico-perf"/></svg><span class="nav-text" data-i="navPerformance"></span></button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-label" data-i="groupDiagnostics"></div>
+          <button type="button" data-page="doctor" class="nav-item"><svg class="ico nav-icon"><use href="#ico-doctor"/></svg><span class="nav-text" data-i="navDoctor"></span></button>
+          <button type="button" data-page="mods" class="nav-item"><svg class="ico nav-icon"><use href="#ico-mods"/></svg><span class="nav-text" data-i="navMods"></span></button>
+          <button type="button" data-page="compatibility" class="nav-item"><svg class="ico nav-icon"><use href="#ico-compat"/></svg><span class="nav-text" data-i="navCompatibility"></span></button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-label" data-i="groupOperations"></div>
+          <button type="button" data-page="configuration" class="nav-item"><svg class="ico nav-icon"><use href="#ico-config"/></svg><span class="nav-text" data-i="navConfiguration"></span></button>
+          <button type="button" data-page="backups" class="nav-item"><svg class="ico nav-icon"><use href="#ico-backup"/></svg><span class="nav-text" data-i="navBackups"></span></button>
+          <button type="button" data-page="remote" class="nav-item"><svg class="ico nav-icon"><use href="#ico-remote"/></svg><span class="nav-text" data-i="remoteTitle"></span></button>
+        </div>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <button type="button" data-page="settings" class="nav-item"><svg class="ico nav-icon"><use href="#ico-settings"/></svg><span class="nav-text" data-i="navSettings"></span></button>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="server-picker">
+          <span class="server-symbol" aria-hidden="true"><svg class="ico"><use href="#ico-folder"/></svg></span>
+          <div class="server-details">
+            <div class="server-title-row">
+              <strong id="selectedName" data-i="noServer"></strong>
+              <span id="selectedBadge" class="badge subtle" hidden></span>
+            </div>
+            <div class="server-path-row">
+              <span id="selected" class="server-path" data-i="selectedServer"></span>
+              <button id="copyPath" type="button" class="icon-button tiny" data-aria="copyPath" data-title="copyPath" hidden>
+                <svg class="ico sm"><use href="#ico-copy"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="top-actions">
+          <div class="path-group">
+            <button id="browse" type="button" data-i="browse"></button>
+            <input id="folder" data-placeholder="folder" data-aria="folder">
+            <button id="select" type="button" class="primary" data-i="select"></button>
+          </div>
+        </div>
+      </header>
+
+      <div id="noticeBar" class="notice-bar" role="status" hidden>
+        <div id="notice" class="notice-text"></div>
+        <button id="noticeClose" type="button" class="icon-button small" data-aria="dismiss" data-title="dismiss">×</button>
+      </div>
+
+      <main id="main">
+        <!-- OVERVIEW -->
+        <section class="page" data-view="overview">
+          <div class="page-head">
+            <div>
+              <h1 data-i="navOverview"></h1>
+              <p class="muted" data-i="overviewIntro"></p>
+            </div>
+            <div class="head-actions">
+              <button id="inspect" type="button"><svg class="ico btn-ico"><use href="#ico-refresh"/></svg><span data-i="refresh"></span></button>
+            </div>
+          </div>
+
+          <div id="overviewEmpty" class="panel empty-hero">
+            <div class="empty-hero-icon" aria-hidden="true"><svg class="ico lg"><use href="#ico-folder"/></svg></div>
+            <h2 data-i="overviewEmptyTitle"></h2>
+            <p class="muted" data-i="overviewEmptySub"></p>
+            <div class="row-actions">
+              <button id="overviewBrowse" type="button" class="primary" data-i="chooseServerFolder"></button>
+            </div>
+          </div>
+
+          <div id="overviewContent" hidden>
+            <div class="kpi-strip">
+              <div class="kpi-cell">
+                <span class="kpi-label" data-i="serverStatus"></span>
+                <div class="kpi-value-row"><span id="overviewDot" class="status-dot"></span><strong id="overviewStatus">—</strong></div>
+              </div>
+              <div class="kpi-cell">
+                <span class="kpi-label" data-i="platformLabel"></span>
+                <strong id="overviewPlatform" class="mono-val">—</strong>
+              </div>
+              <div class="kpi-cell">
+                <span class="kpi-label" data-i="serverCpu"></span>
+                <strong id="overviewCpu" class="tabular">—</strong>
+              </div>
+              <div class="kpi-cell">
+                <span class="kpi-label" data-i="serverRam"></span>
+                <strong id="overviewRam" class="tabular">—</strong>
+              </div>
+            </div>
+
+            <div class="split-layout">
+              <div class="split-main">
+                <div class="section-head-line">
+                  <h2 data-i="serverDetails"></h2>
+                  <span id="serverType" class="badge subtle" data-i="emptyServer"></span>
+                </div>
+                <div id="overviewTable" class="kv-table"></div>
+              </div>
+
+              <div class="split-aside">
+                <div class="section-block flush">
+                  <div class="section-head-line"><h2 data-i="healthSummary"></h2></div>
+                  <div id="overviewSummary" class="kv-table"></div>
+                </div>
+                <div class="section-block">
+                  <div class="section-head-line"><h2 data-i="quickActions"></h2></div>
+                  <div id="quickActionsList" class="action-list">
+                    <button type="button" class="action-row" data-jump="console"><span data-i="navConsole"></span><span class="action-arrow" data-i="openAction"></span></button>
+                    <button type="button" class="action-row" data-jump="doctor"><span data-i="analyze"></span><span class="action-arrow" data-i="openAction"></span></button>
+                    <button type="button" class="action-row" data-jump="compatibility"><span data-i="navCompatibility"></span><span class="action-arrow" data-i="openAction"></span></button>
+                    <button type="button" class="action-row" data-jump="configuration"><span data-i="navConfiguration"></span><span class="action-arrow" data-i="openAction"></span></button>
+                    <button type="button" class="action-row" data-jump="backups"><span data-i="navBackups"></span><span class="action-arrow" data-i="openAction"></span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- CONSOLE -->
+        <section class="page" data-view="console" hidden>
+          <div class="page-head">
+            <div>
+              <h1 data-i="navConsole"></h1>
+              <p class="muted" data-i="consoleIntro"></p>
+            </div>
+            <div class="head-actions">
+              <span id="status" class="status-chip"></span>
+            </div>
+          </div>
+
+          <div class="console-toolbar">
+            <select id="jar" data-aria="jarLabel"></select>
+            <div class="btn-group">
+              <button id="start" type="button" class="primary" data-i="start"></button>
+              <button id="restart" type="button" data-i="restart"></button>
+              <button id="stop" type="button" class="danger-outline" data-i="stop"></button>
+              <button id="forceStop" type="button" class="danger-outline" data-i="forceStop" hidden></button>
+            </div>
+          </div>
+
+          <div id="lifecycleFailure" class="notice-line" role="status" hidden></div>
+
+          <div class="console-grid">
+            <div class="terminal-shell">
+              <div class="terminal-bar">
+                <div class="terminal-bar-left">
+                  <span class="terminal-title" data-i="consoleOutputLabel"></span>
+                  <span id="consoleCount" class="badge subtle tabular">0</span>
+                </div>
+                <div class="terminal-bar-right">
+                  <label class="inline-check"><input id="consoleFollow" type="checkbox" checked> <span data-i="consoleAutoScroll"></span></label>
+                  <button id="consoleCopy" type="button" class="ghost-sm" data-i="consoleCopy"></button>
+                  <button id="consoleClear" type="button" class="ghost-sm" data-i="consoleClear"></button>
+                </div>
+              </div>
+              <div id="console" class="console-output" role="log" tabindex="0" data-empty="consoleEmpty" data-aria="console"></div>
+              <div class="command-bar">
+                <span class="prompt-glyph" aria-hidden="true">$</span>
+                <input id="command" data-placeholder="command" data-aria="command">
+                <button id="send" type="button" class="primary" data-i="send"></button>
+              </div>
+            </div>
+
+            <aside class="rail-pane">
+              <div class="section-head-line"><h2 data-i="telemetryLabel"></h2></div>
+              <div class="rail-metrics">
+                <div class="rail-item">
+                  <div class="rail-label-row"><span data-i="serverStatus"></span><strong id="railStatus">—</strong></div>
+                </div>
+                <div id="railFailureItem" class="rail-item" hidden>
+                  <div class="rail-label-row"><span data-i="lastFailureLabel"></span><strong id="railFailure">—</strong></div>
+                </div>
+                <div class="rail-item">
+                  <div class="rail-label-row"><span data-i="jar"></span><strong id="railJar" class="mono-val">—</strong></div>
+                </div>
+                <div class="rail-item">
+                  <div class="rail-label-row"><span data-i="serverCpu"></span><strong id="railCpu" class="tabular">—</strong></div>
+                  <div class="bar-track"><div id="railCpuBar" class="bar-fill"></div></div>
+                </div>
+                <div class="rail-item">
+                  <div class="rail-label-row"><span data-i="serverRam"></span><strong id="railRam" class="tabular">—</strong></div>
+                </div>
+                <div class="rail-item">
+                  <div class="rail-label-row"><span data-i="systemCpu"></span><strong id="railHostCpu" class="tabular">—</strong></div>
+                  <div class="bar-track"><div id="railHostCpuBar" class="bar-fill muted-fill"></div></div>
+                </div>
+                <div class="rail-item">
+                  <div class="rail-label-row"><span data-i="systemRam"></span><strong id="railHostRam" class="tabular">—</strong></div>
+                  <div class="bar-track"><div id="railHostRamBar" class="bar-fill muted-fill"></div></div>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- DOCTOR -->
+        <section class="page" data-view="doctor" hidden>
+          <div class="page-head">
+            <div>
+              <h1 data-i="navDoctor"></h1>
+              <p class="muted" data-i="diaginfo"></p>
+            </div>
+            <button id="analyze" type="button" class="primary" data-i="analyze"></button>
+          </div>
+
+          <div class="section-block flush">
+            <div class="section-head-line"><h2 data-i="reportFile"></h2></div>
+            <div class="row">
+              <input id="logpath" data-placeholder="logpath" data-aria="logpath">
+              <button type="button" data-browse-target="logpath" data-browse-kind="file" data-i="browse"></button>
+              <button id="analyzefile" type="button" data-i="analyzefile"></button>
+            </div>
+            <div id="diagnostics" class="results structured empty" data-empty="doctorEmpty"></div>
+          </div>
+
+          <div class="split-layout equal">
+            <div class="section-block">
+              <div class="section-head-line">
+                <h2 data-i="repairTitle"></h2>
+                <button id="repairPreview" type="button" data-i="repairPreview"></button>
+              </div>
+              <p class="muted panel-desc" data-i="repairInfo"></p>
+              <div id="repairResults" class="results structured"></div>
+            </div>
+
+            <div class="section-block">
+              <div class="section-head-line">
+                <h2 data-i="aiTitle"></h2>
+                <button id="ollamaRefresh" type="button" class="ghost-sm" data-i="refresh"></button>
+              </div>
+              <p class="muted panel-desc" data-i="aiInfo"></p>
+              <form id="aiForm" class="form-stack">
+                <label class="inline-check"><input id="aiEnabled" type="checkbox"> <span data-i="aiEnabled"></span></label>
+                <div id="ollamaStatus" class="result-meta" hidden></div>
+                <div id="ollamaModels" class="chip-list" hidden></div>
+                <fieldset id="aiFields" class="form-stack" disabled>
+                  <label for="aiModel" data-i="aiModel"></label>
+                  <input id="aiModel" placeholder="qwen2.5:3b" required>
+                  <label for="aiPrompt" data-i="aiPrompt"></label>
+                  <textarea id="aiPrompt" rows="4" maxlength="4000" required></textarea>
+                  <div class="row-actions"><button id="aiSend" type="submit" class="primary" data-i="aiSend"></button></div>
+                </fieldset>
+              </form>
+              <div id="aiWait" class="muted" role="status"></div>
+              <pre id="aiAnswer" class="results mono-box" aria-live="polite" hidden></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- MODS -->
+        <section class="page" data-view="mods" hidden>
+          <div class="page-head">
+            <div>
+              <h1 data-i="navMods"></h1>
+              <p class="muted" data-i="modsIntro"></p>
+            </div>
+            <span id="modsCount" class="badge subtle tabular" hidden>0</span>
+          </div>
+
+          <div class="split-layout">
+            <div class="split-main">
+              <div class="section-head-line"><h2 data-i="installed"></h2></div>
+              <div class="filter-bar">
+                <input id="modsFilter" data-placeholder="modsFilterPlaceholder" data-aria="modsFilterPlaceholder">
+              </div>
+              <div id="inventory" class="results structured empty" data-empty="modsEmpty"></div>
+            </div>
+
+            <div class="split-aside">
+              <div class="section-head-line"><h2 data-i="modrinthSearchSection"></h2></div>
+              <p class="muted panel-desc" data-i="searchinfo"></p>
+              <div class="form-stack">
+                <div class="row">
+                  <input id="query" data-placeholder="query" data-aria="query">
+                  <button id="search" type="button" class="primary" data-i="search"></button>
+                </div>
+                <div class="row">
+                  <input id="mcversion" data-placeholder="mcversion" data-aria="mcversion">
+                  <select id="loader" data-aria="loaderLabel">
+                    <option>fabric</option>
+                    <option>quilt</option>
+                    <option>forge</option>
+                    <option>neoforge</option>
+                    <option>paper</option>
+                    <option>spigot</option>
+                    <option>bukkit</option>
+                  </select>
+                  <button id="versions" type="button" data-i="versions"></button>
+                </div>
+              </div>
+              <div id="results" class="results structured"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- COMPATIBILITY -->
+        <section class="page" data-view="compatibility" hidden>
+          <div class="page-head">
+            <div>
+              <h1 data-i="navCompatibility"></h1>
+              <p class="muted" data-i="compatIntro"></p>
+            </div>
+            <div id="compatFilters" class="segmented" role="group">
+              <button type="button" class="seg-btn active" data-compat-filter="all" data-i="compatFilterAll"></button>
+              <button type="button" class="seg-btn" data-compat-filter="possible" data-i="compatFilterPossible"></button>
+              <button type="button" class="seg-btn" data-compat-filter="info" data-i="compatFilterInfo"></button>
+            </div>
+          </div>
+          <div id="findings" class="results structured empty" data-empty="compatEmpty"></div>
+        </section>
+
+        <!-- PERFORMANCE -->
+        <section class="page" data-view="performance" hidden>
+          <div class="page-head">
+            <div>
+              <h1 data-i="navPerformance"></h1>
+              <p class="muted" data-i="resourceinfo"></p>
+            </div>
+            <span id="appmemory" class="badge subtle tabular"></span>
+          </div>
+
+          <div class="kpi-strip">
+            <div class="kpi-cell">
+              <span class="kpi-label" data-i="serverCpu"></span>
+              <strong id="processCpu" class="tabular">—</strong>
+              <div class="bar-track"><div id="perfCpuBar" class="bar-fill"></div></div>
+            </div>
+            <div class="kpi-cell">
+              <span class="kpi-label" data-i="serverRam"></span>
+              <strong id="processRam" class="tabular">—</strong>
+            </div>
+            <div class="kpi-cell">
+              <span class="kpi-label" data-i="systemCpu"></span>
+              <strong id="cpu" class="tabular">—</strong>
+              <div class="bar-track"><div id="hostCpuBar" class="bar-fill muted-fill"></div></div>
+            </div>
+            <div class="kpi-cell">
+              <span class="kpi-label" data-i="systemRam"></span>
+              <strong id="ram" class="tabular">—</strong>
+              <div class="bar-track"><div id="hostRamBar" class="bar-fill muted-fill"></div></div>
+            </div>
+          </div>
+
+          <div class="chart-grid three-charts">
+            <div class="panel chart-box">
+              <div class="panel-head">
+                <h2 data-i="cpuHistoryTitle"></h2>
+                <div class="chart-legend">
+                  <span class="legend-item"><span class="legend-swatch accent"></span><span data-i="perfLegendServer"></span></span>
+                  <span class="legend-item"><span class="legend-swatch muted"></span><span data-i="perfLegendHost"></span></span>
+                </div>
+              </div>
+              <svg id="cpuChart" class="perf-chart" viewBox="0 0 360 112" preserveAspectRatio="none" hidden></svg>
+              <div id="cpuChartEmpty" class="chart-empty" data-i="perfChartWaiting"></div>
+              <div id="cpuChartFoot" class="chart-foot muted tabular"></div>
+            </div>
+
+            <div class="panel chart-box">
+              <div class="panel-head">
+                <h2 data-i="ramHistoryTitle"></h2>
+                <div class="chart-legend">
+                  <span class="legend-item"><span class="legend-swatch muted"></span><span data-i="perfLegendHost"></span> (%)</span>
+                </div>
+              </div>
+              <svg id="ramChart" class="perf-chart" viewBox="0 0 360 112" preserveAspectRatio="none" hidden></svg>
+              <div id="ramChartEmpty" class="chart-empty" data-i="perfChartWaiting"></div>
+              <div id="ramChartFoot" class="chart-foot muted tabular"></div>
+            </div>
+
+            <div class="panel chart-box">
+              <div class="panel-head">
+                <h2 data-i="serverRamHistoryTitle"></h2>
+                <div class="chart-legend">
+                  <span class="legend-item"><span class="legend-swatch accent"></span><span>MiB</span></span>
+                </div>
+              </div>
+              <svg id="serverRamChart" class="perf-chart" viewBox="0 0 360 112" preserveAspectRatio="none" hidden></svg>
+              <div id="serverRamChartEmpty" class="chart-empty" data-i="perfNoServerMetric"></div>
+              <div id="serverRamChartFoot" class="chart-foot muted tabular"></div>
+            </div>
+          </div>
+
+          <div class="split-layout equal">
+            <div class="section-block">
+              <div class="section-head-line">
+                <h2>spark</h2>
+                <button id="sparkMeasure" type="button" data-i="sparkMeasure"></button>
+              </div>
+              <div class="kpi-strip three-up">
+                <div class="kpi-cell"><span class="kpi-label" data-i="sparkTps"></span><strong id="sparkTps" class="tabular">—</strong></div>
+                <div class="kpi-cell"><span class="kpi-label" data-i="sparkMedian"></span><strong id="sparkMedian" class="tabular">—</strong></div>
+                <div class="kpi-cell"><span class="kpi-label" data-i="sparkP95"></span><strong id="sparkP95" class="tabular">—</strong></div>
+              </div>
+              <p id="sparkState" class="muted panel-desc" role="status"></p>
+              <div class="notice-line" data-i="tips"></div>
+            </div>
+
+            <div class="section-block">
+              <div class="section-head-line">
+                <h2 data-i="tuningTitle"></h2>
+                <button id="tuningPreview" type="button" data-i="tuningPreview"></button>
+              </div>
+              <p class="muted panel-desc" data-i="tuningInfo"></p>
+              <div id="tuningResults" class="results structured"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- CONFIGURATION -->
+        <section class="page" data-view="configuration" hidden>
+          <div class="page-head">
+            <div>
+              <h1 data-i="navConfiguration"></h1>
+              <p class="muted" data-i="configInfo"></p>
+            </div>
+          </div>
+
+          <div class="config-layout">
+            <div class="config-browser">
+              <div class="section-head-line"><h2 data-i="propertiesListTitle"></h2></div>
+              <input id="propFilter" data-placeholder="propFilterPlaceholder" data-aria="propFilterPlaceholder">
+              <div id="propertiesList" class="prop-list" data-empty="propertiesEmpty"></div>
+            </div>
+
+            <div class="config-detail">
+              <div class="section-block flush">
+                <div class="section-head-line">
+                  <h2 data-i="config"></h2>
+                  <span id="propTypeBadge" class="badge subtle" data-i="propTypeString"></span>
+                </div>
+                <div class="chip-group">
+                  <span class="chip-label" data-i="commonKeysLabel"></span>
+                  <div class="chip-list">
+                    <button type="button" class="chip-btn" data-prop-preset="motd">motd</button>
+                    <button type="button" class="chip-btn" data-prop-preset="max-players">max-players</button>
+                    <button type="button" class="chip-btn" data-prop-preset="view-distance">view-distance</button>
+                    <button type="button" class="chip-btn" data-prop-preset="simulation-distance">simulation-distance</button>
+                    <button type="button" class="chip-btn" data-prop-preset="difficulty">difficulty</button>
+                    <button type="button" class="chip-btn" data-prop-preset="pvp">pvp</button>
+                    <button type="button" class="chip-btn" data-prop-preset="online-mode">online-mode</button>
+                  </div>
+                </div>
+                <div class="form-stack">
+                  <label data-i="propertyKey" for="propertyKey"></label>
+                  <input id="propertyKey" data-placeholder="propertyKey">
+                  <div id="propHelpText" class="result-meta" hidden></div>
+                  <label data-i="propertyValue" for="propertyValue"></label>
+                  <div id="propControlBool" class="segmented" hidden>
+                    <button type="button" class="seg-btn" data-bool-val="true" data-i="boolTrue"></button>
+                    <button type="button" class="seg-btn" data-bool-val="false" data-i="boolFalse"></button>
+                  </div>
+                  <select id="propControlEnum" hidden></select>
+                  <input id="propControlNum" type="number" hidden>
+                  <input id="propertyValue" data-placeholder="propertyValue">
+                  <datalist id="levelTypePresets">
+                    <option value="minecraft:normal"></option>
+                    <option value="minecraft:flat"></option>
+                    <option value="minecraft:large_biomes"></option>
+                    <option value="minecraft:amplified"></option>
+                    <option value="minecraft:single_biome_surface"></option>
+                    <option value="default"></option>
+                    <option value="flat"></option>
+                  </datalist>
+                  <div class="row-actions"><button id="propertySave" type="button" class="primary" data-i="propertySave"></button></div>
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head-line">
+                  <h2 data-i="changeHistory"></h2>
+                  <button id="historyRefresh" type="button" data-i="refresh"></button>
+                </div>
+                <div id="propertyHistory" class="results structured"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- BACKUPS -->
+        <section class="page" data-view="backups" hidden>
+          <div class="page-head">
+            <div>
+              <h1 data-i="navBackups"></h1>
+              <p class="muted" data-i="backupinfo"></p>
+            </div>
+          </div>
+
+          <div class="split-layout equal">
+            <div class="section-block flush">
+              <div class="section-head-line"><h2 data-i="backupManualTitle"></h2></div>
+              <div class="form-stack">
+                <label for="destination" data-i="destination"></label>
+                <div class="row">
+                  <input id="destination" data-placeholder="destination">
+                  <button type="button" data-browse-target="destination" data-browse-kind="directory" data-i="browse"></button>
+                </div>
+                <div class="row-actions"><button id="backup" type="button" class="primary" data-i="backup"></button></div>
+              </div>
+              <div id="backupWarnings" class="results structured" aria-live="polite" hidden></div>
+              <hr class="divider">
+              <div class="form-stack">
+                <label for="source" data-i="source"></label>
+                <div class="row">
+                  <input id="source" data-placeholder="source">
+                  <button type="button" data-browse-target="source" data-browse-kind="directory" data-i="browse"></button>
+                </div>
+                <div class="row-actions">
+                  <button id="backupVerify" type="button" data-i="backupVerify"></button>
+                  <button id="restore" type="button" data-i="restore"></button>
+                </div>
+                <div id="backupVerifyResult" class="results structured" aria-live="polite" hidden></div>
+              </div>
+            </div>
+
+            <div class="section-block flush">
+              <div class="section-head-line"><h2 data-i="scheduleTitle"></h2></div>
+              <p class="muted panel-desc" data-i="scheduleInfo"></p>
+              <form id="scheduleForm" class="form-stack">
+                <label for="scheduleDestination" data-i="scheduleDestination"></label>
+                <div class="row">
+                  <input id="scheduleDestination" required>
+                  <button type="button" data-browse-target="scheduleDestination" data-browse-kind="directory" data-i="browse"></button>
+                </div>
+                <label for="scheduleMinutes" data-i="scheduleMinutes"></label>
+                <input id="scheduleMinutes" type="number" min="1" max="43200" step="1" value="1440" required>
+                <label class="inline-check"><input id="scheduleManaged" type="checkbox" required> <span data-i="scheduleManaged"></span></label>
+                <div class="row-actions">
+                  <button id="scheduleSave" type="submit" class="primary" data-i="scheduleSave"></button>
+                  <button id="scheduleDisable" type="button" data-i="scheduleDisable"></button>
+                </div>
+              </form>
+              <div id="scheduleState" class="results structured" aria-live="polite"></div>
+              <div class="section-block">
+                <div class="section-head-line">
+                  <h2 data-i="backupListTitle"></h2>
+                  <button id="backupListRefresh" type="button" class="ghost-sm" data-i="refresh"></button>
+                </div>
+                <div id="backupList" class="results structured empty" data-empty="backupListEmpty"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- REMOTE -->
+        <section class="page" data-view="remote" hidden>
+          <div class="page-head">
+            <div>
+              <h1 data-i="remoteTitle"></h1>
+              <p class="muted" data-i="remoteInfo"></p>
+            </div>
+          </div>
+
+          <div class="split-layout equal">
+            <div class="section-block flush">
+              <div class="section-head-line"><h2 data-i="sshConnectionTitle"></h2></div>
+              <div class="form-stack">
+                <div class="field-pair">
+                  <div>
+                    <label for="sshHost" data-i="sshHost"></label>
+                    <input id="sshHost">
+                  </div>
+                  <div class="port-field">
+                    <label for="sshPort" data-i="sshPort"></label>
+                    <input id="sshPort" type="number" min="1" max="65535" value="22">
+                  </div>
+                </div>
+                <label for="sshUser" data-i="sshUser"></label>
+                <input id="sshUser">
+                <label for="sshKnownHosts" data-i="sshKnownHosts"></label>
+                <div class="row">
+                  <input id="sshKnownHosts">
+                  <button type="button" data-browse-target="sshKnownHosts" data-browse-kind="file" data-i="browse"></button>
+                </div>
+                <label for="sshIdentity" data-i="sshIdentity"></label>
+                <div class="row">
+                  <input id="sshIdentity">
+                  <button type="button" data-browse-target="sshIdentity" data-browse-kind="file" data-i="browse"></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-stack">
+              <div class="section-block flush">
+                <div class="section-head-line"><h2>SFTP</h2></div>
+                <p class="muted panel-desc" data-i="remotePathInfo"></p>
+                <div class="form-stack">
+                  <label for="remotePath" data-i="remotePath"></label>
+                  <input id="remotePath" value="/">
+                  <label for="remoteLocalPath" data-i="remoteLocalPath"></label>
+                  <div class="row">
+                    <input id="remoteLocalPath">
+                    <button type="button" data-browse-target="remoteLocalPath" data-browse-kind="file" data-i="browse"></button>
+                  </div>
+                  <div class="row-actions">
+                    <button id="remoteList" type="button" data-i="remoteList"></button>
+                    <button id="remoteDownload" type="button" data-i="remoteDownload"></button>
+                    <button id="remoteUpload" type="button" data-i="remoteUpload"></button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head-line"><h2 data-i="remoteService"></h2></div>
+                <div class="form-stack">
+                  <label for="service" data-i="remoteUnit"></label>
+                  <input id="service" placeholder="minecraft.service">
+                  <div class="row-actions">
+                    <button id="remoteStatus" type="button" data-i="remoteStatus"></button>
+                    <button id="remoteStart" type="button" class="primary" data-i="start"></button>
+                    <button id="remoteStop" type="button" class="danger-outline" data-i="stop"></button>
+                    <button id="remoteRestart" type="button" data-i="restart"></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <pre id="remoteOutput" class="results mono-box" aria-live="polite" hidden></pre>
+        </section>
+
+        <!-- SETTINGS -->
+        <section class="page" data-view="settings" hidden>
+          <div class="page-head">
+            <div>
+              <h1 data-i="navSettings"></h1>
+            </div>
+          </div>
+
+          <div class="settings-stack">
+            <div class="panel">
+              <div class="settings-row">
+                <div>
+                  <strong data-i="language"></strong>
+                  <p class="muted" data-i="languageHint"></p>
+                </div>
+                <select id="language" data-aria="language">
+                  <option value="tr">Türkçe</option>
+                  <option value="en">English</option>
+                  <option value="ru">Русский</option>
+                </select>
+              </div>
+              <div class="settings-row">
+                <div>
+                  <strong data-i="theme"></strong>
+                  <p class="muted" data-i="themeHint"></p>
+                </div>
+                <button id="theme" type="button" data-i="themeDarkLabel"></button>
+              </div>
+            </div>
+
+            <div class="section-block">
+              <div class="settings-row">
+                <div>
+                  <strong data-i="securityAboutTitle"></strong>
+                  <p class="muted" data-i="securityAboutDesc"></p>
+                </div>
+                <span class="badge subtle">v1.0.0</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="statusbar">
+        <div class="statusbar-left">
+          <span class="status-dot"></span>
+          <span id="statusFooter" data-i="stopped"></span>
+          <span id="footerServer" class="statusbar-meta"></span>
+        </div>
+        <div class="statusbar-right">
+          <span id="footerBackend" class="statusbar-meta tabular"></span>
+          <span class="statusbar-sep">·</span>
+          <span data-i="localOnly"></span>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <dialog id="confirmDialog" class="confirm-dialog" aria-labelledby="confirmTitle">
+    <div class="confirm-head">
+      <h2 id="confirmTitle" data-i="confirmTitle"></h2>
+    </div>
+    <p id="confirmMessage" class="confirm-body"></p>
+    <pre id="confirmDetail" class="confirm-detail" hidden></pre>
+    <div class="confirm-actions">
+      <button id="confirmCancel" type="button" data-i="cancel"></button>
+      <button id="confirmOk" type="button" class="primary" data-i="confirm"></button>
+    </div>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
