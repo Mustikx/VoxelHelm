@@ -1,10 +1,17 @@
+<p align="center">
+  <img src="src/assets/icon.png" alt="VoxelHelm icon" width="72" height="72" />
+</p>
+
 # VoxelHelm
 
+[![Release](https://img.shields.io/github/v/release/Mustikx/VoxelHelm?color=579B78)](https://github.com/Mustikx/VoxelHelm/releases)
+[![Downloads](https://img.shields.io/github/downloads/Mustikx/VoxelHelm/total?color=579B78)](https://github.com/Mustikx/VoxelHelm/releases)
+[![CI](https://github.com/Mustikx/VoxelHelm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Mustikx/VoxelHelm/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-579B78)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-343A40)](RELEASE_READINESS.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D24-579B78)](package.json)
 
-[English](#getting-started) · [Türkçe](#türkçe)
+[English](#getting-started) · [Türkçe](#türkçe) · [Screenshots](#screenshots)
 
 VoxelHelm (formerly MineServer Toolkit) is a Windows x64 desktop management application for Minecraft Java Edition servers. It combines live console lifecycle controls, CPU/RAM & spark tick telemetry, offline log diagnostics, mod/plugin metadata inspection, SHA-256 verified backups, typed `server.properties` editing with rollback history, OpenSSH SFTP/systemd operations, and optional local Ollama troubleshooting in a single local workspace.
 
@@ -15,7 +22,7 @@ The interface and CLI support **English**, **Turkish**, and **Russian** with dar
 ## Getting started
 
 ### Download Windows packages
-For Windows x64, use `VoxelHelm Setup 1.0.0.exe` (installer) or `VoxelHelm 1.0.0.exe` (portable) from releases and verify its SHA-256 digest against `SHA256SUMS.txt`. **Windows binaries are currently unsigned.**
+For Windows x64, download `VoxelHelm Setup 1.0.0.exe` (installer) or `VoxelHelm 1.0.0.exe` (portable) from [GitHub Releases](https://github.com/Mustikx/VoxelHelm/releases) and verify its SHA-256 digest against `SHA256SUMS.txt`. **Windows binaries are currently unsigned.**
 
 ### Run from source
 Requires **Node.js 24+** and an installed Java runtime matching your Minecraft server version (set `JAVA_HOME` when using multiple Java installations). VoxelHelm does **not** bundle Java or Minecraft server JARs.
@@ -38,7 +45,23 @@ node src/cli.js --lang en modrinth <query>
 node src/cli.js --lang en run <server-dir> <jar-filename> [java-executable]
 ```
 
-See [docs/USAGE.md](docs/USAGE.md), [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md), [RELEASE_NOTES.md](RELEASE_NOTES.md), [RELEASE_READINESS.md](RELEASE_READINESS.md), and workspace screenshots in [docs/screenshots/](docs/screenshots/overview.png).
+See [docs/USAGE.md](docs/USAGE.md), [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md), [RELEASE_NOTES.md](RELEASE_NOTES.md), [RELEASE_READINESS.md](RELEASE_READINESS.md), and the [Screenshots](#screenshots) below.
+
+---
+
+## Screenshots
+
+| Overview | Live Console |
+|---|---|
+| ![VoxelHelm Overview](docs/screenshots/overview.png) | ![VoxelHelm Live Console](docs/screenshots/console.png) |
+
+| Performance & spark Telemetry | Configuration Editor |
+|---|---|
+| ![VoxelHelm Performance and spark telemetry](docs/screenshots/performance.png) | ![VoxelHelm Configuration Editor](docs/screenshots/configuration.png) |
+
+| Verified Backups | Server Doctor |
+|---|---|
+| ![VoxelHelm Verified Backups](docs/screenshots/backups.png) | ![VoxelHelm Server Doctor](docs/screenshots/diagnostics.png) |
 
 ---
 
@@ -86,7 +109,7 @@ VoxelHelm is independent open-source software licensed under the [MIT License](L
 
 VoxelHelm (eski adıyla MineServer Toolkit), Minecraft Java Edition sunucularını tek bir yerel çalışma alanından yönetmek için geliştirilmiş Windows x64 masaüstü uygulamasıdır. Canlı sunucu konsolu, gerçek CPU/RAM ve `spark` ölçümleri, çevrimdışı günlük doktoru, mod/eklenti analizi, SHA-256 doğrulamalı yedekleme, tür destekli `server.properties` editörü ve isteğe bağlı OpenSSH/Ollama araçlarını birleştirir.
 
-- **Kurulum:** `VoxelHelm Setup 1.0.0.exe` veya taşınabilir `VoxelHelm 1.0.0.exe` dosyasını indirip `SHA256SUMS.txt` ile doğrulayın. Windows paketleri şu anda **imzasızdır**.
+- **Kurulum:** [GitHub Releases](https://github.com/Mustikx/VoxelHelm/releases) sayfasından `VoxelHelm Setup 1.0.0.exe` veya taşınabilir `VoxelHelm 1.0.0.exe` dosyasını indirip `SHA256SUMS.txt` ile doğrulayın. Windows paketleri şu anda **imzasızdır**.
 - **Doğrulama ve Sınırlar:** `server.properties` yazmaları CLI (`set`), API ve arayüzde ortak tür doğrulamasından geçer. Yedekler `.voxelhelm-manifest.json` SHA-256 bütünlük manifestiyle geçici hazırlama klasöründe oluşturulur ve geri yüklemeden önce doğrulanır; ancak SHA-256 manifest tek başına hem dosyaları hem manifesti değiştirebilen bir saldırgana karşı kriptografik kimlik doğrulaması sağlamaz. Harici sunucu süreçleri evrensel olarak algılanamadığından canlı yedeklerde açık uyarı verilir; eski manifestsiz yedekler için açık onay (`--allow-unverified`) gerekir.
 - **Veri Geçişi:** Önceki `~/.mineserver-toolkit` zamanlama ve ayar geri alma kayıtları ilk açılışta bozulmadan `~/.voxelhelm` dizinine kopyalanır; mevcut kullanıcı dosyaları silinmez.
 - **Belgeler:** [Kullanım Kılavuzu](docs/USAGE.md) · [Sorun Giderme](docs/TROUBLESHOOTING.md) · [Sürüm Notları](RELEASE_NOTES.md) · [Doğrulama Kaydı](RELEASE_READINESS.md) · [Güvenlik](SECURITY.md)
