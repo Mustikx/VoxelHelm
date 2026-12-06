@@ -9,6 +9,7 @@ All notable changes to **VoxelHelm** (formerly MineServer Toolkit) are documente
 - Serialize stale-lock recovery so simultaneous recoveries cannot remove a newly acquired lock.
 - Keep the server lock and report an error if a managed process cannot be terminated during forced stop or application shutdown.
 - Refuse CLI and desktop starts when an active world `session.lock` is detected; unlocked remnants remain advisory.
+- Redact common JSON and compound credential fields, including truncated quoted values, from diagnostic output and local AI prompts.
 
 ## 1.0.0 — 2026-12-06
 
