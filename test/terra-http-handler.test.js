@@ -73,7 +73,7 @@ test('desktop handler starts and stops a managed process while holding the share
     import path from 'node:path';
     import { Readable } from 'node:stream';
     import { setTimeout as delay } from 'node:timers/promises';
-    import { execFile } from 'node:child_process';
+    import { ChildProcess, execFile } from 'node:child_process';
     import { promisify } from 'node:util';
     import { server, token, shutdownManagedServer } from ${JSON.stringify(desktopUrl)};
     import { acquireServerLock } from ${JSON.stringify(lockUrl)};
@@ -135,6 +135,21 @@ test('desktop handler starts and stops a managed process while holding the share
       }
       assert.equal(status.serverState, 'running');
       assert.ok(status.lines.some(line => line.includes('stop timed out')));
+      const originalKill = ChildProcess.prototype.kill;
+      ChildProcess.prototype.kill = function() {
+        process.nextTick(() => this.emit('error', Object.assign(Error('termination denied'), {code:'EPERM'})));
+        return false;
+      };
+      try {
+        await assert.rejects(shutdownManagedServer({timeoutMs:50}), /did not exit/);
+        await assert.rejects(acquireServerLock(dir, path.join(process.env.USERPROFILE, '.voxelhelm')), /already locked/);
+        assert.equal((await call('status')).body.result.running, true);
+        const failedForce = await call('stop', {force:true});
+        assert.equal(failedForce.status, 400);
+        assert.match(failedForce.body.error, /did not exit/);
+        await assert.rejects(acquireServerLock(dir, path.join(process.env.USERPROFILE, '.voxelhelm')), /already locked/);
+        assert.equal((await call('status')).body.result.running, true);
+      } finally { ChildProcess.prototype.kill = originalKill; }
       assert.equal((await call('stop', {force:true})).status, 200);
       assert.equal((await call('status')).body.result.running, false);
       const busy = net.createServer();

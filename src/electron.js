@@ -67,10 +67,13 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   quittingCleanly = true;
   Promise.resolve(shutdownManagedServer({ timeoutMs: 5000 }))
-    .catch(() => {})
-    .finally(() => {
+    .then(() => {
       server.close();
       app.quit();
+    })
+    .catch((error) => {
+      quittingCleanly = false;
+      dialog.showMessageBox(win, { type: 'error', message: error.message });
     });
 });
 

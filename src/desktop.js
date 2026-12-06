@@ -546,6 +546,10 @@ async function apiImpl(action, data) {
         if (child === proc) append('Console input error: ' + e.message + '\n');
       });
       proc.on('error', (e) => {
+        if (proc.pid && proc.exitCode === null && proc.signalCode === null) {
+          append('Server process error: ' + e.message + '\n');
+          return;
+        }
         clearStopTimer();
         lock.release();
         append('Launch error: ' + e.message + '\n');
@@ -620,7 +624,6 @@ async function apiImpl(action, data) {
       if (previous.exitCode !== null || previous.signalCode !== null) resolve();
       else {
         previous.once('exit', resolve);
-        previous.once('error', resolve);
       }
     });
     try {
@@ -688,13 +691,13 @@ async function apiImpl(action, data) {
     const proc = child;
     if (data.force === true) {
       clearStopTimer();
+      const prevState = serverState === 'starting' ? 'starting' : 'running';
       stopping = true;
       serverState = 'stopping';
       const exited = new Promise((resolve) => {
         if (proc.exitCode !== null || proc.signalCode !== null) resolve();
         else {
           proc.once('exit', resolve);
-          proc.once('error', resolve);
         }
       });
       try {
@@ -703,16 +706,19 @@ async function apiImpl(action, data) {
       let killTimer;
       await Promise.race([
         exited,
-        new Promise((resolve) => {
-          killTimer = setTimeout(() => {
-            try {
-              proc.kill('SIGKILL');
-            } catch {}
-            resolve();
-          }, 2000);
-        }),
+        new Promise((resolve) => { killTimer = setTimeout(resolve, 2000); }),
       ]).finally(() => clearTimeout(killTimer));
-      await exited;
+      if (proc.exitCode === null && proc.signalCode === null) {
+        try { proc.kill('SIGKILL'); } catch {}
+        await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 500))]);
+      }
+      if (proc.exitCode === null && proc.signalCode === null) {
+        if (child === proc) {
+          stopping = false;
+          serverState = prevState;
+        }
+        throw Error('Managed server did not exit; stop it before closing VoxelHelm');
+      }
       if (proc._vhLockRelease) await proc._vhLockRelease();
       return { ok: true, forced: true };
     }
@@ -804,20 +810,20 @@ export const hasRunningServer = () =>
   !!child || serverState === 'starting' || serverState === 'running' || serverState === 'stopping' || mutationInProgress;
 export const getInterfaceLanguage = () => interfaceLanguage;
 export async function shutdownManagedServer({ timeoutMs = 5000 } = {}) {
-  clearInterval(scheduleTimer);
   clearStopTimer();
   const proc = child;
   if (!proc) {
+    clearInterval(scheduleTimer);
     if (activeLock) await activeLock.release();
     return;
   }
+  const prevState = serverState === 'starting' ? 'starting' : 'running';
   stopping = true;
   serverState = 'stopping';
   const exited = new Promise((resolve) => {
     if (proc.exitCode !== null || proc.signalCode !== null) resolve();
     else {
       proc.once('exit', resolve);
-      proc.once('error', resolve);
     }
   });
   try {
@@ -844,6 +850,14 @@ export async function shutdownManagedServer({ timeoutMs = 5000 } = {}) {
     }),
   ]).finally(() => clearTimeout(timer));
   await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 500))]);
+  if (proc.exitCode === null && proc.signalCode === null) {
+    if (child === proc) {
+      stopping = false;
+      serverState = prevState;
+    }
+    throw Error('Managed server did not exit; stop it before closing VoxelHelm');
+  }
+  clearInterval(scheduleTimer);
   if (proc._vhLockRelease) {
     await proc._vhLockRelease();
   } else if (activeLock) {
@@ -962,10 +976,13 @@ process.on('SIGTERM', () => {
   if (terminating) return;
   terminating = true;
   Promise.resolve(shutdownManagedServer({ timeoutMs: 2000 }))
-    .catch(() => {})
-    .finally(() => {
+    .then(() => {
       server.close(() => process.exit(0));
       setTimeout(() => process.exit(0), 500).unref();
+    })
+    .catch((error) => {
+      terminating = false;
+      console.error(error.message);
     });
 });
 process.on('SIGINT', () => {
