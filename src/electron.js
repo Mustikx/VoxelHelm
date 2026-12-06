@@ -73,7 +73,7 @@ app.on('before-quit', (event) => {
     })
     .catch((error) => {
       quittingCleanly = false;
-      dialog.showMessageBox(win, { type: 'error', message: error.message });
+      dialog.showMessageBox(win, { type: 'error', message: technical(error.message, getInterfaceLanguage()) });
     });
 });
 

@@ -154,6 +154,10 @@ const messages = {
     'Sunucu 60 saniye içinde durmadı; durdurma zaman aşımına uğradı.',
     'Сервер не остановился за 60 секунд; время остановки истекло.',
   ],
+  'Managed server did not exit; stop it before closing VoxelHelm': [
+    'Yönetilen sunucu kapanmadı; VoxelHelm’i kapatmadan önce sunucuyu durdurun.',
+    'Управляемый сервер не завершил работу; остановите его перед закрытием VoxelHelm.',
+  ],
   'Legacy backup has no integrity manifest; files could not be verified before restore.': [
     'Eski yedekte bütünlük bildirimi yok; dosyalar geri yüklemeden önce doğrulanamadı.',
     'У старой резервной копии нет манифеста целостности; файлы не удалось проверить перед восстановлением.',
