@@ -2,6 +2,26 @@
 
 All notable changes to **VoxelHelm** (formerly MineServer Toolkit) are documented in this file.
 
+## 1.0.1 — 2026-12-06
+
+### Security & CodeQL Remediation
+- **Fixed CodeQL Alerts #1 & #2 (`js/redos`, CWE-1333 / CWE-400) in `src/doctor.js`:** Removed optional `[^\r\n]?` backtracking ambiguity inside both double-quoted and single-quoted secret redaction patterns, replacing it with strictly disjoint branches (`\\[^\r\n]` vs non-backslash/non-quote characters plus explicit trailing-backslash-at-EOL handling) for linear-time redaction (`<1 ms` on 4,500+ repeated `!\` and `&\\` inputs).
+- **Fixed CodeQL Alert #3 (`js/incomplete-sanitization`, CWE-20 / CWE-80 / CWE-116) in `src/spark.js`:** Replaced single-occurrence `.replace('*', '').replace(',', '.')` with global regular expressions `/\*/g` and `/,/g`.
+- **Hardened HTTP API & Electron Boundaries:**
+  - `src/desktop.js`: Enforced plain non-array object validation on `POST /api` request bodies (`input` object, string `action`, and optional plain non-array `data` object), returning HTTP `400` on malformed payloads.
+  - `src/electron.js`: Guarded `win && !win.isDestroyed()` in `before-quit` error dialogs and added a global `app.on('web-contents-created', ...)` defense-in-depth handler denying `setWindowOpenHandler`, `will-navigate`, and `will-redirect`.
+  - `src/modrinth.js` & `src/core.js`: Enforced `typeof === 'string'` checks in `compatibleVersions()` and updated outbound `User-Agent` headers to `VoxelHelm/1.0.1`.
+  - `src/inspect.js`: Enforced `fs.lstat()` non-symlink directory validation at the entry of `inspectServer(dir)`.
+  - `src/environment.js`: Hardened `resolveJava()` to validate `fs.realpath()` and reject `.cmd`/`.bat` shims **before** executing version probes while remaining strictly non-throwing.
+
+### CI, Least-Privilege Workflows & Testing
+- **Least-Privilege GitHub Actions & CodeQL PR Fix:** Added top-level `permissions: {}` to `.github/workflows/ci.yml` and `.github/workflows/codeql.yml`; granted explicit job-level `contents: read` on CI jobs and `actions: read`, `contents: read`, `security-events: write` on CodeQL `analyze`; upgraded `github/codeql-action` from `@v3` to `@v4`.
+- **Cross-Platform & Security Regression Tests:** Added `test/security-regression.test.js`, `test/spark.test.js`, and `test/v101-workflow-parity.test.js` covering ReDoS resistance, Spark sanitization, API payload validation, Modrinth type guards, symlink rejection, `.cmd`/`.bat` shim rejection, workflow permission parity, and `1.0.1` version parity across Node.js `24` and `26` on `ubuntu-latest`, `windows-latest`, and `macos-latest`.
+
+### Version, Packaging & Artifacts
+- Bumped application version to `1.0.1` (`package.json`, `package-lock.json`, `src/ui/index.html`, `src/core.js`, `src/modrinth.js`, and `.verification/` smoke/live harnesses).
+- Prepared unsigned Windows x64 artifacts (`VoxelHelm Setup 1.0.1.exe`, `VoxelHelm 1.0.1.exe`), clean source archive (`VoxelHelm-1.0.1-Source.zip`), and `SHA256SUMS.txt`.
+
 ## 1.0.0 — 2026-12-06
 
 ### Hardening & Audit Fixes (Integrated Final Release)

@@ -1,40 +1,47 @@
-# VoxelHelm 1.0.0 — Final Validation & Publication Readiness Record
+# VoxelHelm 1.0.1 — Final Validation & Publication Readiness Record
 
-**Target Version:** `VoxelHelm 1.0.0` (Windows x64, MIT License)
-**Validation Date:** `2026-12-06`
-**Integrated Audit Baseline:** `1121d5478acf163c9098d7e89e6e6854cb943d0d` (`audit/terra-final-review`, including `eaf4bab`..`1121d54`)
+**Target Version:** `VoxelHelm 1.0.1` (Windows x64, MIT License)  
+**Target Branch:** `security/v1.0.1` (PR [#2](https://github.com/Mustikx/VoxelHelm/pull/2) -> `main`, unmerged; `v1.0.0` tag untouched)  
+**Validation Date:** `2026-12-06`  
 
 ---
 
-## 1. Automated & Live Verification Matrix
+## 1. Automated, CI & Live Verification Matrix
 
 | Component / Area | Status | Details |
 |---|---|---|
-| Full Automated Suite (`node --test --test-timeout=25000 test/*.test.js`) | **PASS** (`127` pass, `0` fail, `1` skipped across `128` tests) | Executed in non-sandboxed Windows 11 (`Node v24.21.0`). All 19 sandbox failures reported during isolated audit (`11` loopback `EACCES`, `5` junction `EPERM`, `1` hardlink `EPERM`, `1` WMI `pidusage`, `1` Live E2E) verified passing. Single skip: `refuses a backup source containing a symlink` in `test/extended.test.js` (`# No symlink privilege` on non-elevated Windows; NTFS directory junction rejections pass). |
-| Terra 60-Minute Backup/Verify/Restore Soak (`.audit-tmp/backup-soak.mjs`) | **PASS** (`12/12` cycles) | Executed by Terra (`3,600,053 ms`); RSS `71,061,504` B (cycle 0) -> `62,959,616` B (cycle 12), no unbounded growth. |
-| Live Electron E2E — Vanilla 26.3 (`java25`) | **PASS** | `start` -> `Done` -> `list` -> `performance` RAM -> `stop` -> UI `#backup` + `#backupVerify` + `#restore` + `verifyCopy()` (`75` files). |
-| Live Electron E2E — Fabric 26.3 / `0.20.1` (`java25`) | **PASS** | `start` -> `Done` -> `list` -> `performance` RAM -> `stop` -> UI `#backup` + `#backupVerify` + `#restore` + `verifyCopy()` (`85` files). |
-| Live Electron E2E — Paper 26.3 build 273 + Spark (`java25`) | **PASS** | `start` -> `Done` -> `list` -> `performance` RAM -> `sparkMeasure` (`TPS=20`, `median=0.5 ms`, `p95=7.9 ms`) -> `restart` -> `stop` -> UI `#backup` + `#backupVerify` + `#restore` + `verifyCopy()` (`183` files). |
-| Error Handling (`eula=false`, Busy Port, External Java Lock, External Java Survival) | **PASS** | Live Vanilla 26.3 with `eula=false` detected `eula-not-accepted` and left `eula.txt` untouched; Java 8 `FileChannel.lock()` rejected CLI start (`test/terra-java-lock.test.js`); unrelated external `jjs.exe` process survived Electron open/close cleanly. |
-| Packaged Windows EXEs (`electron-builder 26.18.1` + `makensis v3.04`) | **PASS** | Built `VoxelHelm Setup 1.0.0.exe` (NSIS installer, unsigned) and `VoxelHelm 1.0.0.exe` (portable, unsigned). CDP smoke tests passed on unpacked `VoxelHelm.exe`, portable `VoxelHelm 1.0.0.exe`, and NSIS silent `/S` install + uninstall (`v1.0.0` UI, language & theme toggle, `403` unauthorized `/api` rejection). |
-| OpenSSH Loopback SFTP & `systemd` (`ssh2` fixture) | **PASS** | Unknown host key refused, trusted key authenticated (`icacls` restricted key), SFTP `list`/`download` (hardlink)/`upload`, and `systemctl show` format passed. |
-| Live Local Ollama (`ollama.exe` + `qwen2.5:0.5b`) | **PASS** | `listOllamaModels()` detected `qwen2.5:0.5b`; `aiAdvice()` verified secret/IP redaction and returned `2,879`-char troubleshooting advice. |
-| Non-Elevated Windows File Symlink Test (`test/extended.test.js`) | **BLOCKED / SKIPPED** | Windows account lacks `SeCreateSymbolicLinkPrivilege` (requires elevation or Developer Mode); directory junction checks pass unprivileged. |
-| Real Remote Linux `systemd` Host | **NOT TESTED** | Verified against local OpenSSH loopback fixture only. |
-| Linux / macOS Desktop Packaging | **NOT TESTED** | 1.0.0 targets Windows x64 exclusively. |
+| Local Automated Suite (`cmd /c "npm test"`) | **PASS** (`136` pass, `0` fail, `2` skipped across `138` tests) | Executed on Windows 11 (`Node.js >=24`), including new `test/security-regression.test.js`, `test/spark.test.js`, and `test/v101-workflow-parity.test.js`. Both skips (`refuses a backup source containing a symlink` in `test/extended.test.js` and symlinked server root in `test/security-regression.test.js`) are Windows `SeCreateSymbolicLinkPrivilege` guards; both execute and pass on Ubuntu and macOS. |
+| Remote GitHub Actions `CI` (`push` & `pull_request` on PR #2) | **PASS** (`7/7` jobs per workflow) | Verified on `security/v1.0.1` (`e7f2670`): `CI` `push` (`47645355392`) and `pull_request` (`47645373959`) passed across `ubuntu-latest`, `windows-latest`, and `macos-latest` on Node.js `24` and `26`, plus `package-windows` (`electron-builder`). |
+| Remote GitHub Actions `CodeQL` (`push` & `pull_request` on PR #2) | **PASS** (`0` open alerts) | `CodeQL` `push` (`47645355352`) and `pull_request` (`47645374011`) passed using `github/codeql-action@v4` with least-privilege `actions: read`, `contents: read`, `security-events: write`. Open code-scanning alerts: `0` on `security/v1.0.1` and `0` on PR #2 (down from `3` high-severity alerts on `main`). |
+| Packaged Windows EXEs (`electron-builder 26.18.1`) | **PASS** | Built `VoxelHelm Setup 1.0.1.exe` (`122,833,343` B, SHA-256 `a769bfbeab6cd64dbe2f3e8c9d96853c9dfccac05ce38b8023cfcdd3cc0f78d3`, unsigned) and `VoxelHelm 1.0.1.exe` (`376,663,406` B, SHA-256 `7e55e5d02fd23a20b79fed00e82eb536d03880f684b1b4110cee089bb973efea`, unsigned). Portable CDP smoke (`packaged-smoke.mjs`) and isolated NSIS silent `/S` install -> CDP smoke -> silent uninstall passed (`v1.0.1` UI, language toggle, `403` unauthenticated `POST /api`). |
+| Live Electron Integration (`node .verification/live.mjs`) | **PASS** | Verified Fabric + Spark (`TPS=20`, `median MSPT=6,6`, `p95 MSPT=17,7`), scheduled backup deferral & SHA-256 verification, and `server.properties` edit & rollback. |
+| Live Real Minecraft Servers (`node .verification/current-minecraft.mjs`) | **PASS** | Verified Vanilla 26.3 (`75` files backup/restore), Fabric 26.3 / `0.20.1` (`84` files), Modern Paper 26.3 build 273 (`183` files, Spark `TPS=20`, `median MSPT=0.5`, `p95 MSPT=7.1`), and Java crash diagnostic (`docs/screenshots/` restored cleanly via `git checkout -- docs/screenshots/`). |
+| Non-Elevated Windows File Symlink Tests | **GUARDED / SKIPPED ON WINDOWS** | Windows account lacks `SeCreateSymbolicLinkPrivilege`; NTFS directory junction rejections pass unprivileged, and both symlink tests run and pass on Ubuntu/macOS CI. |
+| Real Remote Linux `systemd` Host | **NOT TESTED** | Validated against local OpenSSH loopback fixture only. |
+| Linux / macOS Desktop Packaging | **NOT TESTED** | `1.0.1` targets Windows x64 desktop packaging exclusively (CLI/test suite verified on Ubuntu and macOS CI). |
 
 ---
 
 ## 2. Security Audit & Dependency Summary
 
-- **Independent Audit (`audit/terra-final-review` `eaf4bab..1121d54`):** Fixed 16 MiB manifest OOM/reject-before-promotion (`eaf4bab`), shared CLI/desktop locks (`7e9ab95`, `5580724`), serialized stale-lock `.recovery` (`a48007f`), lock retention when kill fails (`85f6f8f`, `5da85b1`), active `session.lock` detection (`b8ff6d4`, `622fa90`), and structured JSON/compound credential redaction (`1121d54`).
-- **Dependency Audit (`npm audit --omit=dev`):** **`0` runtime vulnerabilities** across production dependencies (`pidusage`, `smol-toml`, `yaml`, `yauzl`). Dev-only `electron-builder` dependency tree reports `10` moderate advisories (`glob <=14.0.5`), excluded from `dist` runtime.
+- **CodeQL Alerts Fixed (`3` -> `0`):**
+  - **Alerts #1 & #2 (`js/redos` in `src/doctor.js:24`):** Removed `\\[^\r\n]?` ambiguity in double- and single-quoted secret patterns; linear `<1 ms` timing verified on 4,500+ repeated `!\` / `&\\` inputs.
+  - **Alert #3 (`js/incomplete-sanitization` in `src/spark.js:7`):** Replaced single-occurrence `.replace('*', '').replace(',', '.')` with `/\*/g` and `/,/g`.
+- **Full-Application Hardening (`security/v1.0.1`):**
+  - `src/desktop.js`: Strict plain non-array JSON object validation on `POST /api`.
+  - `src/electron.js`: Global `app.on('web-contents-created', ...)` popup/navigation lockdown + `win && !win.isDestroyed()` guard on `before-quit` error dialogs.
+  - `src/modrinth.js` & `src/core.js`: `typeof === 'string'` argument checks in `compatibleVersions()` and `VoxelHelm/1.0.1` `User-Agent`.
+  - `src/inspect.js`: `fs.lstat()` non-symlink directory check on `inspectServer(dir)`.
+  - `src/environment.js`: Pre-execution `fs.realpath()` + `.cmd`/`.bat` shim rejection in `resolveJava()`.
+- **Dependency Audit:**
+  - `npm audit --omit=dev`: **`0` runtime vulnerabilities** across production dependencies (`pidusage`, `smol-toml`, `yaml`, `yauzl`).
+  - `npm audit` (full dev tree): **`10` moderate advisories** in transitive build-time devDependency `glob <=14.0.5` (`GHSA-c6wh-w8c3-cv3g`, under `electron-builder@26.18.1`), not bundled into `app.asar`. Mitigate by avoiding `{` or `}` braces in build directory paths.
 
 ---
 
 ## 3. Known Release Boundaries Before Public Publishing
 
-1. **Unsigned Windows Executables:** `VoxelHelm Setup 1.0.0.exe` and `VoxelHelm 1.0.0.exe` are **unsigned** (no Authenticode certificate); Windows SmartScreen warnings are expected until signed. Verify binaries with `SHA256SUMS.txt`.
-2. **SHA-256 Manifest Threat Boundary:** `.voxelhelm-manifest.json` detects accidental corruption, truncation, missing files, and unexpected extra files, but does **not** provide cryptographic authentication against an attacker able to alter both backup files and the manifest.
-3. **External Process Detection & `.recovery` Locks:** External Java server processes cannot be detected universally; live backups (`session.lock` present) emit an explicit warning. If VoxelHelm crashes mid stale-lock recovery, inspect `~/.voxelhelm/locks/` and remove the `.recovery` file once no Java/VoxelHelm process uses that server.
-4. **File Symlink Test Privilege:** `test/extended.test.js` skips file-symlink creation without Windows symlink privilege (junction rejection passes).
+1. **Unsigned Windows Executables:** `VoxelHelm Setup 1.0.1.exe` and `VoxelHelm 1.0.1.exe` are **unsigned**; verify binaries with `dist/SHA256SUMS.txt`.
+2. **SHA-256 Manifest Threat Boundary:** `.voxelhelm-manifest.json` detects accidental corruption, truncation, missing files, and unexpected extra files, but does **not** provide cryptographic authentication against an attacker with write access to both backup files and the manifest.
+3. **Same-User OS Boundary & Log Redaction:** Same-user OS processes share filesystem access to server and `~/.voxelhelm` directories; log redaction is best-effort for recognized credential patterns.
+4. **Release Publication Gate:** PR #2 remains open/unmerged and no GitHub release has been published pending explicit user approval.
