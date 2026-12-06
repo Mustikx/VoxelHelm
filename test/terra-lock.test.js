@@ -28,6 +28,16 @@ test('lock contention rejects a second owner and release preserves an unreadable
   await assert.rejects(acquireServerLock(server, state), /already locked/);
 });
 
+test('Windows case variants share the same server lock', { skip: process.platform !== 'win32' }, async (t) => {
+  const { server, state } = await fixture(t);
+  const lock = await acquireServerLock(server, state);
+  try {
+    await assert.rejects(acquireServerLock(server.toUpperCase(), state), /already locked/);
+  } finally {
+    await lock.release();
+  }
+});
+
 test('concurrent stale-lock recovery cannot delete a new owner lock', async (t) => {
   const { server, state } = await fixture(t);
   const locks = path.join(state, 'locks');
