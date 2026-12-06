@@ -1,14 +1,15 @@
 import http from 'node:http';
 import net from 'node:net';
-import { promises as fs, lstatSync, readFileSync, unlinkSync } from 'node:fs';
+import { promises as fs, lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
-import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { getProcessUsage } from './metrics.js';
 import { createSparkSampler } from './spark.js';
 import { createBackupSchedule } from './scheduler.js';
+import { acquireServerLock } from './server-lock.js';
 import { propertyTransactions } from './transactions.js';
 import { tuningChange, repairDistances } from './tuning.js';
 import { remoteOperation } from './remote.js';
@@ -175,109 +176,10 @@ async function checkAdvisorySessionLock(dir, levelName) {
   };
 }
 
-async function acquireServerLock(dir) {
-  const realDir = await fs.realpath(dir);
-  const lockDir = path.join(stateRoot, 'locks');
-  await fs.mkdir(lockDir, { recursive: true, mode: 0o700 });
-  const lockPath = path.join(lockDir, createHash('sha256').update(realDir).digest('hex') + '.lock');
-  const lockPayload = { pid: process.pid, startedAt: new Date().toISOString() };
-  const serialized = JSON.stringify(lockPayload);
-
-  const tryAcquire = async () => {
-    await fs.writeFile(lockPath, serialized, { flag: 'wx', mode: 0o600, flush: true });
-  };
-
-  try {
-    await tryAcquire();
-  } catch (err) {
-    if (err.code !== 'EEXIST') throw err;
-    let existing;
-    try {
-      existing = JSON.parse(await fs.readFile(lockPath, 'utf8'));
-    } catch {
-      existing = null;
-    }
-    const pid = existing?.pid;
-    if (!Number.isInteger(pid) || pid <= 0) {
-      throw Error('Server folder is already locked by another VoxelHelm process');
-    }
-    let alive = true;
-    try {
-      process.kill(pid, 0);
-    } catch (killErr) {
-      if (killErr.code === 'ESRCH') alive = false;
-    }
-    if (alive) {
-      throw Error('Server folder is already locked by another VoxelHelm process');
-    }
-    try {
-      const verifyParsed = JSON.parse(await fs.readFile(lockPath, 'utf8'));
-      if (verifyParsed?.pid !== existing.pid || verifyParsed?.startedAt !== existing.startedAt) {
-        throw Error('Server folder is already locked by another VoxelHelm process');
-      }
-      await fs.unlink(lockPath);
-    } catch (unlinkErr) {
-      if (unlinkErr.message === 'Server folder is already locked by another VoxelHelm process') throw unlinkErr;
-      if (unlinkErr.code !== 'ENOENT') {
-        throw Error('Server folder is already locked by another VoxelHelm process');
-      }
-    }
-    try {
-      await tryAcquire();
-    } catch (retryErr) {
-      if (retryErr.code === 'EEXIST') {
-        throw Error('Server folder is already locked by another VoxelHelm process');
-      }
-      throw retryErr;
-    }
-  }
-
-  let released = false;
-  let releasePromise = null;
-  const release = () => {
-    if (releasePromise) return releasePromise;
-    releasePromise = (async () => {
-      if (released) return;
-      released = true;
-      if (activeLock?.lockPath === lockPath && activeLock?.startedAt === lockPayload.startedAt) {
-        activeLock = null;
-      }
-      try {
-        const current = JSON.parse(await fs.readFile(lockPath, 'utf8'));
-        if (current?.pid === lockPayload.pid && current?.startedAt === lockPayload.startedAt) {
-          await fs.unlink(lockPath);
-        }
-      } catch (err) {
-        if (err?.code !== 'ENOENT') {
-          await fs.unlink(lockPath).catch(() => {});
-        }
-      }
-    })();
-    return releasePromise;
-  };
-  const releaseSync = () => {
-    if (released) return;
-    released = true;
-    if (activeLock?.lockPath === lockPath && activeLock?.startedAt === lockPayload.startedAt) {
-      activeLock = null;
-    }
-    try {
-      const current = JSON.parse(readFileSync(lockPath, 'utf8'));
-      if (current?.pid === lockPayload.pid && current?.startedAt === lockPayload.startedAt) {
-        unlinkSync(lockPath);
-      }
-    } catch (err) {
-      if (err?.code !== 'ENOENT') {
-        try {
-          unlinkSync(lockPath);
-        } catch {}
-      }
-    }
-  };
-
-  const handle = { lockPath, pid: lockPayload.pid, startedAt: lockPayload.startedAt, release, releaseSync };
-  activeLock = handle;
-  return handle;
+async function acquireDesktopLock(dir) {
+  const lock = await acquireServerLock(dir, stateRoot);
+  activeLock = lock;
+  return lock;
 }
 
 function safeTokenEqual(candidate) {
@@ -570,7 +472,7 @@ async function apiImpl(action, data) {
 
     let lock;
     try {
-      lock = await acquireServerLock(selected);
+      lock = await acquireDesktopLock(selected);
     } catch (err) {
       lastFailureCode = 'folder-locked';
       throw err;

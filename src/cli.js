@@ -2,6 +2,8 @@
 import { analyzeFile, updateProperty, backup, restore, verifyBackup, searchModrinth, runServer } from './core.js';
 import { readFileSync, promises as fs } from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { acquireServerLock } from './server-lock.js';
 import { diagnosis, technical } from './ui/translation.js';
 import { stripControlChars } from './doctor.js';
 
@@ -80,11 +82,18 @@ try {
     if (st.isSymbolicLink() || !st.isFile()) {
       throw Error('JAR must be a regular file');
     }
-    const child = runServer(...a);
-    child.on('error', reportError);
-    child.on('exit', (code, signal) => {
-      process.exitCode = code ?? (signal ? 1 : 0);
-    });
+    const lock = await acquireServerLock(dir, path.join(os.homedir(), '.voxelhelm'));
+    try {
+      const child = runServer(...a);
+      const outcome = await new Promise((resolve) => {
+        child.once('error', (error) => resolve({ error }));
+        child.once('exit', (code, signal) => resolve({ code, signal }));
+      });
+      if (outcome.error) reportError(outcome.error);
+      else process.exitCode = outcome.code ?? (outcome.signal ? 1 : 0);
+    } finally {
+      await lock.release();
+    }
   } else if (!cmd || cmd === 'help' || cmd === '--help') {
     console.log(usage);
   } else {
