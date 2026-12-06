@@ -71,6 +71,8 @@ test('desktop handler starts and stops a managed process while holding the share
     import path from 'node:path';
     import { Readable } from 'node:stream';
     import { setTimeout as delay } from 'node:timers/promises';
+    import { execFile } from 'node:child_process';
+    import { promisify } from 'node:util';
     import { server, token, shutdownManagedServer } from ${JSON.stringify(desktopUrl)};
     import { acquireServerLock } from ${JSON.stringify(lockUrl)};
     if (!server.listening) await new Promise(resolve => server.once('listening', resolve));
@@ -94,6 +96,8 @@ test('desktop handler starts and stops a managed process while holding the share
       assert.equal((await call('select', {path:dir})).status, 200);
       assert.equal((await call('start', {jar:'server.jar'})).status, 200);
       await assert.rejects(acquireServerLock(dir, path.join(process.env.USERPROFILE, '.voxelhelm')), /already locked/);
+      await assert.rejects(promisify(execFile)(process.execPath, ['src/cli.js', 'run', dir, 'server.jar',
+        path.join(process.env.JAVA_HOME, 'bin', 'java.exe')], {cwd:process.cwd(), timeout:10000}), /already locked/);
       assert.equal((await call('start', {jar:'server.jar'})).status, 400);
       assert.equal((await call('stop')).status, 200);
       let status;
