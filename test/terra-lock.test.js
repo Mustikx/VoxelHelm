@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,6 +26,53 @@ test('lock contention rejects a second owner and release preserves an unreadable
   await lock.release();
   assert.equal(await fs.readFile(lock.lockPath, 'utf8'), 'not valid JSON');
   await assert.rejects(acquireServerLock(server, state), /already locked/);
+});
+
+test('concurrent stale-lock recovery cannot delete a new owner lock', async (t) => {
+  const { server, state } = await fixture(t);
+  const locks = path.join(state, 'locks');
+  await fs.mkdir(locks, { recursive: true });
+  const lockPath = path.join(locks, createHash('sha256').update(await fs.realpath(server)).digest('hex') + '.lock');
+  await fs.writeFile(lockPath, JSON.stringify({ pid: 99999999, startedAt: '2020-01-01T00:00:00.000Z' }));
+
+  const readFile = fs.readFile;
+  let reads = 0, signalRead, releaseRead;
+  const readReached = new Promise((resolve) => { signalRead = resolve; });
+  const gate = new Promise((resolve) => { releaseRead = resolve; });
+  fs.readFile = async (...args) => {
+    const result = await readFile(...args);
+    if (args[0] === lockPath && ++reads === 2) {
+      signalRead();
+      await gate;
+    }
+    return result;
+  };
+  try {
+    const first = acquireServerLock(server, state);
+    await readReached;
+    await assert.rejects(acquireServerLock(server, state), /already locked/);
+    releaseRead();
+    const lock = await first;
+    await assert.rejects(acquireServerLock(server, state), /already locked/);
+    await lock.release();
+    assert.deepEqual(await fs.readdir(locks), []);
+  } finally {
+    releaseRead();
+    fs.readFile = readFile;
+  }
+});
+
+test('interrupted recovery fails closed without deleting either lock', async (t) => {
+  const { server, state } = await fixture(t);
+  const locks = path.join(state, 'locks');
+  await fs.mkdir(locks, { recursive: true });
+  const lockPath = path.join(locks, createHash('sha256').update(await fs.realpath(server)).digest('hex') + '.lock');
+  const stale = JSON.stringify({ pid: 99999999, startedAt: '2020-01-01T00:00:00.000Z' });
+  await fs.writeFile(lockPath, stale);
+  await fs.writeFile(lockPath + '.recovery', '');
+  await assert.rejects(acquireServerLock(server, state), /already locked/);
+  assert.equal(await fs.readFile(lockPath, 'utf8'), stale);
+  assert.equal((await fs.stat(lockPath + '.recovery')).isFile(), true);
 });
 
 test('CLI releases the shared lock when Java cannot be spawned', async (t) => {

@@ -6,6 +6,7 @@ All notable changes to **VoxelHelm** (formerly MineServer Toolkit) are documente
 
 - Reject backups whose integrity manifest exceeds the 16 MiB verification limit, before publishing the staged backup.
 - Share server-folder locks between CLI `run` and the desktop, and leave unreadable lock files untouched during release.
+- Serialize stale-lock recovery so simultaneous recoveries cannot remove a newly acquired lock.
 
 ## 1.0.0 — 2026-12-06
 
