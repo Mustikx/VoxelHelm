@@ -15,11 +15,18 @@ const roles = Object.freeze({
 export function authorize(principal, permission, serverId) {
   if (!permissions.has(permission) || typeof serverId !== 'string' || !serverId.trim()) return false;
   if (!principal || typeof principal.id !== 'string' || !principal.id.trim() || !Array.isArray(principal.grants)) return false;
-  return principal.grants.some(grant =>
-    grant && Object.hasOwn(roles, grant.role) &&
-    (grant.serverId === serverId || grant.serverId === '*') &&
-    roles[grant.role].includes(permission)
-  );
+  let allowed = false;
+  for (const grant of principal.grants) {
+    if (!grant || typeof grant !== 'object' || (grant.serverId !== serverId && grant.serverId !== '*')) continue;
+    if (grant.role === undefined && grant.permission === permission && (grant.effect === 'allow' || grant.effect === 'deny')) {
+      if (grant.effect === 'deny') return false;
+      allowed = true;
+    } else if (grant.permission === undefined && grant.effect === undefined &&
+               Object.hasOwn(roles, grant.role) && roles[grant.role].includes(permission)) {
+      allowed = true;
+    }
+  }
+  return allowed;
 }
 
 export function requirePermission(principal, permission, serverId) {

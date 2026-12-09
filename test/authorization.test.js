@@ -19,3 +19,19 @@ test('invalid principals, roles and permissions fail closed', () => {
   assert.equal(authorize(admin, 'unknown', 'one'), false);
   assert.equal(authorize(admin, 'server.read', ''), false);
 });
+
+test('explicit permission grants are scoped and denials override all role grants', () => {
+  const principal = { id: 'user', grants: [
+    { role: 'administrator', serverId: '*' },
+    { permission: 'backup.delete', effect: 'deny', serverId: 'one' },
+    { permission: 'server.start', effect: 'allow', serverId: 'three' },
+  ] };
+  assert.equal(authorize(principal, 'backup.delete', 'one'), false);
+  assert.equal(authorize(principal, 'backup.delete', 'two'), true);
+  assert.equal(authorize(principal, 'server.start', 'three'), true);
+  const limited = { id: 'user', grants: [{ permission: 'server.start', effect: 'allow', serverId: 'one' }] };
+  assert.equal(authorize(limited, 'server.start', 'one'), true);
+  assert.equal(authorize(limited, 'server.stop', 'one'), false);
+  assert.equal(authorize(limited, 'server.start', 'two'), false);
+  assert.equal(authorize({ id: 'x', grants: [{ role: 'administrator', permission: 'server.read', serverId: '*' }] }, 'backup.delete', 'one'), false);
+});
