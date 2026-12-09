@@ -14,6 +14,8 @@ import { createSparkSampler } from './spark.js';
 import { createBackupSchedule } from './scheduler.js';
 import { createDesktopBackupJobs } from './desktop-backup-jobs.js';
 import { createDesktopSecurityJobs } from './desktop-security-jobs.js';
+import { openCredentialStore } from './credential-store.js';
+import { authorizeDesktopAction, desktopServerId, restrictDesktopResult } from './desktop-access.js';
 import { acquireServerLock } from './server-lock.js';
 import { readServerConfig, checkAdvisorySessionLock } from './world-lock.js';
 import { propertyTransactions } from './transactions.js';
@@ -166,6 +168,7 @@ const spark = createSparkSampler();
 const legacyRoot = path.join(os.homedir(), '.mineserver-toolkit');
 const stateRoot = path.join(os.homedir(), '.voxelhelm');
 const migrationReady = migrateLegacyData(legacyRoot, stateRoot).catch(() => ({ migrated: false }));
+const accessReady = migrationReady.then(() => openCredentialStore(path.join(stateRoot, 'access'))).then(store => ({ store }), () => ({ store: null }));
 const benchmarkStore = createBenchmarkStore({
   readSample() {
     if (!child || serverState !== 'running') return null;
@@ -336,6 +339,7 @@ async function apiImpl(action, data) {
       appMemory: process.memoryUsage().rss,
     };
   }
+  if (action === 'access-context') return { serverId: desktopServerId(selected) };
   if (action === 'security-scan-status') return securityJobs.status(data.jobId);
   if (action === 'security-scan-cancel') return securityJobs.cancel(data.jobId);
   if (action === 'backup-recovery-status') return backupJobs.status(data.jobId);
@@ -750,8 +754,9 @@ async function apiImpl(action, data) {
   throw Error('Unknown action');
 }
 
-async function api(action, data) {
-  const exclusive = [
+async function api(action, data, access) {
+  if (!access.owner) authorizeDesktopAction(access.principal, action, data, selected);
+  const exclusive = !access.owner || [
     'select',
     'start',
     'restart',
@@ -771,7 +776,9 @@ async function api(action, data) {
   if (mutationInProgress) throw Error('Another server operation is in progress');
   mutationInProgress = true;
   try {
-    return await apiImpl(action, data);
+    if (!access.owner) authorizeDesktopAction(access.principal, action, data, selected);
+    const result = await apiImpl(action, data);
+    return access.owner ? result : restrictDesktopResult(action, result);
   } finally {
     mutationInProgress = false;
   }
@@ -904,11 +911,15 @@ export const server = http.createServer(async (req, res) => {
       return;
     }
 
-    const headerToken = req.headers['x-vh-token'] || req.headers['x-mst-token'];
+    const headerToken = req.headers['x-vh-token'] ?? req.headers['x-mst-token'];
     const cookieToken = parseSessionCookie(req.headers.cookie);
-    const authorized = safeTokenEqual(headerToken) || safeTokenEqual(cookieToken);
-
-    if (req.method !== 'POST' || u.pathname !== '/api' || !authorized || req.headers.origin !== `http://${baseHost}`) {
+    const owner = headerToken !== undefined ? safeTokenEqual(headerToken) : safeTokenEqual(cookieToken);
+    let store = null, principal = null;
+    if (!owner && typeof headerToken === 'string') {
+      ({ store } = await accessReady);
+      principal = store?.authenticate(headerToken) || null;
+    }
+    if (req.method !== 'POST' || u.pathname !== '/api' || (!owner && !principal) || req.headers.origin !== `http://${baseHost}`) {
       res.writeHead(403);
       res.end();
       return;
@@ -931,7 +942,21 @@ export const server = http.createServer(async (req, res) => {
     ) {
       throw new Error('Invalid request payload');
     }
-    const result = await api(input.action, input.data || {});
+    if (!owner) {
+      principal = store?.authenticate(headerToken) || null;
+      if (!principal) { res.writeHead(403); res.end(); return; }
+    }
+    let result;
+    if (['access-credential-create', 'access-credential-list', 'access-credential-revoke'].includes(input.action)) {
+      if (!owner) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
+      const access = await accessReady;
+      if (!access.store) throw Object.assign(Error('Credential store unavailable'), { code: 'ACCESS_UNAVAILABLE' });
+      if (input.action === 'access-credential-create') result = await access.store.issue(input.data || {});
+      else if (input.action === 'access-credential-list') result = access.store.list();
+      else { await access.store.revoke(input.data?.id); result = { ok: true }; }
+    } else {
+      result = await api(input.action, input.data || {}, { owner, principal });
+    }
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ result }));
   } catch (e) {
@@ -961,7 +986,7 @@ server.listen(0, '127.0.0.1', () => {
   }
 });
 
-server.once('close', () => { clearInterval(scheduleTimer); void backupJobs.shutdown(); void securityJobs.shutdown(); });
+server.once('close', () => { clearInterval(scheduleTimer); void backupJobs.shutdown(); void securityJobs.shutdown(); void accessReady.then(({ store }) => store?.close()).catch(() => {}); });
 process.on('exit', () => {
   if (activeLock) activeLock.releaseSync();
 });

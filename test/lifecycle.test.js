@@ -775,3 +775,47 @@ test('desktop exposes authenticated retention and verified recovery jobs', async
   assert.equal(repeatedJob.errorCode, 'EEXIST');
   assert.equal(await fs.readFile(path.join(recovered, 'restored', 'world.dat'), 'utf8'), 'recovery data');
 });
+
+test('scoped desktop credentials enforce server permissions, expiry boundary and revocation', async t => {
+  const root = await makeTempDir(t, 'vh-desktop-access-');
+  const home = path.join(root, 'home'), serverA = path.join(root, 'server-a'), serverB = path.join(root, 'server-b');
+  await Promise.all([fs.mkdir(home), fs.mkdir(serverA), fs.mkdir(serverB)]);
+  const { call, url } = await startDesktop(t, { USERPROFILE: home, HOME: home });
+  await fs.writeFile(path.join(serverA, 'server.properties'), 'motd=Before\nrcon.password=secret\n');
+  assert.equal((await call('select', { path: serverA })).status, 200);
+  const context = (await call('access-context')).body.result;
+  assert.match(context.serverId, /^[a-f0-9]{64}$/);
+  const issued = await call('access-credential-create', { label: 'reader', grants: [{ role: 'viewer', serverId: context.serverId }], ttlSeconds: 120 });
+  assert.equal(issued.status, 200);
+  const token = issued.body.result.token, id = issued.body.result.id;
+  const delegated = async (action, data = {}, extra = {}) => {
+    const response = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'x-vh-token': token, 'content-type': 'application/json', ...extra }, body: JSON.stringify({ action, data }) });
+    return { status: response.status, body: response.status === 403 ? null : await response.json() };
+  };
+  const status = await delegated('status');
+  assert.equal(status.status, 200);
+  assert.equal('selected' in status.body.result, false);
+  assert.equal('lines' in status.body.result, false);
+  assert.equal('backupSchedule' in status.body.result, false);
+  assert.equal((await delegated('stop')).body.code, 'FORBIDDEN');
+  assert.equal((await delegated('start', { jar: 'server.jar' })).body.code, 'FORBIDDEN');
+  assert.equal((await delegated('backup-list', { root })).body.code, 'FORBIDDEN');
+  assert.equal((await delegated('access-credential-list', {}, { cookie: 'vh_session=' + url.hash.slice(1) })).body.code, 'FORBIDDEN');
+  const invalid = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'x-vh-token': 'invalid', cookie: 'vh_session=' + url.hash.slice(1), 'content-type': 'application/json' }, body: JSON.stringify({ action: 'status' }) });
+  assert.equal(invalid.status, 403);
+  assert.equal((await call('access-credential-list')).body.result.some(item => item.id === id && !('token' in item) && !('tokenHash' in item)), true);
+  const scopedAdmin = (await call('access-credential-create', { label: 'config', grants: [{ role: 'administrator', serverId: context.serverId }], ttlSeconds: 120 })).body.result;
+  const configResponse = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'x-vh-token': scopedAdmin.token, 'content-type': 'application/json' }, body: JSON.stringify({ action: 'property', data: { key: 'motd', value: 'After' } }) });
+  assert.equal(configResponse.status, 200);
+  assert.match(await fs.readFile(path.join(serverA, 'server.properties'), 'utf8'), /motd=After/);
+  const forbiddenRead = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'x-vh-token': scopedAdmin.token, 'content-type': 'application/json' }, body: JSON.stringify({ action: 'properties-read' }) });
+  assert.equal((await forbiddenRead.json()).code, 'FORBIDDEN');
+  await call('access-credential-revoke', { id: scopedAdmin.id });
+
+  assert.equal((await call('select', { path: serverB })).status, 200);
+  assert.equal((await delegated('status')).body.code, 'FORBIDDEN');
+  assert.equal((await call('select', { path: serverA })).status, 200);
+  assert.equal((await call('access-credential-revoke', { id })).status, 200);
+  assert.equal((await delegated('status')).status, 403);
+  assert.equal((await call('status')).status, 200);
+});

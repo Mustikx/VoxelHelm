@@ -11,6 +11,15 @@ const roles = Object.freeze({
   administrator: [...permissions],
 });
 
+/** Validate grant records before they enter a trusted identity store. */
+export function isValidGrant(grant) {
+  if (!grant || typeof grant !== 'object' || Array.isArray(grant) || typeof grant.serverId !== 'string' || !grant.serverId.trim() || grant.serverId.length > 256) return false;
+  const keys = Object.keys(grant).sort().join(',');
+  if (keys === 'role,serverId') return typeof grant.role === 'string' && Object.hasOwn(roles, grant.role);
+  if (keys === 'effect,permission,serverId') return permissions.has(grant.permission) && (grant.effect === 'allow' || grant.effect === 'deny');
+  return false;
+}
+
 /** Evaluate a trusted, already-authenticated principal against server-scoped grants. */
 export function authorize(principal, permission, serverId) {
   if (!permissions.has(permission) || typeof serverId !== 'string' || !serverId.trim()) return false;
