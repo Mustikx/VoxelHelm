@@ -32,6 +32,7 @@ import {
 } from './core.js';
 import { inspectServer } from './inspect.js';
 import { migrateLegacyData } from './migration.js';
+import { createExperienceRouter } from './experience-api.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const token = randomBytes(24).toString('hex');
@@ -163,6 +164,18 @@ const stateRoot = path.join(os.homedir(), '.voxelhelm');
 const migrationReady = migrateLegacyData(legacyRoot, stateRoot).catch(() => ({ migrated: false }));
 const schedule = createBackupSchedule(path.join(stateRoot, 'schedules'));
 const transactions = () => propertyTransactions(path.join(stateRoot, 'transactions'), selected);
+const experienceRouter = createExperienceRouter({
+  stateRoot,
+  getSelected: () => selected,
+  getChild: () => child,
+  sendServerCommand: (cmd) => writeServerCommand(child, cmd),
+  onWakeServer: async () => {
+    if (!selected || child) return;
+    const inspected = await inspectServer(selected).catch(() => null);
+    const jar = inspected?.jars?.[0];
+    if (jar) await apiImpl('start', { jar });
+  },
+});
 
 let pending = '';
 function append(x) {
@@ -321,6 +334,8 @@ async function apiImpl(action, data) {
     }
   }
   if (remoteActions.includes(action)) return remoteOperation(action, data);
+  const expResult = await experienceRouter(action, data);
+  if (expResult !== undefined) return expResult;
   if (!selected) throw Error('Select a server folder first');
   if (action === 'inspect') return inspectServer(selected);
   if (action === 'tuning-preview') return tuningChange(selected, spark.read());
@@ -849,7 +864,7 @@ export const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (req.method === 'GET' && ['/', '/app.js', '/strings.js', '/translation.js', '/style.css'].includes(u.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/strings.js', '/translation.js', '/v2-views.js', '/style.css'].includes(u.pathname)) {
       const file = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
       res.setHeader(
         'Content-Type',

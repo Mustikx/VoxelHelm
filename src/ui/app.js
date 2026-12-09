@@ -1,5 +1,6 @@
 import { dict, propertyDescriptions } from './strings.js';
 import { technical, diagnosis, findingText } from './translation.js';
+import { initV2Views } from './v2-views.js';
 
 const $ = (id) => document.getElementById(id);
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -2083,6 +2084,12 @@ export function initApp(options = {}) {
   };
 
   translate();
+  initV2Views({
+    api,
+    run,
+    notify: (msg) => setNotice(msg, false),
+    confirmAction: (title, detail) => confirmDialog(title, detail),
+  });
   api('language', { language: lang }).catch(() => {});
   if (options.poll !== false) {
     poll();
