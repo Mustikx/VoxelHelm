@@ -8,6 +8,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { getProcessUsage } from './metrics.js';
 import { assessServerHealth } from './health.js';
+import { readHardwareMemory, recommendJvmMemory } from './jvm-memory.js';
 import { createSparkSampler } from './spark.js';
 import { createBackupSchedule } from './scheduler.js';
 import { createDesktopBackupJobs } from './desktop-backup-jobs.js';
@@ -341,6 +342,7 @@ async function apiImpl(action, data) {
   if (!selected) throw Error('Select a server folder first');
   if (action === 'backup-retention-preview') return backupJobs.retention(data);
   if (action === 'backup-recovery-start') return backupJobs.start(data);
+  if (action === 'jvm-memory-recommendation') return recommendJvmMemory(data, readHardwareMemory());
   if (action === 'inspect') return inspectServer(selected);
   if (action === 'tuning-preview') return tuningChange(selected, spark.read());
   if (action === 'tuning-apply') {

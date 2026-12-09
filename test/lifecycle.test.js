@@ -703,6 +703,10 @@ test('desktop exposes authenticated retention and verified recovery jobs', async
   await backup(source, path.join(backups, 'snapshot'));
   const { call, url } = await startDesktop(t, { USERPROFILE: home, HOME: home });
   assert.equal((await call('select', { path: source })).status, 200);
+  const memory = await call('jvm-memory-recommendation', { expectedPlayers: 10, modCount: 20 });
+  assert.equal(memory.status, 200);
+  assert.ok(['recommended', 'constrained', 'insufficient-headroom'].includes(memory.body.result.status));
+  assert.equal((await call('jvm-memory-recommendation', { expectedPlayers: -1, modCount: 20 })).body.code, 'INVALID_ARGUMENT');
   const preview = await call('backup-retention-preview', { root: backups, policy: { keepLast: 1, daily: 0, weekly: 0, monthly: 0 } });
   assert.equal(preview.status, 200);
   assert.equal(preview.body.result.keep[0].name, 'snapshot');
