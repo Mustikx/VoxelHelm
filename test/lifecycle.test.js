@@ -83,6 +83,14 @@ class MockJava {
     Console.Out.Flush();
     string line;
     while ((line = Console.In.ReadLine()) != null) {
+      if (line.Trim() == "spark tps") {
+        Console.WriteLine("[00:00:00 INFO]: [spark] TPS from last 5s, 10s, 1m, 5m, 15m:");
+        Console.WriteLine("[00:00:00 INFO]: [spark] 20, 20, 19, 20, 20");
+        Console.WriteLine("[00:00:00 INFO]: [spark] Tick durations (min/med/95%ile/max ms) from last 10s, 1m:");
+        Console.WriteLine("[00:00:00 INFO]: [spark] 1/10/40/80; 1/10/40/80");
+        Console.Out.Flush();
+        continue;
+      }
       if (mode != "hang-stop" && line.Trim() == "stop") {
         Console.WriteLine("[00:00:01 INFO]: Stopping server");
         Console.Out.Flush();
@@ -128,6 +136,13 @@ if (mode === 'corrupt-jar') {
 console.log('[00:00:00 INFO]: Done (0.100s)! For help, type "help"');
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => {
+  if (line.trim() === 'spark tps') {
+    console.log('[00:00:00 INFO]: [spark] TPS from last 5s, 10s, 1m, 5m, 15m:');
+    console.log('[00:00:00 INFO]: [spark] 20, 20, 19, 20, 20');
+    console.log('[00:00:00 INFO]: [spark] Tick durations (min/med/95%ile/max ms) from last 10s, 1m:');
+    console.log('[00:00:00 INFO]: [spark] 1/10/40/80; 1/10/40/80');
+    return;
+  }
   if (mode !== 'hang-stop' && line.trim() === 'stop') {
     console.log('[00:00:01 INFO]: Stopping server');
     process.exit(0);
@@ -470,6 +485,14 @@ test('desktop lifecycle: bad JAVA_HOME, corrupt/dir JAR, duplicate start, busy p
   assert.match(startWithSession.body.result.warnings[0].message, /cannot be universally detected/);
   const runningStatus = await pollStatus(call, (s) => s.running && s.serverState === 'running');
   assert.equal(runningStatus.health.status, 'unknown');
+  assert.equal((await call('spark-measure')).status, 200);
+  await pollStatus(call, s => s.tickMetrics?.status === 'ready' && Number.isFinite(s.tickMetrics.p95Mspt1m));
+  const beforeBenchmark = await call('benchmark-capture', { label: 'baseline' });
+  const afterBenchmark = await call('benchmark-capture', { label: 'after' });
+  assert.equal(beforeBenchmark.body.result.tps1m, 19);
+  const sameSample = await call('benchmark-compare', { baselineId: beforeBenchmark.body.result.id, afterId: afterBenchmark.body.result.id });
+  assert.equal(sameSample.body.code, 'SAMPLE_ORDER');
+
   const dupStart = await call('start', { jar: 'server.jar' });
   assert.equal(dupStart.status, 400);
   assert.match(dupStart.body.error, /already running/);

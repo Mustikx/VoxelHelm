@@ -4,11 +4,12 @@ import { promises as fs, lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { getProcessUsage } from './metrics.js';
 import { assessServerHealth } from './health.js';
 import { readHardwareMemory, recommendJvmMemory } from './jvm-memory.js';
+import { createBenchmarkStore } from './benchmark.js';
 import { createSparkSampler } from './spark.js';
 import { createBackupSchedule } from './scheduler.js';
 import { createDesktopBackupJobs } from './desktop-backup-jobs.js';
@@ -164,6 +165,16 @@ const spark = createSparkSampler();
 const legacyRoot = path.join(os.homedir(), '.mineserver-toolkit');
 const stateRoot = path.join(os.homedir(), '.voxelhelm');
 const migrationReady = migrateLegacyData(legacyRoot, stateRoot).catch(() => ({ migrated: false }));
+const benchmarkStore = createBenchmarkStore({
+  readSample() {
+    if (!child || serverState !== 'running') return null;
+    return spark.read();
+  },
+});
+function localBenchmarkIdentity() {
+  const serverId = createHash('sha256').update(selected).digest('hex');
+  return { serverId, principal: { id: 'local-owner', grants: [{ role: 'administrator', serverId }] } };
+}
 const schedule = createBackupSchedule(path.join(stateRoot, 'schedules'));
 const backupJobs = createDesktopBackupJobs({
   selectedServer: () => selected,
@@ -343,6 +354,8 @@ async function apiImpl(action, data) {
   if (action === 'backup-retention-preview') return backupJobs.retention(data);
   if (action === 'backup-recovery-start') return backupJobs.start(data);
   if (action === 'jvm-memory-recommendation') return recommendJvmMemory(data, readHardwareMemory());
+  if (action === 'benchmark-capture') return benchmarkStore.capture({ ...localBenchmarkIdentity(), label: data.label });
+  if (action === 'benchmark-compare') return benchmarkStore.compare({ ...localBenchmarkIdentity(), baselineId: data.baselineId, afterId: data.afterId });
   if (action === 'inspect') return inspectServer(selected);
   if (action === 'tuning-preview') return tuningChange(selected, spark.read());
   if (action === 'tuning-apply') {
