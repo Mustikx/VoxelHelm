@@ -455,6 +455,7 @@ test('desktop lifecycle: bad JAVA_HOME, corrupt/dir JAR, duplicate start, busy p
   assert.equal((await call('start', { jar: 'server.jar' })).status, 200);
   const bindFailStatus = await pollStatus(call, (s) => !s.running);
   assert.equal(bindFailStatus.serverState, 'crashed');
+  assert.equal(bindFailStatus.health.status, 'critical');
   assert.equal(bindFailStatus.lastFailureCode, 'port-in-use');
   assert.doesNotMatch(bindFailStatus.lines.join('\n'), /Unexpected server exit/);
 
@@ -467,7 +468,8 @@ test('desktop lifecycle: bad JAVA_HOME, corrupt/dir JAR, duplicate start, busy p
   assert.equal(startWithSession.body.result.warnings.length, 1);
   assert.equal(startWithSession.body.result.warnings[0].code, 'live-server-warning');
   assert.match(startWithSession.body.result.warnings[0].message, /cannot be universally detected/);
-  await pollStatus(call, (s) => s.running && s.serverState === 'running');
+  const runningStatus = await pollStatus(call, (s) => s.running && s.serverState === 'running');
+  assert.equal(runningStatus.health.status, 'unknown');
   const dupStart = await call('start', { jar: 'server.jar' });
   assert.equal(dupStart.status, 400);
   assert.match(dupStart.body.error, /already running/);
@@ -479,6 +481,7 @@ test('desktop lifecycle: bad JAVA_HOME, corrupt/dir JAR, duplicate start, busy p
   assert.equal((await call('stop')).status, 200);
   const stoppedStatus = await pollStatus(call, (s) => !s.running);
   assert.equal(stoppedStatus.serverState, 'stopped');
+  assert.equal(stoppedStatus.health.status, 'stopped');
   const lockDeadline = Date.now() + 2000;
   while (true) {
     try {

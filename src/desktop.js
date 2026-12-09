@@ -7,6 +7,7 @@ import { spawn, execFile } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { getProcessUsage } from './metrics.js';
+import { assessServerHealth } from './health.js';
 import { createSparkSampler } from './spark.js';
 import { createBackupSchedule } from './scheduler.js';
 import { acquireServerLock } from './server-lock.js';
@@ -290,18 +291,22 @@ async function apiImpl(action, data) {
   }
   if (action === 'status') {
     const processAtStart = child;
-    const processUsage = processAtStart?.pid ? await getProcessUsage(processAtStart.pid) : null;
+    const sampledUsage = processAtStart?.pid ? await getProcessUsage(processAtStart.pid) : null;
+    const processUsage = child === processAtStart ? sampledUsage : null;
+    const state = child ? serverState : serverState === 'crashed' ? 'crashed' : 'stopped';
+    const tickMetrics = child ? spark.read() : null;
     return {
       selected,
       running: !!child,
-      serverState: child ? serverState : serverState === 'crashed' ? 'crashed' : 'stopped',
+      serverState: state,
       lastExitCode,
       lastFailureCode,
       started,
       lines: lines.slice(-250),
       usage: systemUsage(),
-      processUsage: child === processAtStart ? processUsage : null,
-      tickMetrics: child ? spark.read() : null,
+      processUsage,
+      tickMetrics,
+      health: assessServerHealth({ state, started, processUsage, tickMetrics }),
       backupSchedule: schedule.status(),
       backupDeferred: !!child && !!schedule.due(),
       appMemory: process.memoryUsage().rss,
