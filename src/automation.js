@@ -47,7 +47,7 @@ export function createAutomationEngine({ actions, resolvePrincipal, onEvent = ()
     try { onEvent(Object.freeze(event)); } catch { /* Observers cannot control task execution. */ }
   }
   function schedule(rule) {
-    if (closed || !rules.has(rule.id) || rule.trigger.type !== 'interval') return;
+    if (closed || !rules.has(rule.id) || rule.paused || rule.trigger.type !== 'interval') return;
     rule.timer = setTimeout(() => {
       rule.timer = null;
       void execute(rule, null).finally(() => schedule(rule));
@@ -55,7 +55,7 @@ export function createAutomationEngine({ actions, resolvePrincipal, onEvent = ()
     rule.timer.unref();
   }
   async function execute(rule, eventPayload) {
-    if (closed || !rules.has(rule.id)) return null;
+    if (closed || !rules.has(rule.id) || rule.paused) return null;
     if (rule.running || active.size >= MAX_ACTIVE) {
       emit({ type: 'skipped', serverId: rule.serverId, ruleId: rule.id, code: 'BUSY' });
       return null;
@@ -87,8 +87,9 @@ export function createAutomationEngine({ actions, resolvePrincipal, onEvent = ()
     return runId;
   }
   return {
-    create(principal, request) {
+    create(principal, request, { paused = false } = {}) {
       if (closed) fail('ENGINE_CLOSED', 'Automation engine is closed');
+      if (typeof paused !== 'boolean') fail('INVALID_ARGUMENT', 'Invalid pause state');
       if (!request || typeof request !== 'object' || Array.isArray(request)) fail('INVALID_ARGUMENT', 'Invalid rule');
       const { serverId, action: actionName, trigger } = request;
       checkServer(serverId);
@@ -104,7 +105,7 @@ export function createAutomationEngine({ actions, resolvePrincipal, onEvent = ()
       if (rules.size >= MAX_RULES) fail('LIMIT_EXCEEDED', 'Too many rules');
       const params = jsonValue(request.params ?? null);
       if (action.validate(jsonValue(params)) !== true) fail('INVALID_ARGUMENT', 'Invalid action parameters');
-      const rule = { id: randomUUID(), ownerId: principal.id, serverId, action: actionName, params, trigger: trigger.type === 'event' ? { type: 'event', event: trigger.event } : { type: 'interval', milliseconds: trigger.milliseconds }, running: false, timer: null };
+      const rule = { id: randomUUID(), ownerId: principal.id, serverId, action: actionName, params, trigger: trigger.type === 'event' ? { type: 'event', event: trigger.event } : { type: 'interval', milliseconds: trigger.milliseconds }, running: false, timer: null, paused };
       rules.set(rule.id, rule);
       schedule(rule);
       return { id: rule.id, serverId, action: actionName, trigger: { ...rule.trigger } };
@@ -114,8 +115,18 @@ export function createAutomationEngine({ actions, resolvePrincipal, onEvent = ()
       requirePermission(principal, 'automation.read', serverId);
       return [...rules.values()].filter(rule => rule.serverId === serverId).map(rule => ({
         id: rule.id, serverId: rule.serverId, action: rule.action,
-        trigger: { ...rule.trigger }, params: jsonValue(rule.params), running: rule.running,
+        trigger: { ...rule.trigger }, params: jsonValue(rule.params), running: rule.running, paused: rule.paused,
       }));
+    },
+    activate(principal, id) {
+      if (closed) fail('ENGINE_CLOSED', 'Automation engine is closed');
+      const rule = rules.get(id);
+      if (!rule) fail('NOT_FOUND', 'Rule not found');
+      requirePermission(principal, 'automation.manage', rule.serverId);
+      if (rule.paused) {
+        rule.paused = false;
+        schedule(rule);
+      }
     },
     remove(principal, id) {
       const rule = rules.get(id);
