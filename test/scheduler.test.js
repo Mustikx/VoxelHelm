@@ -95,4 +95,3 @@ test('serializes a running backup before selecting another server or disabling',
   assert.equal(schedule.status(), null);
   await assert.rejects(schedule.run(), /No active backup schedule/);
 });
-
