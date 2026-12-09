@@ -61,3 +61,38 @@ test('a missing destination records failure without marking a successful copy', 
   await schedule.select(source);
   assert.ok(schedule.status().error);
 });
+
+test('serializes a running backup before selecting another server or disabling', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mst-schedule-race-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const one = path.join(root, 'one');
+  const two = path.join(root, 'two');
+  const copies = path.join(root, 'copies');
+  const settings = path.join(root, 'settings');
+  await Promise.all([fs.mkdir(one), fs.mkdir(two), fs.mkdir(copies)]);
+  await fs.writeFile(path.join(one, 'world.dat'), 'first');
+  await fs.writeFile(path.join(two, 'world.dat'), 'second');
+  const schedule = createBackupSchedule(settings);
+  await schedule.select(one);
+  const configured = await schedule.configure({ destination: copies, minutes: 1, managedOnly: true });
+  configured.active = false;
+  assert.equal(schedule.status().active, true);
+  const firstRun = schedule.run();
+  const selectTwo = schedule.select(two);
+  await Promise.all([firstRun, selectTwo]);
+  assert.equal(schedule.status(), null);
+  await schedule.configure({ destination: copies, minutes: 1, managedOnly: true });
+  const secondRun = schedule.run();
+  const disable = schedule.disable();
+  await Promise.all([secondRun, disable]);
+  assert.equal(schedule.status(), null);
+  await schedule.select(one);
+  const first = schedule.status();
+  assert.equal(await fs.readFile(path.join(first.lastBackup, 'world.dat'), 'utf8'), 'first');
+  first.active = false;
+  assert.equal(schedule.status().active, true);
+  await schedule.select(two);
+  assert.equal(schedule.status(), null);
+  await assert.rejects(schedule.run(), /No active backup schedule/);
+});
+

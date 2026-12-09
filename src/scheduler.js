@@ -29,7 +29,7 @@ export function createBackupSchedule(settingsDir, clock = Date.now) {
     }
   }
 
-  return {
+  const schedule = {
     async select(folder) {
       source = await fs.realpath(folder);
       file = path.join(settingsDir, createHash('sha256').update(source).digest('hex') + '.json');
@@ -66,16 +66,17 @@ export function createBackupSchedule(settingsDir, clock = Date.now) {
       const next = { active: true, minutes, destination, nextAt: clock() + minutes * minute };
       await persist(next);
       plan = next;
-      return plan;
+      return { ...plan };
     },
     async disable() {
       if (!source) throw Error('Select a server folder first');
       await persist(null);
       plan = null;
     },
-    status() { return plan; },
+    status() { return plan ? { ...plan } : null; },
     due() { return plan?.active && clock() >= plan.nextAt; },
     async run() {
+      if (!source || !plan?.active) throw Error('No active backup schedule');
       const next = { ...plan };
       try {
         const root = await fs.realpath(next.destination);
@@ -99,4 +100,16 @@ export function createBackupSchedule(settingsDir, clock = Date.now) {
       await persist(next);
     },
   };
+
+  // Selection and persistence share mutable state, so operations must not overlap.
+  let pending = Promise.resolve();
+  for (const name of ['select', 'configure', 'disable', 'run']) {
+    const operation = schedule[name];
+    schedule[name] = (...args) => {
+      const result = pending.then(() => operation(...args));
+      pending = result.catch(() => {});
+      return result;
+    };
+  }
+  return schedule;
 }
