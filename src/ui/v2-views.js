@@ -1,4 +1,4 @@
-// VoxelHelm 2.0 Experience UI Views (strictly zero innerHTML / unsafe DOM sinks)
+// VoxelHelm 2.0 Experience UI Views (strictly zero unsafe DOM sinks)
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -47,8 +47,11 @@ export function initV2Views({ api, run, notify, confirmAction }) {
     ]);
     const queryInput = el('input', { type: 'text', placeholder: 'Search mods, plugins, datapacks...' });
     const searchBtn = el('button', { type: 'button', className: 'primary', text: 'Search' });
+    const batchInstallBtn = el('button', { type: 'button', text: 'Install Selected (Batch)' });
     const installedBtn = el('button', { type: 'button', text: 'Refresh Installed' });
     const updatesBtn = el('button', { type: 'button', text: 'Check Updates' });
+    const preBackupCheck = el('input', { type: 'checkbox', id: 'v2PreInstallBackup' });
+    const preBackupLabel = el('label', { for: 'v2PreInstallBackup', text: 'Create backup before install' });
 
     const controls = el('div', { className: 'path-group' }, [
       providerSelect,
@@ -56,15 +59,125 @@ export function initV2Views({ api, run, notify, confirmAction }) {
       sortSelect,
       queryInput,
       searchBtn,
+      batchInstallBtn,
       installedBtn,
       updatesBtn,
     ]);
 
+    const opBar = el('div', { className: 'path-group', hidden: '' });
+    const opStatusText = el('span', { className: 'muted', text: '' });
+    const opCancelBtn = el('button', { type: 'button', text: 'Cancel Install' });
+    let currentOpId = null;
+
+    opCancelBtn.addEventListener('click', () =>
+      run(async () => {
+        if (!currentOpId) return;
+        await api('content-op-cancel', { opId: currentOpId });
+        opStatusText.textContent = 'Cancellation requested...';
+      })
+    );
+    opBar.append(opStatusText, opCancelBtn);
+
+    const detailBox = el('div', { id: 'v2ContentDetail', className: 'section-block', hidden: '' });
     const resultsBox = el('div', { id: 'v2ContentResults', className: 'v2-list' });
     const installedBox = el('div', { id: 'v2ContentInstalled', className: 'v2-list' });
+    const selectedBatch = new Map();
+
+    async function trackOperation(opId) {
+      currentOpId = opId;
+      opBar.hidden = false;
+      for (let i = 0; i < 120; i++) {
+        const st = await api('content-op-status', { opId });
+        opStatusText.textContent = st.progress?.message || st.status;
+        if (st.status !== 'running') {
+          currentOpId = null;
+          if (st.status === 'completed') {
+            notify(`Installed ${st.result?.installed?.length || 0} item(s).`);
+            await refreshInstalled();
+          } else if (st.error) {
+            notify(st.error);
+          }
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 350));
+      }
+    }
+
+    async function executeRequests(requests) {
+      const plan = await api('content-plan', { requests });
+      if (plan.manualDownloads?.length) {
+        notify(plan.manualDownloads.map((m) => `${m.title}: ${m.reason} (${m.url})`).join('\n'));
+      }
+      if (!plan.actions?.length) return;
+      const summary = [
+        ...plan.actions.map((a) => `${a.action}: ${a.title} (${a.versionNumber})${a.isDependency ? ' [dep]' : ''}`),
+        ...(plan.conflicts || []).map((c) => `CONFLICT: ${c.message}`),
+      ].join('\n');
+      const ok = await confirmAction('Confirm Content Installation', summary);
+      if (!ok) return;
+      const { opId } = await api('content-execute', {
+        plan,
+        createBackup: preBackupCheck.checked,
+      });
+      await trackOperation(opId);
+    }
+
+    async function showProjectDetails(item) {
+      await run(async () => {
+        const ctx = await api('content-context').catch(() => null);
+        const { details, versions } = await api('content-details', {
+          provider: item.provider,
+          projectId: item.id,
+          loader: ctx?.loader || '',
+          minecraftVersion: ctx?.minecraftVersion || '',
+        });
+        const verSelect = el('select', { 'aria-label': 'Select Version' },
+          (versions || []).slice(0, 20).map((v) =>
+            el('option', { value: v.versionId, text: `${v.versionNumber} (${v.versionType})` })
+          )
+        );
+        const changelogOut = el('pre', { className: 'confirm-detail', text: '' });
+        const changelogBtn = el('button', {
+          type: 'button',
+          text: 'Load Changelog',
+          onClick: () =>
+            run(async () => {
+              const res = await api('content-changelog', {
+                provider: item.provider,
+                projectId: item.id,
+                versionId: verSelect.value,
+              });
+              changelogOut.textContent = res.changelog || 'No changelog provided.';
+            }),
+        });
+        const installSelectedVerBtn = el('button', {
+          type: 'button',
+          className: 'primary',
+          text: 'Install Selected Version',
+          onClick: () =>
+            run(() =>
+              executeRequests([
+                { provider: item.provider, projectId: item.id, contentType: typeSelect.value, versionId: verSelect.value },
+              ])
+            ),
+        });
+        const shots = (details.screenshots || []).slice(0, 4).map((s) =>
+          el('a', { href: s.url, target: '_blank', rel: 'noreferrer', text: s.title || 'Screenshot' })
+        );
+        detailBox.hidden = false;
+        detailBox.replaceChildren(
+          el('h3', { text: `${details.title} (${details.provider})` }),
+          el('p', { text: details.description }),
+          el('div', { className: 'path-group' }, [verSelect, changelogBtn, installSelectedVerBtn]),
+          el('div', { className: 'path-group' }, shots),
+          changelogOut
+        );
+      });
+    }
 
     async function doSearch() {
       await run(async () => {
+        selectedBatch.clear();
         const ctx = await api('content-context').catch(() => null);
         if (ctx) {
           ctxBanner.textContent = `Detected: ${ctx.serverType || 'Unknown'} | Loader: ${ctx.loader || 'any'} | MC: ${ctx.minecraftVersion || 'any'} | World: ${ctx.levelName}`;
@@ -82,35 +195,39 @@ export function initV2Views({ api, run, notify, confirmAction }) {
           nodes.push(el('div', { className: 'muted', text: res.providers.curseforge.error }));
         }
         for (const item of res.combined || []) {
+          const check = el('input', { type: 'checkbox', 'aria-label': `Select ${item.title}` });
+          check.addEventListener('change', () => {
+            const key = `${item.provider}:${item.id}`;
+            if (check.checked) selectedBatch.set(key, { provider: item.provider, projectId: item.id, contentType: typeSelect.value });
+            else selectedBatch.delete(key);
+          });
+          const iconNode = item.iconUrl && item.iconUrl.startsWith('https://')
+            ? el('img', { src: item.iconUrl, alt: '', width: '32', height: '32' })
+            : null;
+          const detailsBtn = el('button', {
+            type: 'button',
+            text: 'Details & Versions',
+            onClick: () => showProjectDetails(item),
+          });
           const installBtn = el('button', {
             type: 'button',
             className: 'primary',
             text: 'Preview & Install',
-            onClick: () =>
-              run(async () => {
-                const plan = await api('content-plan', {
-                  requests: [{ provider: item.provider, projectId: item.id, contentType: typeSelect.value }],
-                });
-                if (plan.manualDownloads?.length) {
-                  notify(plan.manualDownloads[0].reason + ' ' + plan.manualDownloads[0].url);
-                  return;
-                }
-                const summary = plan.actions.map((a) => `${a.action}: ${a.title} (${a.versionNumber})`).join('\n');
-                const ok = await confirmAction('Confirm Content Installation', summary || 'No changes required');
-                if (!ok) return;
-                const { opId } = await api('content-execute', { plan });
-                notify(`Started content installation (${opId})`);
-                await refreshInstalled();
-              }),
+            onClick: () => run(() => executeRequests([{ provider: item.provider, projectId: item.id, contentType: typeSelect.value }])),
           });
-          const row = el('div', { className: 'settings-row' }, [
-            el('div', {}, [
-              el('strong', { text: `${item.title} [${item.provider}]` }),
-              el('p', { className: 'muted', text: `${item.description} (${item.downloads.toLocaleString()} downloads)` }),
-            ]),
-            installBtn,
-          ]);
-          nodes.push(row);
+          nodes.push(
+            el('div', { className: 'settings-row' }, [
+              el('div', { className: 'path-group' }, [
+                check,
+                iconNode,
+                el('div', {}, [
+                  el('strong', { text: `${item.title} [${item.provider}]` }),
+                  el('p', { className: 'muted', text: `${item.description} (${item.downloads.toLocaleString()} downloads)` }),
+                ]),
+              ]),
+              el('div', { className: 'path-group' }, [detailsBtn, installBtn]),
+            ])
+          );
         }
         if (nodes.length === 0) nodes.push(el('p', { className: 'muted', text: 'No matching content found.' }));
         resultsBox.replaceChildren(...nodes);
@@ -121,41 +238,61 @@ export function initV2Views({ api, run, notify, confirmAction }) {
       await run(async () => {
         const data = await api('content-installed');
         const nodes = (data.items || []).map((item) => {
-          const toggleBtn = el('button', {
-            type: 'button',
-            text: item.enabled ? 'Disable' : 'Enable',
-            onClick: () =>
-              run(async () => {
-                await api('content-toggle', { contentType: item.contentType, filename: item.filename, enabled: !item.enabled });
-                await refreshInstalled();
-              }),
-          });
-          const pinBtn = el('button', {
-            type: 'button',
-            text: item.pinned ? 'Unpin' : 'Pin',
-            onClick: () =>
-              run(async () => {
-                await api('content-pin', { filename: item.filename, pinned: !item.pinned });
-                await refreshInstalled();
-              }),
-          });
-          const removeBtn = el('button', {
-            type: 'button',
-            text: 'Remove',
-            onClick: () =>
-              run(async () => {
-                const ok = await confirmAction('Remove Content', `Delete ${item.filename}?`);
-                if (!ok) return;
-                await api('content-remove', { contentType: item.contentType, filename: item.filename, confirmed: true });
-                await refreshInstalled();
-              }),
-          });
+          const btns = [
+            el('button', {
+              type: 'button',
+              text: item.enabled ? 'Disable' : 'Enable',
+              onClick: () =>
+                run(async () => {
+                  await api('content-toggle', { contentType: item.contentType, filename: item.filename, enabled: !item.enabled });
+                  await refreshInstalled();
+                }),
+            }),
+          ];
+          if (!item.manual) {
+            btns.push(
+              el('button', {
+                type: 'button',
+                text: item.pinned ? 'Unpin' : 'Pin',
+                onClick: () =>
+                  run(async () => {
+                    await api('content-pin', { filename: item.filename, pinned: !item.pinned });
+                    await refreshInstalled();
+                  }),
+              })
+            );
+          } else {
+            btns.push(
+              el('button', {
+                type: 'button',
+                text: 'Identify Hash',
+                onClick: () =>
+                  run(async () => {
+                    const idRes = await api('content-identify', { contentType: item.contentType, filename: item.filename });
+                    notify(idRes.match ? `Matched Modrinth project ${idRes.match.project} (${idRes.match.version})` : 'No Modrinth hash match found.');
+                  }),
+              })
+            );
+          }
+          btns.push(
+            el('button', {
+              type: 'button',
+              text: 'Remove',
+              onClick: () =>
+                run(async () => {
+                  const ok = await confirmAction('Remove Content', `Delete ${item.filename}?`);
+                  if (!ok) return;
+                  await api('content-remove', { contentType: item.contentType, filename: item.filename, confirmed: true });
+                  await refreshInstalled();
+                }),
+            })
+          );
           return el('div', { className: 'settings-row' }, [
             el('div', {}, [
               el('strong', { text: `${item.title} (${item.contentType})` }),
               el('p', { className: 'muted', text: `${item.filename} · ${item.manual ? 'Manual' : item.provider} · ${item.enabled ? 'Enabled' : 'Disabled'}${item.pinned ? ' · Pinned' : ''}` }),
             ]),
-            el('div', { className: 'path-group' }, [toggleBtn, pinBtn, removeBtn]),
+            el('div', { className: 'path-group' }, btns),
           ]);
         });
         installedBox.replaceChildren(
@@ -166,6 +303,12 @@ export function initV2Views({ api, run, notify, confirmAction }) {
     }
 
     searchBtn.addEventListener('click', doSearch);
+    batchInstallBtn.addEventListener('click', () =>
+      run(async () => {
+        if (selectedBatch.size === 0) throw Error('Select at least one item for batch installation');
+        await executeRequests([...selectedBatch.values()]);
+      }, batchInstallBtn)
+    );
     installedBtn.addEventListener('click', refreshInstalled);
     updatesBtn.addEventListener('click', () =>
       run(async () => {
@@ -174,11 +317,20 @@ export function initV2Views({ api, run, notify, confirmAction }) {
       }, updatesBtn)
     );
 
-    ccRoot.append(title, ctxBanner, controls, resultsBox, installedBox);
+    ccRoot.append(
+      title,
+      ctxBanner,
+      controls,
+      el('div', { className: 'path-group' }, [preBackupCheck, preBackupLabel]),
+      opBar,
+      detailBox,
+      resultsBox,
+      installedBox
+    );
     modsPage.appendChild(ccRoot);
   }
 
-  // 2. Servers (One-click creation, templates, Java auto-install)
+  // 2. Servers (One-click creation, templates, import, migration, Java)
   const serversMount = document.getElementById('v2ServersMount');
   if (serversMount) {
     const dirInput = el('input', { type: 'text', placeholder: 'Target server folder (absolute path)' });
@@ -187,13 +339,19 @@ export function initV2Views({ api, run, notify, confirmAction }) {
       el('option', { value: 'vanilla', text: 'Vanilla' }),
       el('option', { value: 'purpur', text: 'Purpur' }),
       el('option', { value: 'fabric', text: 'Fabric' }),
+      el('option', { value: 'quilt', text: 'Quilt' }),
+      el('option', { value: 'forge', text: 'Forge' }),
+      el('option', { value: 'neoforge', text: 'NeoForge' }),
       el('option', { value: 'folia', text: 'Folia' }),
       el('option', { value: 'velocity', text: 'Velocity' }),
       el('option', { value: 'bungeecord', text: 'BungeeCord' }),
+      el('option', { value: 'spigot', text: 'Spigot (Guide)' }),
+      el('option', { value: 'bedrock', text: 'Bedrock (Guide)' }),
     ]);
     const mcInput = el('input', { type: 'text', placeholder: 'Minecraft version (e.g. 1.21.4)' });
     const eulaCheck = el('input', { type: 'checkbox', id: 'v2CreateEula' });
     const eulaLabel = el('label', { for: 'v2CreateEula', text: 'I explicitly accept the Minecraft EULA (never auto-accepted)' });
+
     const createBtn = el('button', {
       type: 'button',
       className: 'primary',
@@ -206,17 +364,95 @@ export function initV2Views({ api, run, notify, confirmAction }) {
             minecraftVersion: mcInput.value,
             eulaAccepted: eulaCheck.checked,
           });
-          notify(`Created ${res.distribution} ${res.minecraftVersion} in ${res.targetDir}`);
+          notify(res.manualRequired ? `Manual installer required: ${res.guideUrl}` : `Created ${res.distribution} ${res.minecraftVersion} in ${res.targetDir}`);
         }),
     });
+
+    const importSrcInput = el('input', { type: 'text', placeholder: 'Existing server folder to import/migrate' });
+    const importBtn = el('button', {
+      type: 'button',
+      text: 'Import Server',
+      onClick: () =>
+        run(async () => {
+          const res = await api('server-import', {
+            sourceDir: importSrcInput.value,
+            targetDir: dirInput.value || null,
+            copy: Boolean(dirInput.value),
+          });
+          notify(`Imported ${res.inspection?.type || 'server'} at ${res.serverDir}`);
+        }),
+    });
+    const migrateBtn = el('button', {
+      type: 'button',
+      text: 'Migrate Selected Server Version',
+      onClick: () =>
+        run(async () => {
+          const ok = await confirmAction('Migrate Server Version', `Migrate selected server to ${distSelect.value} ${mcInput.value || 'latest'}?`);
+          if (!ok) return;
+          const res = await api('server-migrate', {
+            distribution: distSelect.value,
+            targetMinecraftVersion: mcInput.value,
+          });
+          notify(`Migrated to ${res.server.distribution} ${res.server.minecraftVersion}`);
+        }),
+    });
+
+    const tplSelect = el('select', { 'aria-label': 'Server Template' });
+    const loadTplBtn = el('button', {
+      type: 'button',
+      text: 'Load Templates',
+      onClick: () =>
+        run(async () => {
+          const list = await api('templates-list');
+          tplSelect.replaceChildren(
+            ...list.map((t) => el('option', { value: `${t.distribution}|${t.minecraftVersion}`, text: `${t.name} (${t.distribution} ${t.minecraftVersion})` }))
+          );
+        }),
+    });
+    const applyTplBtn = el('button', {
+      type: 'button',
+      text: 'Apply Template',
+      onClick: () => {
+        const [d, v] = String(tplSelect.value || '').split('|');
+        if (d) distSelect.value = d;
+        if (v) mcInput.value = v;
+      },
+    });
+    const saveTplBtn = el('button', {
+      type: 'button',
+      text: 'Save Current as Template',
+      onClick: () =>
+        run(async () => {
+          const saved = await api('templates-save', {
+            name: `${distSelect.value}-${mcInput.value || 'custom'}`,
+            distribution: distSelect.value,
+            minecraftVersion: mcInput.value || '1.21.4',
+          });
+          notify(`Saved template ${saved.name}`);
+        }),
+    });
+
+    const javaSelect = el('select', { 'aria-label': 'Java Runtime' });
     const javaBtn = el('button', {
       type: 'button',
       text: 'Scan Java Runtimes',
       onClick: () =>
         run(async () => {
           const res = await api('java-discover', { minecraftVersion: mcInput.value });
-          const list = (res.installations || []).map((j) => `${j.version} (${j.path})`).join('\n');
-          notify(`Recommended Java: ${res.recommended}\n${list || 'No Java found'}`);
+          javaSelect.replaceChildren(
+            ...(res.installations || []).map((j) => el('option', { value: j.path, text: `Java ${j.major} (${j.version}) - ${j.path}` }))
+          );
+          notify(`Recommended Java: ${res.recommended}. Found ${res.installations?.length || 0} runtime(s).`);
+        }),
+    });
+    const javaUseBtn = el('button', {
+      type: 'button',
+      text: 'Use Selected Java for Server',
+      onClick: () =>
+        run(async () => {
+          if (!javaSelect.value) throw Error('Scan and select a Java runtime first');
+          await api('java-set-server', { javaPath: javaSelect.value });
+          notify(`Configured server Java: ${javaSelect.value}`);
         }),
     });
     const javaInstallBtn = el('button', {
@@ -228,12 +464,15 @@ export function initV2Views({ api, run, notify, confirmAction }) {
           notify(`Installed Java ${res.version} at ${res.path}`);
         }),
     });
+
     serversMount.replaceChildren(
       el('div', { className: 'section-block' }, [
-        el('h2', { text: 'One-Click Server Creation & Java Manager' }),
+        el('h2', { text: 'One-Click Server Creation, Templates, Migration & Java' }),
         el('div', { className: 'path-group' }, [dirInput, distSelect, mcInput, createBtn]),
         el('div', { className: 'settings-row' }, [el('div', {}, [eulaCheck, eulaLabel])]),
-        el('div', { className: 'path-group' }, [javaBtn, javaInstallBtn]),
+        el('div', { className: 'path-group' }, [importSrcInput, importBtn, migrateBtn]),
+        el('div', { className: 'path-group' }, [tplSelect, loadTplBtn, applyTplBtn, saveTplBtn]),
+        el('div', { className: 'path-group' }, [javaSelect, javaBtn, javaUseBtn, javaInstallBtn]),
       ])
     );
   }
@@ -243,6 +482,7 @@ export function initV2Views({ api, run, notify, confirmAction }) {
   if (filesMount) {
     let currentRel = '';
     const pathLabel = el('strong', { text: '/' });
+    const entryNameInput = el('input', { type: 'text', placeholder: 'New file/folder or target name' });
     const listBox = el('div', { className: 'v2-list' });
     const editorArea = el('textarea', { rows: '14', style: 'width:100%;font-family:monospace;', placeholder: 'Select an editable file...' });
     let editingPath = null;
@@ -258,7 +498,7 @@ export function initV2Views({ api, run, notify, confirmAction }) {
           rows.push(el('button', { type: 'button', text: '.. (Up)', onClick: () => loadDir(parent) }));
         }
         for (const item of res.items || []) {
-          const btn = el('button', {
+          const openBtn = el('button', {
             type: 'button',
             text: item.type === 'dir' ? `[DIR] ${item.name}` : `${item.name} (${item.size} B)`,
             onClick: () => {
@@ -272,13 +512,44 @@ export function initV2Views({ api, run, notify, confirmAction }) {
               }
             },
           });
-          rows.push(el('div', { className: 'settings-row' }, [btn]));
+          const delBtn = el('button', {
+            type: 'button',
+            text: 'Delete',
+            onClick: () =>
+              run(async () => {
+                const ok = await confirmAction('Delete Entry', `Delete ${item.path}?`);
+                if (!ok) return;
+                await api('files-delete', { path: item.path, confirmed: true });
+                await loadDir(currentRel);
+              }),
+          });
+          rows.push(el('div', { className: 'settings-row' }, [openBtn, delBtn]));
         }
         listBox.replaceChildren(...rows);
       });
     }
 
     const refreshBtn = el('button', { type: 'button', text: 'Open Server Root', onClick: () => loadDir('') });
+    const newFileBtn = el('button', {
+      type: 'button',
+      text: 'New File',
+      onClick: () =>
+        run(async () => {
+          const rel = currentRel ? `${currentRel}/${entryNameInput.value}` : entryNameInput.value;
+          await api('files-create', { path: rel, kind: 'file' });
+          await loadDir(currentRel);
+        }),
+    });
+    const newDirBtn = el('button', {
+      type: 'button',
+      text: 'New Folder',
+      onClick: () =>
+        run(async () => {
+          const rel = currentRel ? `${currentRel}/${entryNameInput.value}` : entryNameInput.value;
+          await api('files-create', { path: rel, kind: 'dir' });
+          await loadDir(currentRel);
+        }),
+    });
     const saveBtn = el('button', {
       type: 'button',
       className: 'primary',
@@ -292,7 +563,7 @@ export function initV2Views({ api, run, notify, confirmAction }) {
     });
     filesMount.replaceChildren(
       el('div', { className: 'section-block' }, [
-        el('div', { className: 'path-group' }, [refreshBtn, pathLabel, saveBtn]),
+        el('div', { className: 'path-group' }, [refreshBtn, pathLabel, entryNameInput, newFileBtn, newDirBtn, saveBtn]),
         listBox,
         editorArea,
       ])
@@ -303,19 +574,17 @@ export function initV2Views({ api, run, notify, confirmAction }) {
   const playersMount = document.getElementById('v2PlayersMount');
   if (playersMount) {
     const outBox = el('div', { className: 'v2-list' });
-    const refreshBtn = el('button', {
-      type: 'button',
-      className: 'primary',
-      text: 'Load Players',
-      onClick: () =>
-        run(async () => {
-          const res = await api('players-list');
-          const rows = (res.players || []).map((p) =>
-            el('div', { className: 'settings-row' }, [
-              el('div', {}, [
-                el('strong', { text: p.name }),
-                el('p', { className: 'muted', text: `${p.uuid || ''} · OP:${p.op} · WL:${p.whitelisted} · Banned:${p.banned}` }),
-              ]),
+    const nameInput = el('input', { type: 'text', placeholder: 'Player name' });
+    async function loadPlayersList() {
+      await run(async () => {
+        const res = await api('players-list');
+        const rows = (res.players || []).map((p) =>
+          el('div', { className: 'settings-row' }, [
+            el('div', {}, [
+              el('strong', { text: p.name }),
+              el('p', { className: 'muted', text: `${p.uuid || ''} · OP:${p.op} · WL:${p.whitelisted} · Banned:${p.banned}` }),
+            ]),
+            el('div', { className: 'path-group' }, [
               el('button', {
                 type: 'button',
                 text: 'Inspect NBT & Stats',
@@ -326,18 +595,55 @@ export function initV2Views({ api, run, notify, confirmAction }) {
                     notify(`XP Lvl: ${prof.nbtProfile?.xpLevel ?? 'N/A'} | Deaths: ${prof.stats?.deaths ?? 0} | Inventory items: ${prof.nbtProfile?.inventory?.length ?? 0}`);
                   }),
               }),
-            ])
-          );
-          outBox.replaceChildren(...(rows.length ? rows : [el('p', { className: 'muted', text: 'No players found.' })]));
-        }),
+              el('button', {
+                type: 'button',
+                text: p.whitelisted ? 'Unwhitelist' : 'Whitelist',
+                onClick: () => run(async () => {
+                  await api('players-mutate', { listType: 'whitelist', op: p.whitelisted ? 'remove' : 'add', name: p.name, uuid: p.uuid });
+                  await loadPlayersList();
+                }),
+              }),
+              el('button', {
+                type: 'button',
+                text: p.op ? 'Deop' : 'Op',
+                onClick: () => run(async () => {
+                  await api('players-mutate', { listType: 'ops', op: p.op ? 'remove' : 'add', name: p.name, uuid: p.uuid });
+                  await loadPlayersList();
+                }),
+              }),
+            ]),
+          ])
+        );
+        outBox.replaceChildren(...(rows.length ? rows : [el('p', { className: 'muted', text: 'No players found.' })]));
+      });
+    }
+    const refreshBtn = el('button', { type: 'button', className: 'primary', text: 'Load Players', onClick: loadPlayersList });
+    const wlAddBtn = el('button', {
+      type: 'button',
+      text: 'Add Whitelist',
+      onClick: () => run(async () => {
+        await api('players-mutate', { listType: 'whitelist', op: 'add', name: nameInput.value });
+        await loadPlayersList();
+      }),
     });
-    playersMount.replaceChildren(el('div', { className: 'section-block' }, [refreshBtn, outBox]));
+    const banAddBtn = el('button', {
+      type: 'button',
+      text: 'Ban Player',
+      onClick: () => run(async () => {
+        const ok = await confirmAction('Ban Player', `Ban ${nameInput.value}?`);
+        if (!ok) return;
+        await api('players-mutate', { listType: 'banned', op: 'add', name: nameInput.value });
+        await loadPlayersList();
+      }),
+    });
+    playersMount.replaceChildren(el('div', { className: 'section-block' }, [el('div', { className: 'path-group' }, [refreshBtn, nameInput, wlAddBtn, banAddBtn]), outBox]));
   }
 
   // 5. Worlds
   const worldsMount = document.getElementById('v2WorldsMount');
   if (worldsMount) {
     const outBox = el('div', { className: 'v2-list' });
+    const regionsBox = el('div', { className: 'v2-list' });
     const loadBtn = el('button', {
       type: 'button',
       className: 'primary',
@@ -357,7 +663,25 @@ export function initV2Views({ api, run, notify, confirmAction }) {
                 onClick: () =>
                   run(async () => {
                     const reg = await api('worlds-regions', { worldFolder: w.folder, dimension: 'overworld' });
-                    notify(`${w.folder}: ${reg.regions.length} region files, ${reg.totalChunks} populated chunks`);
+                    regionsBox.replaceChildren(
+                      el('h3', { text: `${w.folder} Regions (${reg.totalChunks} chunks)` }),
+                      ...(reg.regions || []).slice(0, 50).map((r) =>
+                        el('div', { className: 'settings-row' }, [
+                          el('span', { text: `${r.file} — ${r.populatedChunks} chunks (${r.sizeBytes} B)` }),
+                          el('button', {
+                            type: 'button',
+                            text: 'Prune Region',
+                            onClick: () =>
+                              run(async () => {
+                                const ok = await confirmAction('Delete Region File', `Delete ${r.file} from ${w.folder}?`);
+                                if (!ok) return;
+                                await api('worlds-region-delete', { worldFolder: w.folder, dimension: 'overworld', regionFile: r.file, confirmed: true });
+                                notify(`Deleted ${r.file}`);
+                              }),
+                          }),
+                        ])
+                      )
+                    );
                   }),
               }),
             ])
@@ -365,7 +689,7 @@ export function initV2Views({ api, run, notify, confirmAction }) {
           outBox.replaceChildren(...(rows.length ? rows : [el('p', { className: 'muted', text: 'No worlds found.' })]));
         }),
     });
-    worldsMount.replaceChildren(el('div', { className: 'section-block' }, [loadBtn, outBox]));
+    worldsMount.replaceChildren(el('div', { className: 'section-block' }, [loadBtn, outBox, regionsBox]));
   }
 
   // 6. Network (Velocity/BungeeCord, Sleep/Wake, Playit, SSH)
@@ -392,10 +716,45 @@ export function initV2Views({ api, run, notify, confirmAction }) {
           notify(p.proxyType ? `${p.proxyType}: ${p.servers.length} backend servers` : 'No proxy config found in selected folder');
         }),
     });
+    const backendName = el('input', { type: 'text', placeholder: 'Backend name (e.g. survival)' });
+    const backendAddr = el('input', { type: 'text', placeholder: 'Backend addr (e.g. 127.0.0.1:25566)' });
+    const proxyAddBtn = el('button', {
+      type: 'button',
+      text: 'Add Proxy Backend',
+      onClick: () => run(() => api('proxy-upsert', { name: backendName.value, address: backendAddr.value })),
+    });
+    const playitOptIn = el('input', { type: 'checkbox', id: 'v2PlayitOptIn' });
+    const playitStartBtn = el('button', {
+      type: 'button',
+      text: 'Start playit.gg (Opt-In)',
+      onClick: () => run(() => api('playit-start', { optedIn: playitOptIn.checked })),
+    });
+    const playitStopBtn = el('button', {
+      type: 'button',
+      text: 'Stop playit.gg',
+      onClick: () => run(() => api('playit-stop')),
+    });
+    const sshHost = el('input', { type: 'text', placeholder: 'SSH host' });
+    const sshUser = el('input', { type: 'text', placeholder: 'SSH user' });
+    const sshCmd = el('input', { type: 'text', placeholder: 'SSH command (e.g. uname -a)' });
+    const sshOut = el('pre', { className: 'confirm-detail', text: '' });
+    const sshRunBtn = el('button', {
+      type: 'button',
+      text: 'Run SSH Command',
+      onClick: () =>
+        run(async () => {
+          const res = await api('ssh-exec', { host: sshHost.value, username: sshUser.value, command: sshCmd.value });
+          sshOut.textContent = res.stdout || res.stderr || 'Done.';
+        }),
+    });
     netMount.replaceChildren(
       el('div', { className: 'section-block' }, [
-        el('h2', { text: 'Proxy, Sleep-Wake & Tunnel Controls' }),
+        el('h2', { text: 'Proxy, Sleep-Wake, playit.gg & SSH Terminal' }),
         el('div', { className: 'path-group' }, [sleepPort, sleepStartBtn, sleepStopBtn, proxyBtn]),
+        el('div', { className: 'path-group' }, [backendName, backendAddr, proxyAddBtn]),
+        el('div', { className: 'path-group' }, [playitOptIn, el('label', { for: 'v2PlayitOptIn', text: 'Opt-in playit.gg' }), playitStartBtn, playitStopBtn]),
+        el('div', { className: 'path-group' }, [sshHost, sshUser, sshCmd, sshRunBtn]),
+        sshOut,
       ])
     );
   }
@@ -440,11 +799,22 @@ export function initV2Views({ api, run, notify, confirmAction }) {
         ...scripts.map((s) =>
           el('div', { className: 'settings-row' }, [
             el('strong', { text: `${s.name} (${s.commands.length} cmds)` }),
-            el('button', { type: 'button', text: 'Run', onClick: () => run(() => api('scripts-run', { id: s.id })) }),
+            el('div', { className: 'path-group' }, [
+              el('button', { type: 'button', text: 'Run', onClick: () => run(() => api('scripts-run', { id: s.id })) }),
+              el('button', {
+                type: 'button',
+                text: 'Delete',
+                onClick: () => run(async () => {
+                  await api('scripts-delete', { id: s.id, confirmed: true });
+                  await refreshScripts();
+                }),
+              }),
+            ]),
           ])
         )
       );
     }
+    const loadScriptsBtn = el('button', { type: 'button', text: 'Refresh Scripts', onClick: () => run(refreshScripts) });
     const saveBtn = el('button', {
       type: 'button',
       className: 'primary',
@@ -455,28 +825,45 @@ export function initV2Views({ api, run, notify, confirmAction }) {
           await refreshScripts();
         }),
     });
-    autoMount.replaceChildren(el('div', { className: 'section-block' }, [nameInput, cmdsInput, saveBtn, listBox]));
+    autoMount.replaceChildren(el('div', { className: 'section-block' }, [nameInput, cmdsInput, el('div', { className: 'path-group' }, [saveBtn, loadScriptsBtn]), listBox]));
   }
 
   // 9. Security, Sandbox, Docker, DevTools
   const secMount = document.getElementById('v2SecurityMount');
   if (secMount) {
     const cfKeyInput = el('input', { type: 'password', placeholder: 'Optional CurseForge API Key' });
+    const cloudKeyInput = el('input', { type: 'password', placeholder: 'Optional Cloud AI API Key' });
+    const cloudOptInCheck = el('input', { type: 'checkbox', id: 'v2CloudOptIn' });
+    const remoteOptInCheck = el('input', { type: 'checkbox', id: 'v2RemoteOptIn' });
     const saveKeyBtn = el('button', {
       type: 'button',
       className: 'primary',
-      text: 'Save Local API Keys',
+      text: 'Save Security & API Settings',
       onClick: () =>
         run(async () => {
-          await api('exp-settings-save', { curseforgeApiKey: cfKeyInput.value });
+          const patch = {
+            cloudAiOptIn: cloudOptInCheck.checked,
+            remoteDashboardOptIn: remoteOptInCheck.checked,
+          };
+          if (cfKeyInput.value) patch.curseforgeApiKey = cfKeyInput.value;
+          if (cloudKeyInput.value) patch.cloudAiApiKey = cloudKeyInput.value;
+          await api('exp-settings-save', patch);
           cfKeyInput.value = '';
-          notify('CurseForge API key saved locally (never embedded in source).');
+          cloudKeyInput.value = '';
+          notify('Settings saved locally with restricted permissions.');
         }),
     });
     secMount.replaceChildren(
       el('div', { className: 'section-block' }, [
-        el('h2', { text: 'API Keys & Local Security' }),
-        el('div', { className: 'path-group' }, [cfKeyInput, saveKeyBtn]),
+        el('h2', { text: 'API Keys, Opt-In Integrations & Security' }),
+        el('div', { className: 'path-group' }, [cfKeyInput, cloudKeyInput]),
+        el('div', { className: 'path-group' }, [
+          cloudOptInCheck,
+          el('label', { for: 'v2CloudOptIn', text: 'Opt-in Cloud AI' }),
+          remoteOptInCheck,
+          el('label', { for: 'v2RemoteOptIn', text: 'Opt-in Remote Web Dashboard' }),
+          saveKeyBtn,
+        ]),
       ])
     );
   }
@@ -484,9 +871,9 @@ export function initV2Views({ api, run, notify, confirmAction }) {
   const sandboxMount = document.getElementById('v2SandboxMount');
   if (sandboxMount) {
     const packInput = el('input', { type: 'text', placeholder: 'Absolute path to .mrpack or CurseForge zip' });
+    const targetInput = el('input', { type: 'text', placeholder: 'Target folder for modpack install' });
     const inspectBtn = el('button', {
       type: 'button',
-      className: 'primary',
       text: 'Inspect Modpack',
       onClick: () =>
         run(async () => {
@@ -494,25 +881,77 @@ export function initV2Views({ api, run, notify, confirmAction }) {
           notify(`${res.name} (${res.format}) — ${res.fileCount} files`);
         }),
     });
-    sandboxMount.replaceChildren(el('div', { className: 'section-block' }, [packInput, inspectBtn]));
+    const installPackBtn = el('button', {
+      type: 'button',
+      className: 'primary',
+      text: 'Install Modpack',
+      onClick: () =>
+        run(async () => {
+          const res = await api('modpack-install', { archivePath: packInput.value, targetDir: targetInput.value });
+          notify(`Installed ${res.name}: ${res.installedFiles.length} files, ${res.overridesExtracted} overrides.`);
+        }),
+    });
+    sandboxMount.replaceChildren(el('div', { className: 'section-block' }, [el('div', { className: 'path-group' }, [packInput, targetInput, inspectBtn, installPackBtn])]));
   }
 
   const dockerMount = document.getElementById('v2DockerMount');
   if (dockerMount) {
+    const statusText = el('p', { className: 'muted', text: 'Check local Docker availability or generate docker-compose.yml for the selected server.' });
+    const checkBtn = el('button', {
+      type: 'button',
+      text: 'Check Docker CLI',
+      onClick: () =>
+        run(async () => {
+          const res = await api('docker-status');
+          statusText.textContent = res.available ? `Docker detected: ${res.version}` : 'Docker CLI not found on PATH.';
+        }),
+    });
+    const writeBtn = el('button', {
+      type: 'button',
+      className: 'primary',
+      text: 'Generate docker-compose.yml',
+      onClick: () =>
+        run(async () => {
+          const res = await api('docker-compose-write', {});
+          notify(`Generated ${res.path}`);
+        }),
+    });
     dockerMount.replaceChildren(
       el('div', { className: 'section-block' }, [
         el('h2', { text: 'Docker Containerization' }),
-        el('p', { className: 'muted', text: 'Generate a local-first docker-compose.yml for isolated Minecraft server execution.' }),
+        statusText,
+        el('div', { className: 'path-group' }, [checkBtn, writeBtn]),
       ])
     );
   }
 
   const devMount = document.getElementById('v2DevToolsMount');
   if (devMount) {
+    const out = el('pre', { className: 'confirm-detail', text: '' });
+    const inspectContractBtn = el('button', {
+      type: 'button',
+      className: 'primary',
+      text: 'Inspect Experience API Contract',
+      onClick: () =>
+        run(async () => {
+          const info = await api('exp-contract-info');
+          out.textContent = JSON.stringify(info, null, 2);
+        }),
+    });
+    const inspectCtxBtn = el('button', {
+      type: 'button',
+      text: 'Inspect Server Context',
+      onClick: () =>
+        run(async () => {
+          const ctx = await api('content-context');
+          out.textContent = JSON.stringify(ctx, null, 2);
+        }),
+    });
     devMount.replaceChildren(
       el('div', { className: 'section-block' }, [
         el('h2', { text: 'Developer Tools & Integration Contract' }),
-        el('p', { className: 'muted', text: 'Experience API contract documented at docs/integration/experience-api.md.' }),
+        el('div', { className: 'path-group' }, [inspectContractBtn, inspectCtxBtn]),
+        out,
       ])
     );
   }

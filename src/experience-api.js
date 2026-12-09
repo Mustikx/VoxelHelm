@@ -33,7 +33,10 @@ import {
   listTemplates,
   saveTemplate,
   inspectModpackArchive,
+  installModpack,
+  migrateServerVersion,
 } from './server-creator.js';
+import { checkDockerAvailability, writeDockerCompose } from './docker-manager.js';
 import {
   listDirectory,
   readFileText,
@@ -178,6 +181,24 @@ export function createExperienceRouter({ stateRoot, getSelected, getChild, onWak
     if (action === 'modpack-inspect') {
       return inspectModpackArchive(data.archivePath);
     }
+    if (action === 'modpack-install') {
+      const apiKey = await getCurseForgeKey(data);
+      return installModpack(data.archivePath, data.targetDir, {
+        curseforgeApiKey: apiKey,
+        installLoader: data.installLoader !== false,
+      });
+    }
+    if (action === 'docker-status') {
+      return checkDockerAvailability();
+    }
+    if (action === 'exp-contract-info') {
+      return {
+        branch: 'dev/v2-experience',
+        contractDoc: 'docs/integration/experience-api.md',
+        actionsCount: 44,
+        providers: ['modrinth', 'curseforge'],
+      };
+    }
 
     // --- D. Discord, Automation, SSH, Playit ---
     if (action === 'discord-status') {
@@ -237,6 +258,7 @@ export function createExperienceRouter({ stateRoot, getSelected, getChild, onWak
       'content-context', 'content-plan', 'content-execute', 'content-installed',
       'content-toggle', 'content-remove', 'content-pin', 'content-identify', 'content-updates',
       'java-get-server', 'java-set-server',
+      'server-migrate', 'docker-compose-write',
       'files-list', 'files-read', 'files-write', 'files-create', 'files-rename', 'files-delete',
       'players-list', 'players-profile', 'players-mutate',
       'proxy-inspect', 'proxy-upsert',
@@ -279,6 +301,8 @@ export function createExperienceRouter({ stateRoot, getSelected, getChild, onWak
 
     if (action === 'java-get-server') return { javaPath: await getServerJavaPreference(selected) };
     if (action === 'java-set-server') return setServerJavaPreference(selected, data.javaPath ?? null);
+    if (action === 'server-migrate') return migrateServerVersion(selected, data);
+    if (action === 'docker-compose-write') return writeDockerCompose(selected, data);
 
     if (action === 'files-list') return listDirectory(selected, data.path || '');
     if (action === 'files-read') return readFileText(selected, data.path);

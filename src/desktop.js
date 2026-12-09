@@ -16,7 +16,8 @@ import { tuningChange, repairDistances } from './tuning.js';
 import { remoteOperation } from './remote.js';
 import { aiAdvice, listOllamaModels } from './ai.js';
 import { compatibleVersions, versionByHash } from './modrinth.js';
-import { resolveJavaStrict } from './environment.js';
+import { resolveJavaStrict, verifyJavaExecutable } from './environment.js';
+import { getServerJavaPreference } from './java-manager.js';
 import { diagnoseFile, redact } from './doctor.js';
 import {
   PROPERTY_SCHEMA,
@@ -419,7 +420,8 @@ async function apiImpl(action, data) {
 
     let java;
     try {
-      java = await resolveJavaStrict();
+      const preferredJava = await getServerJavaPreference(selected);
+      java = preferredJava ? await verifyJavaExecutable(preferredJava) : await resolveJavaStrict();
     } catch (err) {
       lastFailureCode = 'bad-java';
       throw err;

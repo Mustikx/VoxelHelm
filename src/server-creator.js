@@ -1,9 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { promises as fs, createWriteStream } from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import yauzl from 'yauzl';
+import { backup } from './core.js';
+import { resolveJavaStrict } from './environment.js';
 import { inspectServer } from './inspect.js';
 import { recommendedJavaForMinecraft } from './java-manager.js';
+import { ALLOWED_DOWNLOAD_HOSTS } from './content-providers.js';
+
+const execute = promisify(execFile);
 
 export const SUPPORTED_DISTRIBUTIONS = [
   'vanilla',
@@ -28,6 +35,8 @@ const ALLOWED_DIST_HOSTS = new Set([
   'api.purpurmc.org',
   'meta.fabricmc.net',
   'meta.quiltmc.org',
+  'maven.quiltmc.org',
+  'files.minecraftforge.net',
   'maven.minecraftforge.net',
   'maven.neoforged.net',
   'ci.md-5.net',
@@ -168,7 +177,71 @@ export async function resolveDistributionDownload(distribution, mcVersion, { fet
     };
   }
 
-  // Distributions requiring official manual/installer flow (Spigot BuildTools, Forge/NeoForge/Quilt installer, Bedrock)
+  if (dist === 'quilt') {
+    const games = await fetchJson('https://meta.quiltmc.org/v3/versions/game', fetcher, signal);
+    const gameVer = mcVersion || games.find((g) => g.stable)?.version || games[0]?.version;
+    if (!gameVer) throw Error('Unable to resolve Quilt Minecraft version');
+    const loaders = await fetchJson(`https://meta.quiltmc.org/v3/versions/loader/${encodeURIComponent(gameVer)}`, fetcher, signal);
+    const loaderVer = loaders[0]?.loader?.version;
+    const installers = await fetchJson('https://meta.quiltmc.org/v3/versions/installer', fetcher, signal);
+    const instVer = installers[0]?.version;
+    if (!loaderVer || !instVer) throw Error(`No Quilt server build available for ${gameVer}`);
+    return {
+      distribution: 'quilt',
+      minecraftVersion: gameVer,
+      loaderVersion: loaderVer,
+      jarName: `quilt-installer-${instVer}.jar`,
+      url: `https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/${encodeURIComponent(instVer)}/quilt-installer-${encodeURIComponent(instVer)}.jar`,
+      isInstaller: true,
+      installerArgs: (jarName) => ['-jar', jarName, 'install', 'server', gameVer, loaderVer, '--install-dir=.', '--download-server'],
+      expectedServerJar: 'quilt-server-launch.jar',
+      sha256: null,
+    };
+  }
+
+  if (dist === 'forge') {
+    const promo = await fetchJson('https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json', fetcher, signal);
+    const targetMc = mcVersion || '1.21.4';
+    const promos = promo?.promos || {};
+    const forgeVer = promos[`${targetMc}-recommended`] || promos[`${targetMc}-latest`];
+    if (!forgeVer) throw Error(`No Forge release found for Minecraft ${targetMc}`);
+    const fullVer = `${targetMc}-${forgeVer}`;
+    return {
+      distribution: 'forge',
+      minecraftVersion: targetMc,
+      loaderVersion: forgeVer,
+      jarName: `forge-${fullVer}-installer.jar`,
+      url: `https://maven.minecraftforge.net/net/minecraftforge/forge/${encodeURIComponent(fullVer)}/forge-${encodeURIComponent(fullVer)}-installer.jar`,
+      isInstaller: true,
+      installerArgs: (jarName) => ['-jar', jarName, '--installServer'],
+      expectedServerJar: null, // Forge 1.17+ uses run.bat/run.sh
+      sha256: null,
+    };
+  }
+
+  if (dist === 'neoforge') {
+    const meta = await fetchJson('https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge', fetcher, signal);
+    const versions = Array.isArray(meta?.versions) ? meta.versions : [];
+    const targetMc = mcVersion || '1.21.4';
+    const mcMatch = /^1\.(\d+)(?:\.(\d+))?/.exec(targetMc);
+    const prefix = mcMatch ? `${mcMatch[1]}.${mcMatch[2] || '0'}.` : '';
+    const matching = prefix ? versions.filter((v) => v.startsWith(prefix)) : versions;
+    const neoVer = matching[matching.length - 1] || versions[versions.length - 1];
+    if (!neoVer) throw Error(`No NeoForge release found for Minecraft ${targetMc}`);
+    return {
+      distribution: 'neoforge',
+      minecraftVersion: targetMc,
+      loaderVersion: neoVer,
+      jarName: `neoforge-${neoVer}-installer.jar`,
+      url: `https://maven.neoforged.net/releases/net/neoforged/neoforge/${encodeURIComponent(neoVer)}/neoforge-${encodeURIComponent(neoVer)}-installer.jar`,
+      isInstaller: true,
+      installerArgs: (jarName) => ['-jar', jarName, '--installServer'],
+      expectedServerJar: null,
+      sha256: null,
+    };
+  }
+
+  // Distributions requiring official manual/installer flow (Spigot BuildTools, Bedrock)
   return {
     distribution: dist,
     minecraftVersion: mcVersion || 'latest',
@@ -176,13 +249,7 @@ export async function resolveDistributionDownload(distribution, mcVersion, { fet
     guideUrl:
       dist === 'spigot'
         ? 'https://www.spigotmc.org/wiki/buildtools/'
-        : dist === 'bedrock'
-        ? 'https://www.minecraft.net/en-us/download/server/bedrock'
-        : dist === 'forge'
-        ? 'https://files.minecraftforge.net/'
-        : dist === 'neoforge'
-        ? 'https://neoforged.net/'
-        : 'https://quiltmc.org/en/install/server/',
+        : 'https://www.minecraft.net/en-us/download/server/bedrock',
   };
 }
 
@@ -226,7 +293,17 @@ export async function createServerInstance(
     }
     const jarPath = path.join(targetDir, resolved.jarName);
     await fs.writeFile(jarPath, buf, { flush: true });
-    downloadedJar = resolved.jarName;
+    if (resolved.isInstaller && typeof resolved.installerArgs === 'function') {
+      const javaExe = await resolveJavaStrict();
+      await execute(javaExe, resolved.installerArgs(resolved.jarName), {
+        cwd: targetDir,
+        timeout: 300_000,
+        windowsHide: true,
+      });
+      downloadedJar = resolved.expectedServerJar || resolved.jarName;
+    } else {
+      downloadedJar = resolved.jarName;
+    }
   }
 
   // Write server.properties if properties provided (never touch eula.txt unless user explicitly accepted)
@@ -388,4 +465,237 @@ export async function inspectModpackArchive(archivePath) {
       zipfile.readEntry();
     });
   });
+}
+
+function safeModpackRelativePath(rel) {
+  const cleaned = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!cleaned || cleaned.includes('\0') || path.isAbsolute(cleaned)) throw Error(`Unsafe modpack path: ${rel}`);
+  const segs = cleaned.split('/').filter(Boolean);
+  if (segs.some((s) => s === '.' || s === '..')) throw Error(`Path traversal in modpack: ${rel}`);
+  return segs;
+}
+
+async function extractModpackOverrides(archivePath, targetDir) {
+  const resolvedDest = path.resolve(targetDir);
+  let extractedBytes = 0;
+  const MAX_EXTRACT_BYTES = 512 * 1024 * 1024;
+  let extractedCount = 0;
+
+  await new Promise((resolve, reject) => {
+    yauzl.open(archivePath, { lazyEntries: true }, (err, zipfile) => {
+      if (err) return reject(err);
+      zipfile.on('error', reject);
+      zipfile.on('end', resolve);
+      zipfile.on('entry', (entry) => {
+        const name = entry.fileName.replace(/\\/g, '/');
+        if (name.includes('..') || path.isAbsolute(name)) {
+          zipfile.close();
+          return reject(Error(`Unsafe archive entry: ${entry.fileName}`));
+        }
+        let relAfterPrefix = null;
+        if (name.startsWith('overrides/')) relAfterPrefix = name.slice('overrides/'.length);
+        else if (name.startsWith('server-overrides/')) relAfterPrefix = name.slice('server-overrides/'.length);
+
+        if (!relAfterPrefix || relAfterPrefix.endsWith('/')) {
+          return zipfile.readEntry();
+        }
+
+        let segs;
+        try {
+          segs = safeModpackRelativePath(relAfterPrefix);
+        } catch (pathErr) {
+          zipfile.close();
+          return reject(pathErr);
+        }
+
+        const outPath = path.resolve(resolvedDest, ...segs);
+        if (!outPath.startsWith(resolvedDest + path.sep)) {
+          zipfile.close();
+          return reject(Error(`Path escapes target directory: ${entry.fileName}`));
+        }
+
+        extractedBytes += entry.uncompressedSize || 0;
+        if (extractedBytes > MAX_EXTRACT_BYTES) {
+          zipfile.close();
+          return reject(Error('Modpack overrides exceed 512 MiB extraction limit'));
+        }
+
+        fs.mkdir(path.dirname(outPath), { recursive: true })
+          .then(() => {
+            zipfile.openReadStream(entry, (sErr, readStream) => {
+              if (sErr) return reject(sErr);
+              const ws = createWriteStream(outPath);
+              readStream.on('error', reject);
+              ws.on('error', reject);
+              ws.on('finish', () => {
+                extractedCount++;
+                zipfile.readEntry();
+              });
+              readStream.pipe(ws);
+            });
+          })
+          .catch(reject);
+      });
+      zipfile.readEntry();
+    });
+  });
+
+  return extractedCount;
+}
+
+export async function installModpack(
+  archivePath,
+  targetDir,
+  { curseforgeApiKey = '', installLoader = true, fetcher = fetch, signal, onProgress = () => {} } = {}
+) {
+  if (!targetDir || !path.isAbsolute(targetDir)) throw Error('Enter an absolute target folder');
+  const meta = await inspectModpackArchive(archivePath);
+  await fs.mkdir(targetDir, { recursive: true });
+
+  onProgress({ phase: 'overrides', message: 'Extracting modpack overrides...' });
+  const overridesExtracted = await extractModpackOverrides(archivePath, targetDir);
+
+  const installedFiles = [];
+  const skippedClientOnly = [];
+  const manualDownloads = [];
+
+  if (meta.format === 'mrpack') {
+    const deps = meta.dependencies || {};
+    const mcVer = deps.minecraft || '';
+    const loader = deps['fabric-loader']
+      ? 'fabric'
+      : deps['quilt-loader']
+      ? 'quilt'
+      : deps.neoforge
+      ? 'neoforge'
+      : deps.forge
+      ? 'forge'
+      : '';
+
+    if (installLoader && loader && mcVer) {
+      onProgress({ phase: 'loader', message: `Installing ${loader} ${mcVer}...` });
+      await createServerInstance({ targetDir, name: meta.name, distribution: loader, minecraftVersion: mcVer, fetcher, signal });
+    }
+
+    const total = meta.files.length;
+    for (let i = 0; i < total; i++) {
+      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+      const f = meta.files[i];
+      if (f.env?.server === 'unsupported') {
+        skippedClientOnly.push(f.path);
+        continue;
+      }
+      const segs = safeModpackRelativePath(f.path);
+      const destPath = path.resolve(targetDir, ...segs);
+      const dlUrl = Array.isArray(f.downloads) ? f.downloads.find((u) => {
+        try {
+          const p = new URL(u);
+          return p.protocol === 'https:' && ALLOWED_DOWNLOAD_HOSTS.has(p.hostname.toLowerCase());
+        } catch {
+          return false;
+        }
+      }) : null;
+
+      if (!dlUrl) {
+        manualDownloads.push({ path: f.path, reason: 'No trusted HTTPS download URL in modpack index' });
+        continue;
+      }
+
+      onProgress({ phase: 'downloading', current: i + 1, total, message: `Downloading ${path.basename(f.path)}...` });
+      const res = await fetcher(dlUrl, { headers: { 'User-Agent': 'VoxelHelm/2.0.0' }, redirect: 'error', signal });
+      if (!res.ok) throw Error(`Failed to download modpack file ${f.path}: HTTP ${res.status}`);
+      const buf = Buffer.from(await res.arrayBuffer());
+
+      if (f.hashes?.sha512) {
+        const actual = createHash('sha512').update(buf).digest('hex');
+        if (actual !== f.hashes.sha512.toLowerCase()) throw Error(`SHA-512 mismatch for ${f.path}`);
+      } else if (f.hashes?.sha1) {
+        const actual = createHash('sha1').update(buf).digest('hex');
+        if (actual !== f.hashes.sha1.toLowerCase()) throw Error(`SHA-1 mismatch for ${f.path}`);
+      }
+
+      await fs.mkdir(path.dirname(destPath), { recursive: true });
+      await fs.writeFile(destPath, buf, { flush: true });
+      installedFiles.push(f.path);
+    }
+  } else if (meta.format === 'curseforge') {
+    if (!curseforgeApiKey) {
+      manualDownloads.push({
+        path: 'manifest.json',
+        reason: 'CurseForge API key is required to download CurseForge modpack files automatically.',
+      });
+    } else {
+      const total = meta.files.length;
+      for (let i = 0; i < total; i++) {
+        if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+        const entry = meta.files[i];
+        const fileRes = await fetcher(`https://api.curseforge.com/v1/mods/${entry.projectID}/files/${entry.fileID}`, {
+          headers: { 'User-Agent': 'VoxelHelm/2.0.0', 'x-api-key': curseforgeApiKey, Accept: 'application/json' },
+          redirect: 'error',
+          signal,
+        });
+        if (!fileRes.ok) {
+          manualDownloads.push({ projectId: entry.projectID, fileId: entry.fileID, reason: `CurseForge HTTP ${fileRes.status}` });
+          continue;
+        }
+        const fileMeta = (await fileRes.json())?.data;
+        if (!fileMeta?.downloadUrl) {
+          manualDownloads.push({
+            projectId: entry.projectID,
+            fileId: entry.fileID,
+            url: `https://www.curseforge.com/minecraft/mc-mods/${entry.projectID}/files/${entry.fileID}`,
+            reason: 'Author disabled third-party distribution; download manually.',
+          });
+          continue;
+        }
+        const parsed = new URL(fileMeta.downloadUrl);
+        if (parsed.protocol !== 'https:' || !ALLOWED_DOWNLOAD_HOSTS.has(parsed.hostname.toLowerCase())) {
+          throw Error(`Refused untrusted CurseForge CDN host: ${parsed.hostname}`);
+        }
+        onProgress({ phase: 'downloading', current: i + 1, total, message: `Downloading ${fileMeta.fileName}...` });
+        const dlRes = await fetcher(fileMeta.downloadUrl, { headers: { 'User-Agent': 'VoxelHelm/2.0.0' }, redirect: 'error', signal });
+        if (!dlRes.ok) throw Error(`Download failed for ${fileMeta.fileName}: HTTP ${dlRes.status}`);
+        const buf = Buffer.from(await dlRes.arrayBuffer());
+        const sha1 = Array.isArray(fileMeta.hashes) ? fileMeta.hashes.find((h) => h.algo === 1)?.value : null;
+        if (sha1) {
+          const actual = createHash('sha1').update(buf).digest('hex');
+          if (actual !== sha1.toLowerCase()) throw Error(`SHA-1 mismatch for ${fileMeta.fileName}`);
+        }
+        const modsDir = path.join(targetDir, 'mods');
+        await fs.mkdir(modsDir, { recursive: true });
+        const safeFile = path.basename(fileMeta.fileName);
+        await fs.writeFile(path.join(modsDir, safeFile), buf, { flush: true });
+        installedFiles.push(`mods/${safeFile}`);
+      }
+    }
+  }
+
+  return {
+    format: meta.format,
+    name: meta.name,
+    overridesExtracted,
+    installedFiles,
+    skippedClientOnly,
+    manualDownloads,
+  };
+}
+
+export async function migrateServerVersion(
+  serverDir,
+  { distribution, targetMinecraftVersion, createBackup = false, backupDestination = null, fetcher = fetch, signal } = {}
+) {
+  if (!serverDir || !path.isAbsolute(serverDir)) throw Error('Select a server folder first');
+  let backupResult = null;
+  if (createBackup && backupDestination) {
+    backupResult = await backup(serverDir, backupDestination);
+  }
+  const created = await createServerInstance({
+    targetDir: serverDir,
+    distribution,
+    minecraftVersion: targetMinecraftVersion,
+    eulaAccepted: false,
+    fetcher,
+    signal,
+  });
+  return { migrated: true, backup: backupResult, server: created };
 }
