@@ -30,7 +30,7 @@ export async function jarMetadata(file) {
  }
  return null;
 }
-export async function inspectServer(dir){
+export async function inspectServer(dir, { offline = false } = {}){
  const dirStat=await fs.lstat(dir);
  if(dirStat.isSymbolicLink()||!dirStat.isDirectory()) throw new Error('Symlinks are not supported: '+dir);
  const entries=await fs.readdir(dir,{withFileTypes:true}); const jars=entries.filter(e=>e.isFile()&&e.name.toLowerCase().endsWith('.jar')).map(e=>e.name);
@@ -56,7 +56,7 @@ export async function inspectServer(dir){
   if (override) findings.push({kind:'dependency-overrides',severity:'info',reason:'Fabric dependency overrides may change the declared requirements in this report.'});
  }
  findings.push(...items.filter(x=>x.error).map(x=>({kind:'unreadable',severity:'info',file:x.file,reason:x.error})));
- const environment=await detectEnvironment(dir);
+ const environment=offline?{evidence:[],conflicts:[],note:'Environment detection disabled for offline inspection.'}:await detectEnvironment(dir);
  for(const mod of fabric.filter(serverEligible)) {
   for(const [dependency,requirement] of Object.entries(mod.meta.depends||{})) {
    if(!['minecraft','java','fabricloader'].includes(dependency)) continue;
