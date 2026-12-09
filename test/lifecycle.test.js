@@ -723,9 +723,22 @@ test('desktop exposes authenticated retention and verified recovery jobs', async
   const backups = path.join(root, 'backups'), recovered = path.join(root, 'recovered');
   await Promise.all([fs.mkdir(home), fs.mkdir(source), fs.mkdir(backups), fs.mkdir(recovered)]);
   await fs.writeFile(path.join(source, 'world.dat'), 'recovery data');
+  await fs.mkdir(path.join(source, 'mods'));
+  await fs.writeFile(path.join(source, 'mods', 'bad.jar'), 'not a JAR');
   await backup(source, path.join(backups, 'snapshot'));
   const { call, url } = await startDesktop(t, { USERPROFILE: home, HOME: home });
   assert.equal((await call('select', { path: source })).status, 200);
+  assert.equal((await call('security-scan-start', { mode: 'osv' })).body.code, 'CONSENT_REQUIRED');
+  const scanStart = await call('security-scan-start', { mode: 'inventory' });
+  let scan;
+  const scanDeadline = Date.now() + 8000;
+  do {
+    scan = (await call('security-scan-status', { jobId: scanStart.body.result.jobId })).body.result;
+    if (scan.status !== 'running') break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  } while (Date.now() < scanDeadline);
+  assert.equal(scan.status, 'succeeded');
+  assert.equal(scan.result.files[0].status, 'unscannable');
   const memory = await call('jvm-memory-recommendation', { expectedPlayers: 10, modCount: 20 });
   assert.equal(memory.status, 200);
   assert.ok(['recommended', 'constrained', 'insufficient-headroom'].includes(memory.body.result.status));

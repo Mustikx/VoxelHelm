@@ -13,6 +13,7 @@ import { createBenchmarkStore } from './benchmark.js';
 import { createSparkSampler } from './spark.js';
 import { createBackupSchedule } from './scheduler.js';
 import { createDesktopBackupJobs } from './desktop-backup-jobs.js';
+import { createDesktopSecurityJobs } from './desktop-security-jobs.js';
 import { acquireServerLock } from './server-lock.js';
 import { readServerConfig, checkAdvisorySessionLock } from './world-lock.js';
 import { propertyTransactions } from './transactions.js';
@@ -175,6 +176,7 @@ function localBenchmarkIdentity() {
   const serverId = createHash('sha256').update(selected).digest('hex');
   return { serverId, principal: { id: 'local-owner', grants: [{ role: 'administrator', serverId }] } };
 }
+const securityJobs = createDesktopSecurityJobs({ selectedServer: () => selected });
 const schedule = createBackupSchedule(path.join(stateRoot, 'schedules'));
 const backupJobs = createDesktopBackupJobs({
   selectedServer: () => selected,
@@ -334,6 +336,8 @@ async function apiImpl(action, data) {
       appMemory: process.memoryUsage().rss,
     };
   }
+  if (action === 'security-scan-status') return securityJobs.status(data.jobId);
+  if (action === 'security-scan-cancel') return securityJobs.cancel(data.jobId);
   if (action === 'backup-recovery-status') return backupJobs.status(data.jobId);
   if (action === 'backup-recovery-cancel') return backupJobs.cancel(data.jobId);
   if (action === 'match-hash') return versionByHash(data.hash);
@@ -351,6 +355,7 @@ async function apiImpl(action, data) {
   }
   if (remoteActions.includes(action)) return remoteOperation(action, data);
   if (!selected) throw Error('Select a server folder first');
+  if (action === 'security-scan-start') return securityJobs.start(data);
   if (action === 'backup-retention-preview') return backupJobs.retention(data);
   if (action === 'backup-recovery-start') return backupJobs.start(data);
   if (action === 'jvm-memory-recommendation') return recommendJvmMemory(data, readHardwareMemory());
@@ -789,7 +794,7 @@ export const hasRunningServer = () =>
   !!child || serverState === 'starting' || serverState === 'running' || serverState === 'stopping' || mutationInProgress;
 export const getInterfaceLanguage = () => interfaceLanguage;
 export async function shutdownManagedServer({ timeoutMs = 5000 } = {}) {
-  await backupJobs.shutdown();
+  await Promise.all([backupJobs.shutdown(), securityJobs.shutdown()]);
   clearStopTimer();
   const proc = child;
   if (!proc) {
@@ -956,7 +961,7 @@ server.listen(0, '127.0.0.1', () => {
   }
 });
 
-server.once('close', () => { clearInterval(scheduleTimer); void backupJobs.shutdown(); });
+server.once('close', () => { clearInterval(scheduleTimer); void backupJobs.shutdown(); void securityJobs.shutdown(); });
 process.on('exit', () => {
   if (activeLock) activeLock.releaseSync();
 });
