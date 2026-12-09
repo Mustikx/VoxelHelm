@@ -693,3 +693,45 @@ test('inspectServer skips symlinked or junctioned mods and plugins directories',
   const report = await inspectServer(server);
   assert.equal(report.items.length, 0);
 });
+
+test('desktop exposes authenticated retention and verified recovery jobs', async t => {
+  const root = await makeTempDir(t, 'vh-desktop-recovery-');
+  const home = path.join(root, 'home'), source = path.join(root, 'server');
+  const backups = path.join(root, 'backups'), recovered = path.join(root, 'recovered');
+  await Promise.all([fs.mkdir(home), fs.mkdir(source), fs.mkdir(backups), fs.mkdir(recovered)]);
+  await fs.writeFile(path.join(source, 'world.dat'), 'recovery data');
+  await backup(source, path.join(backups, 'snapshot'));
+  const { call, url } = await startDesktop(t, { USERPROFILE: home, HOME: home });
+  assert.equal((await call('select', { path: source })).status, 200);
+  const preview = await call('backup-retention-preview', { root: backups, policy: { keepLast: 1, daily: 0, weekly: 0, monthly: 0 } });
+  assert.equal(preview.status, 200);
+  assert.equal(preview.body.result.keep[0].name, 'snapshot');
+  const input = { backupRoot: backups, recoveryRoot: recovered, snapshotName: 'snapshot', destinationName: 'restored' };
+  assert.equal((await call('backup-recovery-start', input)).body.code, 'CONFIRMATION_REQUIRED');
+  const rejected = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'content-type': 'application/json' }, body: JSON.stringify({ action: 'backup-recovery-start', data: { ...input, confirmed: true } }) });
+  assert.equal(rejected.status, 403);
+  const started = await call('backup-recovery-start', { ...input, confirmed: true });
+  assert.equal(started.status, 200);
+  const id = started.body.result.jobId;
+  let job;
+  const deadline = Date.now() + 8000;
+  do {
+    job = (await call('backup-recovery-status', { jobId: id })).body.result;
+    if (job.status !== 'running') break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  } while (Date.now() < deadline);
+  assert.equal(job.status, 'succeeded', JSON.stringify(job));
+  assert.equal(await fs.readFile(path.join(recovered, 'restored', 'world.dat'), 'utf8'), 'recovery data');
+  assert.equal(await fs.readFile(path.join(backups, 'snapshot', 'world.dat'), 'utf8'), 'recovery data');
+  assert.equal((await call('backup-recovery-cancel', { jobId: id })).body.code, 'NOT_RUNNING');
+  const repeated = await call('backup-recovery-start', { ...input, confirmed: true });
+  let repeatedJob;
+  do {
+    repeatedJob = (await call('backup-recovery-status', { jobId: repeated.body.result.jobId })).body.result;
+    if (repeatedJob.status !== 'running') break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  } while (Date.now() < deadline);
+  assert.equal(repeatedJob.status, 'failed');
+  assert.equal(repeatedJob.errorCode, 'EEXIST');
+  assert.equal(await fs.readFile(path.join(recovered, 'restored', 'world.dat'), 'utf8'), 'recovery data');
+});

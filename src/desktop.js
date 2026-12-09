@@ -10,6 +10,7 @@ import { getProcessUsage } from './metrics.js';
 import { assessServerHealth } from './health.js';
 import { createSparkSampler } from './spark.js';
 import { createBackupSchedule } from './scheduler.js';
+import { createDesktopBackupJobs } from './desktop-backup-jobs.js';
 import { acquireServerLock } from './server-lock.js';
 import { readServerConfig, checkAdvisorySessionLock } from './world-lock.js';
 import { propertyTransactions } from './transactions.js';
@@ -163,6 +164,15 @@ const legacyRoot = path.join(os.homedir(), '.mineserver-toolkit');
 const stateRoot = path.join(os.homedir(), '.voxelhelm');
 const migrationReady = migrateLegacyData(legacyRoot, stateRoot).catch(() => ({ migrated: false }));
 const schedule = createBackupSchedule(path.join(stateRoot, 'schedules'));
+const backupJobs = createDesktopBackupJobs({
+  selectedServer: () => selected,
+  serverRunning: () => !!child || ['starting', 'running', 'stopping'].includes(serverState),
+  acquireMutation() {
+    if (mutationInProgress) throw Error('Another server operation is in progress');
+    mutationInProgress = true;
+    return () => { mutationInProgress = false; };
+  },
+});
 const transactions = () => propertyTransactions(path.join(stateRoot, 'transactions'), selected);
 
 let pending = '';
@@ -312,6 +322,8 @@ async function apiImpl(action, data) {
       appMemory: process.memoryUsage().rss,
     };
   }
+  if (action === 'backup-recovery-status') return backupJobs.status(data.jobId);
+  if (action === 'backup-recovery-cancel') return backupJobs.cancel(data.jobId);
   if (action === 'match-hash') return versionByHash(data.hash);
   if (action === 'versions') return compatibleVersions(data.project, data.loader, data.minecraft);
   if (action === 'search') return searchModrinth(String(data.query || '').slice(0, 100));
@@ -327,6 +339,8 @@ async function apiImpl(action, data) {
   }
   if (remoteActions.includes(action)) return remoteOperation(action, data);
   if (!selected) throw Error('Select a server folder first');
+  if (action === 'backup-retention-preview') return backupJobs.retention(data);
+  if (action === 'backup-recovery-start') return backupJobs.start(data);
   if (action === 'inspect') return inspectServer(selected);
   if (action === 'tuning-preview') return tuningChange(selected, spark.read());
   if (action === 'tuning-apply') {
@@ -724,6 +738,7 @@ async function api(action, data) {
     'stop',
     'backup',
     'restore',
+    'backup-retention-preview',
     'property',
     'property-undo',
     'schedule-save',
@@ -759,6 +774,7 @@ export const hasRunningServer = () =>
   !!child || serverState === 'starting' || serverState === 'running' || serverState === 'stopping' || mutationInProgress;
 export const getInterfaceLanguage = () => interfaceLanguage;
 export async function shutdownManagedServer({ timeoutMs = 5000 } = {}) {
+  await backupJobs.shutdown();
   clearStopTimer();
   const proc = child;
   if (!proc) {
@@ -925,7 +941,7 @@ server.listen(0, '127.0.0.1', () => {
   }
 });
 
-server.once('close', () => clearInterval(scheduleTimer));
+server.once('close', () => { clearInterval(scheduleTimer); void backupJobs.shutdown(); });
 process.on('exit', () => {
   if (activeLock) activeLock.releaseSync();
 });
