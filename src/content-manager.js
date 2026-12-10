@@ -13,14 +13,13 @@ import {
   isClientOnlyModrinth,
   selectBestCompatibleVersion,
 } from './content-providers.js';
+import { withServerOperationLock } from './operation-lock.js';
 
 const MANIFEST_FILENAME = '.voxelhelm-content.json';
 const MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024; // 256 MiB per file
 const MAX_BATCH_BYTES = 1024 * 1024 * 1024; // 1 GiB per batch
 const MAX_DEP_DEPTH = 4;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
-
-const activeServerOps = new Set();
 
 export function assertSafeFilename(name) {
   if (
@@ -564,13 +563,18 @@ export async function executeContentPlan(
     backupDestination = null,
     stateRoot = null,
     serverRunning = false,
+    isServerRunning = null,
+    isAuthorized = null,
     fetcher = fetch,
     signal,
     onProgress = () => {},
   } = {}
 ) {
-  if (serverRunning) {
+  if (serverRunning || isServerRunning?.()) {
     throw Error('Stop the managed server before installing or updating content');
+  }
+  if (isAuthorized && !isAuthorized()) {
+    throw Error('Session authorization is invalid; installation refused');
   }
   if (!serverDir || !plan || !Array.isArray(plan.actions)) {
     throw Error('Invalid content execution plan');
@@ -582,13 +586,7 @@ export async function executeContentPlan(
     return { installed: [], backup: null, rolledBack: false };
   }
 
-  const lockKey = path.resolve(serverDir).toLowerCase();
-  if (activeServerOps.has(lockKey)) {
-    throw Error('Another content operation is already in progress for this server');
-  }
-  activeServerOps.add(lockKey);
-
-  try {
+  return withServerOperationLock(serverDir, 'content-install', async () => {
     // Revalidate server context hasn't drifted since planning
     if (plan.contextHash) {
       const currentContext = await detectServerContext(serverDir);
@@ -652,7 +650,26 @@ export async function executeContentPlan(
         if (totalDownloadedBytes > MAX_BATCH_BYTES) {
           throw Error('Batch download exceeds 1 GiB safety limit');
         }
-        stagedItems.push({ ...item, safeFile, stagedFile, verifiedTargetDir, verifiedTargetPath });
+        stagedItems.push({ ...item, safeFile, subSegs, stagedFile, verifiedTargetDir, verifiedTargetPath });
+      }
+
+      // Immediate Pre-Promotion Revalidation (state, authorization, context, and paths)
+      if (isServerRunning?.()) {
+        throw Error('Managed server started during staging; promotion aborted');
+      }
+      if (isAuthorized && !isAuthorized()) {
+        throw Error('Session authorization changed during staging; promotion aborted');
+      }
+      if (plan.contextHash) {
+        const prePromoteContext = await detectServerContext(serverDir);
+        if (contextFingerprint(prePromoteContext) !== plan.contextHash) {
+          throw Error('Server configuration changed during staging; promotion aborted');
+        }
+      }
+      for (const item of stagedItems) {
+        const revalidatedDir = await assertSafeServerSubdir(serverDir, item.subSegs);
+        item.verifiedTargetDir = revalidatedDir;
+        item.verifiedTargetPath = path.join(revalidatedDir, item.safeFile);
       }
 
       // Phase 2: Atomic promotion into production
@@ -756,9 +773,7 @@ export async function executeContentPlan(
       wrapped.rolledBack = true;
       throw wrapped;
     }
-  } finally {
-    activeServerOps.delete(lockKey);
-  }
+  });
 }
 
 export async function listInstalledContent(serverDir) {
@@ -812,49 +827,53 @@ export async function listInstalledContent(serverDir) {
 
 export async function toggleContentEnabled(serverDir, contentType, filename, enabled, { serverRunning = false } = {}) {
   if (serverRunning) throw Error('Stop the managed server before toggling content');
-  const context = await detectServerContext(serverDir);
-  const dir = await assertSafeServerSubdir(serverDir, contentSubSegments(contentType, context.levelName));
-  const safe = assertSafeFilename(filename);
-  const currentPath = path.join(dir, safe);
-  const st = await fs.lstat(currentPath);
-  if (st.isSymbolicLink() || !st.isFile()) throw Error('Expected a regular content file');
+  return withServerOperationLock(serverDir, 'content-toggle', async () => {
+    const context = await detectServerContext(serverDir);
+    const dir = await assertSafeServerSubdir(serverDir, contentSubSegments(contentType, context.levelName));
+    const safe = assertSafeFilename(filename);
+    const currentPath = path.join(dir, safe);
+    const st = await fs.lstat(currentPath);
+    if (st.isSymbolicLink() || !st.isFile()) throw Error('Expected a regular content file');
 
-  const currentlyDisabled = safe.endsWith('.disabled');
-  if (Boolean(enabled) === !currentlyDisabled) {
-    return { filename: safe, enabled: Boolean(enabled) };
-  }
+    const currentlyDisabled = safe.endsWith('.disabled');
+    if (Boolean(enabled) === !currentlyDisabled) {
+      return { filename: safe, enabled: Boolean(enabled) };
+    }
 
-  const nextName = enabled ? safe.slice(0, -'.disabled'.length) : `${safe}.disabled`;
-  const nextPath = path.join(dir, assertSafeFilename(nextName));
-  await fs.rename(currentPath, nextPath);
+    const nextName = enabled ? safe.slice(0, -'.disabled'.length) : `${safe}.disabled`;
+    const nextPath = path.join(dir, assertSafeFilename(nextName));
+    await fs.rename(currentPath, nextPath);
 
-  const manifest = await readContentManifest(serverDir);
-  const baseName = enabled ? nextName : safe;
-  const entry = manifest.items.find((m) => m.filename.toLowerCase() === baseName.toLowerCase());
-  if (entry) {
-    entry.enabled = Boolean(enabled);
-    await writeContentManifest(serverDir, manifest);
-  }
-  return { filename: nextName, enabled: Boolean(enabled) };
+    const manifest = await readContentManifest(serverDir);
+    const baseName = enabled ? nextName : safe;
+    const entry = manifest.items.find((m) => m.filename.toLowerCase() === baseName.toLowerCase());
+    if (entry) {
+      entry.enabled = Boolean(enabled);
+      await writeContentManifest(serverDir, manifest);
+    }
+    return { filename: nextName, enabled: Boolean(enabled) };
+  });
 }
 
 export async function removeContent(serverDir, contentType, filename, { confirmed = false, serverRunning = false } = {}) {
   if (serverRunning) throw Error('Stop the managed server before removing content');
   if (confirmed !== true) throw Error('Explicit confirmation is required to remove content');
-  const context = await detectServerContext(serverDir);
-  const dir = await assertSafeServerSubdir(serverDir, contentSubSegments(contentType, context.levelName));
-  const safe = assertSafeFilename(filename);
-  const targetPath = path.join(dir, safe);
-  const st = await fs.lstat(targetPath);
-  if (st.isSymbolicLink() || !st.isFile()) throw Error('Expected a regular content file');
+  return withServerOperationLock(serverDir, 'content-remove', async () => {
+    const context = await detectServerContext(serverDir);
+    const dir = await assertSafeServerSubdir(serverDir, contentSubSegments(contentType, context.levelName));
+    const safe = assertSafeFilename(filename);
+    const targetPath = path.join(dir, safe);
+    const st = await fs.lstat(targetPath);
+    if (st.isSymbolicLink() || !st.isFile()) throw Error('Expected a regular content file');
 
-  await fs.rm(targetPath);
+    await fs.rm(targetPath);
 
-  const manifest = await readContentManifest(serverDir);
-  const baseName = safe.endsWith('.disabled') ? safe.slice(0, -'.disabled'.length) : safe;
-  manifest.items = manifest.items.filter((m) => m.filename.toLowerCase() !== baseName.toLowerCase());
-  await writeContentManifest(serverDir, manifest);
-  return { removed: safe };
+    const manifest = await readContentManifest(serverDir);
+    const baseName = safe.endsWith('.disabled') ? safe.slice(0, -'.disabled'.length) : safe;
+    manifest.items = manifest.items.filter((m) => m.filename.toLowerCase() !== baseName.toLowerCase());
+    await writeContentManifest(serverDir, manifest);
+    return { removed: safe };
+  });
 }
 
 export async function pinContent(serverDir, filename, pinned) {

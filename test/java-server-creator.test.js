@@ -25,18 +25,28 @@ test('createServerInstance downloads Paper JAR with SHA-256 verification and nev
 
     const mockFetch = async (url) => {
       const u = String(url);
-      if (u === 'https://api.papermc.io/v2/projects/paper') {
-        return new Response(JSON.stringify({ versions: ['1.21.1', '1.21.4'] }), { status: 200 });
+      if (u === 'https://fill.papermc.io/v3/projects/paper') {
+        return new Response(JSON.stringify({ versions: { '1.21': ['1.21.4', '1.21.1'] } }), { status: 200 });
       }
-      if (u === 'https://api.papermc.io/v2/projects/paper/versions/1.21.4/builds') {
+      if (u === 'https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds') {
         return new Response(
-          JSON.stringify({
-            builds: [{ build: 120, downloads: { application: { name: 'paper-1.21.4-120.jar', sha256 } } }],
-          }),
+          JSON.stringify([
+            {
+              id: 120,
+              channel: 'STABLE',
+              downloads: {
+                'server:default': {
+                  name: 'paper-1.21.4-120.jar',
+                  checksums: { sha256 },
+                  url: 'https://fill-data.papermc.io/v1/objects/abc/paper-1.21.4-120.jar',
+                },
+              },
+            },
+          ]),
           { status: 200 }
         );
       }
-      if (u === 'https://api.papermc.io/v2/projects/paper/versions/1.21.4/builds/120/downloads/paper-1.21.4-120.jar') {
+      if (u === 'https://fill-data.papermc.io/v1/objects/abc/paper-1.21.4-120.jar') {
         return new Response(jarBytes, { status: 200 });
       }
       throw Error('Unexpected URL: ' + u);

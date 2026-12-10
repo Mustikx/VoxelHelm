@@ -67,6 +67,8 @@ export function createExperienceRouter({
   getSelected,
   getChild,
   getSessionId = () => 'default-session',
+  configureRemoteListener = async () => ({ listening: false }),
+  getRemoteListenerStatus = () => ({ listening: false, optedIn: false, host: '127.0.0.1', port: 0 }),
   onWakeServer,
   onIdleSleepServer,
   sendServerCommand,
@@ -85,7 +87,10 @@ export function createExperienceRouter({
       if (typeof onIdleSleepServer === 'function') {
         await onIdleSleepServer();
       }
-      if (!getChild() && getSelected()) {
+      if (getChild()) {
+        throw Error('Managed server did not exit before enabling sleep proxy');
+      }
+      if (getSelected()) {
         if (sleepProxy) await sleepProxy.stop();
         sleepProxy = createSleepWakeProxy({
           port,
@@ -165,9 +170,21 @@ export function createExperienceRouter({
     }
   }
 
+  function syncDiscordPolling() {
+    const st = discord.status();
+    if (st.enabled && st.hasBotToken && st.channelId && getChild() && typeof sendServerCommand === 'function') {
+      discord.startPolling(async (msg) => {
+        if (getChild()) await sendServerCommand(msg.command);
+      });
+    } else {
+      discord.stopPolling();
+    }
+  }
+
   async function onServerStateChange(state, detail = '') {
     idleMonitor.setServerRunning(state === 'running' || state === 'starting');
     await ensureDiscordLoaded();
+    syncDiscordPolling();
     const st = discord.status();
     if (!st.enabled) return;
     if (state === 'running' && st.notifyEvents?.start) {
@@ -201,25 +218,40 @@ export function createExperienceRouter({
       return saveSettings(data);
     }
 
-    // Remote Web Dashboard (opt-in + token rotation)
+    // Remote Web Dashboard (opt-in + actual listener + token rotation)
     if (action === 'remote-dashboard-status') {
       const s = await loadSettings();
       return {
         optedIn: Boolean(s.remoteDashboardOptIn),
         bindHost: s.remoteDashboardOptIn ? (s.remoteDashboardBind || '127.0.0.1') : '127.0.0.1',
         hasToken: Boolean(s.remoteDashboardToken),
+        listener: getRemoteListenerStatus(),
       };
     }
     if (action === 'remote-dashboard-configure') {
+      const s = await loadSettings();
       const optedIn = Boolean(data.optedIn);
-      const token = data.rotateToken || !optedIn ? (optedIn ? randomBytes(24).toString('hex') : '') : undefined;
+      let remoteToken = s.remoteDashboardToken || '';
+      let issuedToken = null;
+      if (optedIn && (data.rotateToken || !remoteToken)) {
+        remoteToken = randomBytes(24).toString('hex');
+        issuedToken = remoteToken;
+      } else if (!optedIn) {
+        remoteToken = '';
+      }
       const patch = {
         remoteDashboardOptIn: optedIn,
         remoteDashboardBind: optedIn && data.allowLan ? '0.0.0.0' : '127.0.0.1',
+        remoteDashboardToken: remoteToken,
       };
-      if (token !== undefined) patch.remoteDashboardToken = token;
+      const listener = await configureRemoteListener({
+        optedIn,
+        allowLan: Boolean(data.allowLan),
+        port: data.port || 0,
+        remoteToken,
+      });
       const saved = await saveSettings(patch);
-      return { ...saved, issuedToken: token || null };
+      return { ...saved, listener, issuedToken };
     }
 
     // --- A. Content Center ---
@@ -289,10 +321,12 @@ export function createExperienceRouter({
       return inspectModpackArchive(data.archivePath);
     }
     if (action === 'modpack-install') {
+      if (running) throw Error('Stop the managed server before installing a modpack');
       const apiKey = await getCurseForgeKey(data);
       return installModpack(data.archivePath, data.targetDir, {
         curseforgeApiKey: apiKey,
         installLoader: data.installLoader !== false,
+        serverRunning: running,
       });
     }
     if (action === 'docker-status') {
@@ -315,6 +349,7 @@ export function createExperienceRouter({
     if (action === 'discord-save') {
       const res = await discord.saveConfig(data);
       discordConfigLoaded = true;
+      syncDiscordPolling();
       return res;
     }
     if (action === 'discord-test') {
@@ -432,6 +467,8 @@ export function createExperienceRouter({
         backupDestination: data.backupDestination || null,
         stateRoot,
         serverRunning: running,
+        isServerRunning: () => Boolean(getChild()),
+        isAuthorized: () => stored.sessionId === String(getSessionId() || ''),
         signal: controller.signal,
         onProgress: (p) => {
           op.progress = p;

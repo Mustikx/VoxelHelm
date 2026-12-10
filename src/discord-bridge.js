@@ -2,6 +2,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 const MAX_MESSAGE_LEN = 1800;
+const RATE_WINDOW_MS = 10_000;
+const RATE_MAX_MESSAGES = 5;
 
 function sanitizeMinecraftChat(text) {
   return String(text || '')
@@ -32,15 +34,22 @@ export function createDiscordBridge(stateRoot) {
     webhookUrl: '',
     botToken: '',
     channelId: '',
+    allowedUserIds: [],
     notifyEvents: { start: true, stop: true, crash: true, chat: true, playerJoinLeave: true },
   };
   let lastMessageId = null;
+  let pollTimer = null;
+  const recentForwardTimestamps = [];
 
   async function loadConfig() {
     if (!configPath) return config;
     try {
       const raw = JSON.parse(await fs.readFile(configPath, 'utf8'));
-      config = { ...config, ...raw };
+      config = {
+        ...config,
+        ...raw,
+        allowedUserIds: Array.isArray(raw?.allowedUserIds) ? raw.allowedUserIds.filter((id) => /^\d{15,25}$/.test(String(id))) : [],
+      };
     } catch {}
     return config;
   }
@@ -49,11 +58,16 @@ export function createDiscordBridge(stateRoot) {
     if (next.webhookUrl && !/^https:\/\/(?:discord\.com|discordapp\.com)\/api\/webhooks\//.test(next.webhookUrl)) {
       throw Error('Invalid Discord webhook URL');
     }
+    const allowedUserIds = Array.isArray(next.allowedUserIds)
+      ? next.allowedUserIds.map(String).filter((id) => /^\d{15,25}$/.test(id))
+      : config.allowedUserIds;
+
     config = {
       enabled: Boolean(next.enabled),
       webhookUrl: typeof next.webhookUrl === 'string' ? next.webhookUrl.trim() : config.webhookUrl,
       botToken: typeof next.botToken === 'string' ? next.botToken.trim() : config.botToken,
       channelId: typeof next.channelId === 'string' ? next.channelId.trim() : config.channelId,
+      allowedUserIds,
       notifyEvents: { ...config.notifyEvents, ...(next.notifyEvents || {}) },
     };
     if (configPath) {
@@ -69,6 +83,8 @@ export function createDiscordBridge(stateRoot) {
       hasWebhook: Boolean(config.webhookUrl),
       hasBotToken: Boolean(config.botToken),
       channelId: config.channelId || '',
+      allowedUserIds: config.allowedUserIds,
+      polling: Boolean(pollTimer),
       notifyEvents: config.notifyEvents,
     };
   }
@@ -107,6 +123,16 @@ export function createDiscordBridge(stateRoot) {
     return { sent: false, reason: 'not-configured' };
   }
 
+  function allowRateLimited() {
+    const now = Date.now();
+    while (recentForwardTimestamps.length > 0 && now - recentForwardTimestamps[0] > RATE_WINDOW_MS) {
+      recentForwardTimestamps.shift();
+    }
+    if (recentForwardTimestamps.length >= RATE_MAX_MESSAGES) return false;
+    recentForwardTimestamps.push(now);
+    return true;
+  }
+
   async function pollIncomingMessages({ fetcher = fetch } = {}) {
     if (!config.enabled || !config.botToken || !/^\d{15,25}$/.test(config.channelId)) {
       return [];
@@ -125,14 +151,52 @@ export function createDiscordBridge(stateRoot) {
 
     const ordered = [...msgs].reverse();
     lastMessageId = ordered[ordered.length - 1].id;
-    return ordered
-      .filter((m) => !m.author?.bot && typeof m.content === 'string' && m.content.trim())
-      .map((m) => ({
+
+    const results = [];
+    for (const m of ordered) {
+      if (m.author?.bot || typeof m.content !== 'string' || !m.content.trim()) continue;
+      if (config.allowedUserIds.length > 0 && !config.allowedUserIds.includes(String(m.author?.id || ''))) {
+        continue;
+      }
+      if (!allowRateLimited()) break;
+      const author = sanitizeMinecraftChat(m.author?.username || 'Discord');
+      const content = sanitizeMinecraftChat(m.content);
+      if (!content) continue;
+      results.push({
         id: m.id,
-        author: sanitizeMinecraftChat(m.author?.username || 'Discord'),
-        content: sanitizeMinecraftChat(m.content),
-        command: `say [Discord] <${sanitizeMinecraftChat(m.author?.username || 'Discord')}> ${sanitizeMinecraftChat(m.content)}`,
-      }));
+        authorId: String(m.author?.id || ''),
+        author,
+        content,
+        command: `say [Discord] <${author}> ${content}`,
+      });
+    }
+    return results;
+  }
+
+  function stopPolling() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function startPolling(onMessage, { intervalMs = 5000, fetcher = fetch } = {}) {
+    stopPolling();
+    if (!config.enabled || !config.botToken || !/^\d{15,25}$/.test(config.channelId) || typeof onMessage !== 'function') {
+      return false;
+    }
+    pollTimer = setInterval(async () => {
+      try {
+        const msgs = await pollIncomingMessages({ fetcher });
+        for (const msg of msgs) {
+          await onMessage(msg);
+        }
+      } catch {
+        // Ignore transient poll errors cleanly
+      }
+    }, Math.max(1000, Number(intervalMs) || 5000));
+    pollTimer.unref?.();
+    return true;
   }
 
   return {
@@ -141,5 +205,7 @@ export function createDiscordBridge(stateRoot) {
     status: publicStatus,
     sendNotification,
     pollIncomingMessages,
+    startPolling,
+    stopPolling,
   };
 }

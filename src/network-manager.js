@@ -123,6 +123,7 @@ function buildSlpStatusPacket(motd = 'Server is sleeping. Connect to wake!') {
 export function createSleepWakeProxy({ port = 25565, host = '0.0.0.0', motd, onWake }) {
   let server = null;
   let active = false;
+  const openSockets = new Set();
 
   return {
     status() {
@@ -131,6 +132,8 @@ export function createSleepWakeProxy({ port = 25565, host = '0.0.0.0', motd, onW
     async start() {
       if (active) return { active, port, host };
       server = net.createServer((socket) => {
+        openSockets.add(socket);
+        socket.once('close', () => openSockets.delete(socket));
         socket.setTimeout(5000);
         socket.once('data', (chunk) => {
           // Parse Handshake packet: [length][packetId=0x00][protocol][hostLen][host][port][nextState]
@@ -181,6 +184,10 @@ export function createSleepWakeProxy({ port = 25565, host = '0.0.0.0', motd, onW
         active = false;
         return { active: false };
       }
+      for (const s of openSockets) {
+        s.destroy();
+      }
+      openSockets.clear();
       await new Promise((resolve) => server.close(() => resolve()));
       server = null;
       active = false;

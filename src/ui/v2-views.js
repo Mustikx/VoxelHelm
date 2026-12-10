@@ -24,7 +24,7 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
   if (modsPage && !document.getElementById('v2ContentCenter')) {
     const ccRoot = el('div', { id: 'v2ContentCenter', className: 'section-block' });
     const title = el('h2', { 'data-i': 'v2ContentTitle', text: t('v2ContentTitle') });
-    const ctxBanner = el('div', { className: 'muted', text: 'Select a server folder to auto-detect loader and Minecraft version.' });
+    const ctxBanner = el('div', { className: 'muted', 'data-i': 'v2SelectServerPrompt', text: t('v2SelectServerPrompt') });
 
     const providerSelect = el('select', { 'aria-label': 'Provider' }, [
       el('option', { value: 'all', text: 'All Providers' }),
@@ -143,7 +143,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
         const changelogOut = el('pre', { className: 'confirm-detail', text: '' });
         const changelogBtn = el('button', {
           type: 'button',
-          text: 'Load Changelog',
+          'data-i': 'v2LoadChangelogBtn',
+          text: t('v2LoadChangelogBtn'),
           onClick: () =>
             run(async () => {
               const res = await api('content-changelog', {
@@ -157,7 +158,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
         const installSelectedVerBtn = el('button', {
           type: 'button',
           className: 'primary',
-          text: 'Install Selected Version',
+          'data-i': 'v2InstallSelectedVerBtn',
+          text: t('v2InstallSelectedVerBtn'),
           onClick: () =>
             run(() =>
               executeRequests([
@@ -210,13 +212,15 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
             : null;
           const detailsBtn = el('button', {
             type: 'button',
-            text: 'Details & Versions',
+            'data-i': 'v2DetailsBtn',
+            text: t('v2DetailsBtn'),
             onClick: () => showProjectDetails(item),
           });
           const installBtn = el('button', {
             type: 'button',
             className: 'primary',
-            text: 'Preview & Install',
+            'data-i': 'v2PreviewInstallBtn',
+            text: t('v2PreviewInstallBtn'),
             onClick: () => run(() => executeRequests([{ provider: item.provider, projectId: item.id, contentType: typeSelect.value }])),
           });
           nodes.push(
@@ -233,7 +237,7 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
             ])
           );
         }
-        if (nodes.length === 0) nodes.push(el('p', { className: 'muted', text: 'No matching content found.' }));
+        if (nodes.length === 0) nodes.push(el('p', { className: 'muted', 'data-i': 'v2NoContentFound', text: t('v2NoContentFound') }));
         resultsBox.replaceChildren(...nodes);
       }, searchBtn);
     }
@@ -245,7 +249,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
           const btns = [
             el('button', {
               type: 'button',
-              text: item.enabled ? 'Disable' : 'Enable',
+              'data-i': item.enabled ? 'v2DisableBtn' : 'v2EnableBtn',
+              text: t(item.enabled ? 'v2DisableBtn' : 'v2EnableBtn'),
               onClick: () =>
                 run(async () => {
                   await api('content-toggle', { contentType: item.contentType, filename: item.filename, enabled: !item.enabled });
@@ -257,7 +262,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
             btns.push(
               el('button', {
                 type: 'button',
-                text: item.pinned ? 'Unpin' : 'Pin',
+                'data-i': item.pinned ? 'v2UnpinBtn' : 'v2PinBtn',
+                text: t(item.pinned ? 'v2UnpinBtn' : 'v2PinBtn'),
                 onClick: () =>
                   run(async () => {
                     await api('content-pin', { filename: item.filename, pinned: !item.pinned });
@@ -269,7 +275,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
             btns.push(
               el('button', {
                 type: 'button',
-                text: 'Identify Hash',
+                'data-i': 'v2IdentifyHashBtn',
+                text: t('v2IdentifyHashBtn'),
                 onClick: () =>
                   run(async () => {
                     const idRes = await api('content-identify', { contentType: item.contentType, filename: item.filename });
@@ -281,7 +288,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
           btns.push(
             el('button', {
               type: 'button',
-              text: 'Remove',
+              'data-i': 'v2RemoveBtn',
+              text: t('v2RemoveBtn'),
               onClick: () =>
                 run(async () => {
                   const ok = await confirmAction('Remove Content', `Delete ${item.filename}?`);
@@ -300,8 +308,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
           ]);
         });
         installedBox.replaceChildren(
-          el('h3', { text: 'Installed Content' }),
-          ...(nodes.length ? nodes : [el('p', { className: 'muted', text: 'No installed content detected.' })])
+          el('h3', { 'data-i': 'v2InstalledContentHeading', text: t('v2InstalledContentHeading') }),
+          ...(nodes.length ? nodes : [el('p', { className: 'muted', 'data-i': 'v2NoInstalledContent', text: t('v2NoInstalledContent') })])
         );
       }, installedBtn);
     }
@@ -337,7 +345,7 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
   // 2. Servers (One-click creation, templates, import, migration, Java)
   const serversMount = document.getElementById('v2ServersMount');
   if (serversMount) {
-    const dirInput = el('input', { type: 'text', placeholder: 'Target server folder (absolute path)' });
+    const dirInput = el('input', { type: 'text', 'data-placeholder': 'v2TargetDirPlaceholder', placeholder: t('v2TargetDirPlaceholder') });
     const distSelect = el('select', { 'aria-label': 'Distribution' }, [
       el('option', { value: 'paper', text: 'Paper' }),
       el('option', { value: 'vanilla', text: 'Vanilla' }),
@@ -352,14 +360,15 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
       el('option', { value: 'spigot', text: 'Spigot (Guide)' }),
       el('option', { value: 'bedrock', text: 'Bedrock (Guide)' }),
     ]);
-    const mcInput = el('input', { type: 'text', placeholder: 'Minecraft version (e.g. 1.21.4)' });
+    const mcInput = el('input', { type: 'text', 'data-placeholder': 'v2McVersionPlaceholder', placeholder: t('v2McVersionPlaceholder') });
     const eulaCheck = el('input', { type: 'checkbox', id: 'v2CreateEula' });
-    const eulaLabel = el('label', { for: 'v2CreateEula', text: 'I explicitly accept the Minecraft EULA (never auto-accepted)' });
+    const eulaLabel = el('label', { for: 'v2CreateEula', 'data-i': 'v2EulaAcceptLabel', text: t('v2EulaAcceptLabel') });
 
     const createBtn = el('button', {
       type: 'button',
       className: 'primary',
-      text: 'Create Server',
+      'data-i': 'v2CreateServerBtn',
+      text: t('v2CreateServerBtn'),
       onClick: () =>
         run(async () => {
           const res = await api('server-create', {
@@ -372,10 +381,11 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
         }),
     });
 
-    const importSrcInput = el('input', { type: 'text', placeholder: 'Existing server folder to import/migrate' });
+    const importSrcInput = el('input', { type: 'text', 'data-placeholder': 'v2ImportDirPlaceholder', placeholder: t('v2ImportDirPlaceholder') });
     const importBtn = el('button', {
       type: 'button',
-      text: 'Import Server',
+      'data-i': 'v2ImportServerBtn',
+      text: t('v2ImportServerBtn'),
       onClick: () =>
         run(async () => {
           const res = await api('server-import', {
@@ -388,7 +398,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     });
     const migrateBtn = el('button', {
       type: 'button',
-      text: 'Migrate Selected Server Version',
+      'data-i': 'v2MigrateServerBtn',
+      text: t('v2MigrateServerBtn'),
       onClick: () =>
         run(async () => {
           const ok = await confirmAction('Migrate Server Version', `Migrate selected server to ${distSelect.value} ${mcInput.value || 'latest'}?`);
@@ -404,7 +415,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     const tplSelect = el('select', { 'aria-label': 'Server Template' });
     const loadTplBtn = el('button', {
       type: 'button',
-      text: 'Load Templates',
+      'data-i': 'v2LoadTemplatesBtn',
+      text: t('v2LoadTemplatesBtn'),
       onClick: () =>
         run(async () => {
           const list = await api('templates-list');
@@ -415,7 +427,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     });
     const applyTplBtn = el('button', {
       type: 'button',
-      text: 'Apply Template',
+      'data-i': 'v2ApplyTemplateBtn',
+      text: t('v2ApplyTemplateBtn'),
       onClick: () => {
         const [d, v] = String(tplSelect.value || '').split('|');
         if (d) distSelect.value = d;
@@ -424,7 +437,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     });
     const saveTplBtn = el('button', {
       type: 'button',
-      text: 'Save Current as Template',
+      'data-i': 'v2SaveTemplateBtn',
+      text: t('v2SaveTemplateBtn'),
       onClick: () =>
         run(async () => {
           const saved = await api('templates-save', {
@@ -439,7 +453,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     const javaSelect = el('select', { 'aria-label': 'Java Runtime' });
     const javaBtn = el('button', {
       type: 'button',
-      text: 'Scan Java Runtimes',
+      'data-i': 'v2ScanJavaBtn',
+      text: t('v2ScanJavaBtn'),
       onClick: () =>
         run(async () => {
           const res = await api('java-discover', { minecraftVersion: mcInput.value });
@@ -451,7 +466,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     });
     const javaUseBtn = el('button', {
       type: 'button',
-      text: 'Use Selected Java for Server',
+      'data-i': 'v2UseJavaBtn',
+      text: t('v2UseJavaBtn'),
       onClick: () =>
         run(async () => {
           if (!javaSelect.value) throw Error('Scan and select a Java runtime first');
@@ -461,7 +477,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     });
     const javaInstallBtn = el('button', {
       type: 'button',
-      text: 'Auto-Install Temurin Java 21',
+      'data-i': 'v2InstallJavaBtn',
+      text: t('v2InstallJavaBtn'),
       onClick: () =>
         run(async () => {
           const res = await api('java-install', { major: 21 });
@@ -486,9 +503,9 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
   if (filesMount) {
     let currentRel = '';
     const pathLabel = el('strong', { text: '/' });
-    const entryNameInput = el('input', { type: 'text', placeholder: 'New file/folder or target name' });
+    const entryNameInput = el('input', { type: 'text', 'data-placeholder': 'v2EntryNamePlaceholder', placeholder: t('v2EntryNamePlaceholder') });
     const listBox = el('div', { className: 'v2-list' });
-    const editorArea = el('textarea', { rows: '14', style: 'width:100%;font-family:monospace;', placeholder: 'Select an editable file...' });
+    const editorArea = el('textarea', { rows: '14', style: 'width:100%;font-family:monospace;', 'data-placeholder': 'v2FileEditorPlaceholder', placeholder: t('v2FileEditorPlaceholder') });
     let editingPath = null;
 
     async function loadDir(rel = '') {
@@ -533,10 +550,11 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
       });
     }
 
-    const refreshBtn = el('button', { type: 'button', text: 'Open Server Root', onClick: () => loadDir('') });
+    const refreshBtn = el('button', { type: 'button', 'data-i': 'v2FilesRootBtn', text: t('v2FilesRootBtn'), onClick: () => loadDir('') });
     const newFileBtn = el('button', {
       type: 'button',
-      text: 'New File',
+      'data-i': 'v2FilesNewFileBtn',
+      text: t('v2FilesNewFileBtn'),
       onClick: () =>
         run(async () => {
           const rel = currentRel ? `${currentRel}/${entryNameInput.value}` : entryNameInput.value;
@@ -546,7 +564,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     });
     const newDirBtn = el('button', {
       type: 'button',
-      text: 'New Folder',
+      'data-i': 'v2FilesNewDirBtn',
+      text: t('v2FilesNewDirBtn'),
       onClick: () =>
         run(async () => {
           const rel = currentRel ? `${currentRel}/${entryNameInput.value}` : entryNameInput.value;
@@ -557,7 +576,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     const saveBtn = el('button', {
       type: 'button',
       className: 'primary',
-      text: 'Save File',
+      'data-i': 'v2FilesSaveBtn',
+      text: t('v2FilesSaveBtn'),
       onClick: () =>
         run(async () => {
           if (!editingPath) return;
@@ -578,7 +598,7 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
   const playersMount = document.getElementById('v2PlayersMount');
   if (playersMount) {
     const outBox = el('div', { className: 'v2-list' });
-    const nameInput = el('input', { type: 'text', placeholder: 'Player name' });
+    const nameInput = el('input', { type: 'text', 'data-placeholder': 'v2PlayerNamePlaceholder', placeholder: t('v2PlayerNamePlaceholder') });
     async function loadPlayersList() {
       await run(async () => {
         const res = await api('players-list');
@@ -621,10 +641,11 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
         outBox.replaceChildren(...(rows.length ? rows : [el('p', { className: 'muted', text: 'No players found.' })]));
       });
     }
-    const refreshBtn = el('button', { type: 'button', className: 'primary', text: 'Load Players', onClick: loadPlayersList });
+    const refreshBtn = el('button', { type: 'button', className: 'primary', 'data-i': 'v2PlayersLoadBtn', text: t('v2PlayersLoadBtn'), onClick: loadPlayersList });
     const wlAddBtn = el('button', {
       type: 'button',
-      text: 'Add Whitelist',
+      'data-i': 'v2AddWhitelistBtn',
+      text: t('v2AddWhitelistBtn'),
       onClick: () => run(async () => {
         await api('players-mutate', { listType: 'whitelist', op: 'add', name: nameInput.value });
         await loadPlayersList();
@@ -632,7 +653,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     });
     const banAddBtn = el('button', {
       type: 'button',
-      text: 'Ban Player',
+      'data-i': 'v2BanPlayerBtn',
+      text: t('v2BanPlayerBtn'),
       onClick: () => run(async () => {
         const ok = await confirmAction('Ban Player', `Ban ${nameInput.value}?`);
         if (!ok) return;
@@ -651,7 +673,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     const loadBtn = el('button', {
       type: 'button',
       className: 'primary',
-      text: 'Inspect Worlds',
+      'data-i': 'v2WorldsInspectBtn',
+      text: t('v2WorldsInspectBtn'),
       onClick: () =>
         run(async () => {
           const worlds = await api('worlds-list');
@@ -727,7 +750,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     });
     const proxyBtn = el('button', {
       type: 'button',
-      text: 'Inspect Velocity/BungeeCord',
+      'data-i': 'v2ProxyInspectBtn',
+      text: t('v2ProxyInspectBtn'),
       onClick: () =>
         run(async () => {
           const p = await api('proxy-inspect');
@@ -738,18 +762,21 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     const backendAddr = el('input', { type: 'text', placeholder: 'Backend addr (e.g. 127.0.0.1:25566)' });
     const proxyAddBtn = el('button', {
       type: 'button',
-      text: 'Add Proxy Backend',
+      'data-i': 'v2ProxyAddBtn',
+      text: t('v2ProxyAddBtn'),
       onClick: () => run(() => api('proxy-upsert', { name: backendName.value, address: backendAddr.value })),
     });
     const playitOptIn = el('input', { type: 'checkbox', id: 'v2PlayitOptIn' });
     const playitStartBtn = el('button', {
       type: 'button',
-      text: 'Start playit.gg (Opt-In)',
+      'data-i': 'v2PlayitStartBtn',
+      text: t('v2PlayitStartBtn'),
       onClick: () => run(() => api('playit-start', { optedIn: playitOptIn.checked })),
     });
     const playitStopBtn = el('button', {
       type: 'button',
-      text: 'Stop playit.gg',
+      'data-i': 'v2PlayitStopBtn',
+      text: t('v2PlayitStopBtn'),
       onClick: () => run(() => api('playit-stop')),
     });
     const sshHost = el('input', { type: 'text', placeholder: 'SSH host' });
@@ -758,7 +785,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     const sshOut = el('pre', { className: 'confirm-detail', text: '' });
     const sshRunBtn = el('button', {
       type: 'button',
-      text: 'Run SSH Command',
+      'data-i': 'v2SshRunBtn',
+      text: t('v2SshRunBtn'),
       onClick: () =>
         run(async () => {
           const res = await api('ssh-exec', { host: sshHost.value, username: sshUser.value, command: sshCmd.value });
@@ -786,7 +814,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     const saveBtn = el('button', {
       type: 'button',
       className: 'primary',
-      text: 'Save Discord Config',
+      'data-i': 'v2DiscordSaveBtn',
+      text: t('v2DiscordSaveBtn'),
       onClick: () =>
         run(async () => {
           await api('discord-save', { enabled: enableCheck.checked, webhookUrl: webhookInput.value });
@@ -843,11 +872,12 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
         )
       );
     }
-    const loadScriptsBtn = el('button', { type: 'button', text: 'Refresh Scripts', onClick: () => run(refreshScripts) });
+    const loadScriptsBtn = el('button', { type: 'button', 'data-i': 'v2RefreshScriptsBtn', text: t('v2RefreshScriptsBtn'), onClick: () => run(refreshScripts) });
     const saveBtn = el('button', {
       type: 'button',
       className: 'primary',
-      text: 'Save Script',
+      'data-i': 'v2SaveScriptBtn',
+      text: t('v2SaveScriptBtn'),
       onClick: () =>
         run(async () => {
           await api('scripts-save', { name: nameInput.value, body: cmdsInput.value });
@@ -867,7 +897,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     const saveKeyBtn = el('button', {
       type: 'button',
       className: 'primary',
-      text: 'Save Security & API Settings',
+      'data-i': 'v2SecuritySaveBtn',
+      text: t('v2SecuritySaveBtn'),
       onClick: () =>
         run(async () => {
           const patch = {
@@ -877,9 +908,14 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
           if (cfKeyInput.value) patch.curseforgeApiKey = cfKeyInput.value;
           if (cloudKeyInput.value) patch.cloudAiApiKey = cloudKeyInput.value;
           await api('exp-settings-save', patch);
+          const remoteRes = await api('remote-dashboard-configure', { optedIn: remoteOptInCheck.checked, rotateToken: true });
           cfKeyInput.value = '';
           cloudKeyInput.value = '';
-          notify('Settings saved locally with restricted permissions.');
+          notify(
+            remoteRes?.listener?.listening
+              ? `Remote listener active on ${remoteRes.listener.host}:${remoteRes.listener.port}`
+              : 'Settings saved locally with restricted permissions.'
+          );
         }),
     });
     secMount.replaceChildren(
@@ -903,7 +939,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     const targetInput = el('input', { type: 'text', placeholder: 'Target folder for modpack install' });
     const inspectBtn = el('button', {
       type: 'button',
-      text: 'Inspect Modpack',
+      'data-i': 'v2InspectModpackBtn',
+      text: t('v2InspectModpackBtn'),
       onClick: () =>
         run(async () => {
           const res = await api('modpack-inspect', { archivePath: packInput.value });
@@ -913,7 +950,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     const installPackBtn = el('button', {
       type: 'button',
       className: 'primary',
-      text: 'Install Modpack',
+      'data-i': 'v2InstallModpackBtn',
+      text: t('v2InstallModpackBtn'),
       onClick: () =>
         run(async () => {
           const res = await api('modpack-install', { archivePath: packInput.value, targetDir: targetInput.value });
@@ -928,7 +966,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     const statusText = el('p', { className: 'muted', text: 'Check local Docker availability or generate docker-compose.yml for the selected server.' });
     const checkBtn = el('button', {
       type: 'button',
-      text: 'Check Docker CLI',
+      'data-i': 'v2DockerCheckBtn',
+      text: t('v2DockerCheckBtn'),
       onClick: () =>
         run(async () => {
           const res = await api('docker-status');
@@ -938,7 +977,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     const writeBtn = el('button', {
       type: 'button',
       className: 'primary',
-      text: 'Generate docker-compose.yml',
+      'data-i': 'v2DockerWriteBtn',
+      text: t('v2DockerWriteBtn'),
       onClick: () =>
         run(async () => {
           const res = await api('docker-compose-write', {});
@@ -960,7 +1000,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     const inspectContractBtn = el('button', {
       type: 'button',
       className: 'primary',
-      text: 'Inspect Experience API Contract',
+      'data-i': 'v2InspectContractBtn',
+      text: t('v2InspectContractBtn'),
       onClick: () =>
         run(async () => {
           const info = await api('exp-contract-info');
@@ -969,7 +1010,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     });
     const inspectCtxBtn = el('button', {
       type: 'button',
-      text: 'Inspect Server Context',
+      'data-i': 'v2InspectContextBtn',
+      text: t('v2InspectContextBtn'),
       onClick: () =>
         run(async () => {
           const ctx = await api('content-context');

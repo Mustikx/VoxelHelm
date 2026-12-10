@@ -9,6 +9,7 @@ import { resolveJavaStrict } from './environment.js';
 import { inspectServer } from './inspect.js';
 import { recommendedJavaForMinecraft } from './java-manager.js';
 import { ALLOWED_DOWNLOAD_HOSTS } from './content-providers.js';
+import { withServerOperationLock } from './operation-lock.js';
 
 const execute = promisify(execFile);
 
@@ -31,7 +32,8 @@ const ALLOWED_DIST_HOSTS = new Set([
   'piston-meta.mojang.com',
   'piston-data.mojang.com',
   'launcher.mojang.com',
-  'api.papermc.io',
+  'fill.papermc.io',
+  'fill-data.papermc.io',
   'api.purpurmc.org',
   'meta.fabricmc.net',
   'meta.quiltmc.org',
@@ -116,22 +118,27 @@ export async function resolveDistributionDownload(distribution, mcVersion, { fet
 
   if (dist === 'paper' || dist === 'folia' || dist === 'velocity') {
     const project = dist;
-    const projMeta = await fetchJson(`https://api.papermc.io/v2/projects/${project}`, fetcher, signal);
-    const versions = Array.isArray(projMeta.versions) ? projMeta.versions : [];
-    const targetVer = mcVersion && versions.includes(mcVersion) ? mcVersion : versions[versions.length - 1];
+    const projMeta = await fetchJson(`https://fill.papermc.io/v3/projects/${project}`, fetcher, signal);
+    const versionGroups = projMeta?.versions && typeof projMeta.versions === 'object' ? Object.values(projMeta.versions) : [];
+    const versions = versionGroups.flat().filter((v) => typeof v === 'string');
+    const targetVer = mcVersion && versions.includes(mcVersion) ? mcVersion : versions[0];
     if (!targetVer) throw Error(`No versions available for ${project}`);
-    const buildsMeta = await fetchJson(`https://api.papermc.io/v2/projects/${project}/versions/${encodeURIComponent(targetVer)}/builds`, fetcher, signal);
-    const builds = Array.isArray(buildsMeta.builds) ? buildsMeta.builds : [];
-    const latest = builds[builds.length - 1];
-    const dl = latest?.downloads?.application;
-    if (!dl?.name) throw Error(`No build available for ${project} ${targetVer}`);
+    const builds = await fetchJson(
+      `https://fill.papermc.io/v3/projects/${project}/versions/${encodeURIComponent(targetVer)}/builds`,
+      fetcher,
+      signal
+    );
+    if (!Array.isArray(builds) || builds.length === 0) throw Error(`No build available for ${project} ${targetVer}`);
+    const latest = builds.find((b) => b.channel === 'STABLE') || builds[0];
+    const dl = latest?.downloads?.['server:default'] || Object.values(latest?.downloads || {})[0];
+    if (!dl?.url || !dl?.name) throw Error(`No build download available for ${project} ${targetVer}`);
     return {
       distribution: dist,
       minecraftVersion: targetVer,
-      build: latest.build,
-      jarName: `${project}-${targetVer}-${latest.build}.jar`,
-      url: `https://api.papermc.io/v2/projects/${project}/versions/${encodeURIComponent(targetVer)}/builds/${latest.build}/downloads/${encodeURIComponent(dl.name)}`,
-      sha256: dl.sha256 || null,
+      build: latest.id,
+      jarName: dl.name,
+      url: dl.url,
+      sha256: dl.checksums?.sha256 || null,
     };
   }
 
@@ -543,175 +550,300 @@ async function extractModpackOverrides(archivePath, targetDir) {
   return extractedCount;
 }
 
+async function collectStagedFiles(rootDir) {
+  const files = [];
+  async function walk(relSegs) {
+    const cur = path.join(rootDir, ...relSegs);
+    const entries = await fs.readdir(cur, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) throw Error(`Refused symlink in staging tree: ${entry.name}`);
+      const nextSegs = [...relSegs, entry.name];
+      if (entry.isDirectory()) {
+        await walk(nextSegs);
+      } else if (entry.isFile()) {
+        files.push(nextSegs);
+      }
+    }
+  }
+  await walk([]);
+  return files;
+}
+
+export async function promoteStagedTree(
+  stagingDir,
+  targetDir,
+  {
+    promoteFileFn = async (src, dest) => {
+      try {
+        await fs.rename(src, dest);
+      } catch (err) {
+        if (err.code === 'EXDEV') {
+          await fs.copyFile(src, dest);
+          await fs.rm(src, { force: true });
+        } else {
+          throw err;
+        }
+      }
+    },
+  } = {}
+) {
+  const realTarget = await fs.realpath(targetDir);
+  const stagedFiles = await collectStagedFiles(stagingDir);
+  if (stagedFiles.length === 0) return { promotedCount: 0 };
+
+  const rollbackDir = path.join(realTarget, `.vh-modpack-rollback-${randomUUID()}`);
+  await fs.mkdir(rollbackDir, { recursive: true });
+
+  const applied = []; // { destPath, backupPath, existed }
+  try {
+    for (const segs of stagedFiles) {
+      let walk = realTarget;
+      for (let i = 0; i < segs.length - 1; i++) {
+        walk = path.join(walk, segs[i]);
+        const dirSt = await fs.lstat(walk).catch((e) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+        if (dirSt && (dirSt.isSymbolicLink() || !dirSt.isDirectory())) {
+          throw Error(`Unsafe non-directory in destination path: ${segs.slice(0, i + 1).join('/')}`);
+        }
+      }
+
+      const destPath = path.resolve(realTarget, ...segs);
+      const prefix = realTarget.endsWith(path.sep) ? realTarget : realTarget + path.sep;
+      if (!destPath.startsWith(prefix)) throw Error(`Path escapes target directory: ${segs.join('/')}`);
+
+      await fs.mkdir(path.dirname(destPath), { recursive: true });
+      const existingStat = await fs.lstat(destPath).catch((e) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+      let backupPath = null;
+      let existed = false;
+      if (existingStat) {
+        if (existingStat.isSymbolicLink() || !existingStat.isFile()) {
+          throw Error(`Refused to overwrite non-regular file: ${segs.join('/')}`);
+        }
+        existed = true;
+        backupPath = path.join(rollbackDir, ...segs);
+        await fs.mkdir(path.dirname(backupPath), { recursive: true });
+        await fs.rename(destPath, backupPath);
+      }
+
+      applied.push({ destPath, backupPath, existed, rel: segs.join('/') });
+      const srcPath = path.join(stagingDir, ...segs);
+      await promoteFileFn(srcPath, destPath);
+    }
+
+    await fs.rm(rollbackDir, { recursive: true, force: true });
+    return { promotedCount: applied.length };
+  } catch (err) {
+    const rollbackErrors = [];
+    for (const item of [...applied].reverse()) {
+      try {
+        await fs.rm(item.destPath, { force: true });
+        if (item.existed && item.backupPath) {
+          await fs.rename(item.backupPath, item.destPath);
+        }
+      } catch (rbErr) {
+        rollbackErrors.push({ path: item.rel, error: rbErr.message });
+      }
+    }
+
+    if (rollbackErrors.length > 0) {
+      const recoveryRecordPath = path.join(realTarget, `.vh-modpack-recovery-${randomUUID()}.json`);
+      await fs
+        .writeFile(
+          recoveryRecordPath,
+          JSON.stringify({ failedAt: Date.now(), error: err.message, rollbackDir, stagingDir, rollbackErrors }, null, 2),
+          'utf8'
+        )
+        .catch(() => {});
+      const wrapped = Error(
+        `Modpack promotion failed (${err.message}) and rollback partially failed. Recovery files preserved at ${rollbackDir} (record: ${recoveryRecordPath})`
+      );
+      wrapped.cause = err;
+      wrapped.rolledBack = false;
+      wrapped.recoveryDir = rollbackDir;
+      wrapped.recoveryRecordPath = recoveryRecordPath;
+      throw wrapped;
+    }
+
+    await fs.rm(rollbackDir, { recursive: true, force: true }).catch(() => {});
+    const wrapped = Error(`Modpack promotion failed and was rolled back: ${err.message}`);
+    wrapped.cause = err;
+    wrapped.rolledBack = true;
+    throw wrapped;
+  }
+}
+
 export async function installModpack(
   archivePath,
   targetDir,
-  { curseforgeApiKey = '', installLoader = true, fetcher = fetch, signal, onProgress = () => {} } = {}
+  { curseforgeApiKey = '', installLoader = true, serverRunning = false, fetcher = fetch, signal, onProgress = () => {}, promoteFileFn } = {}
 ) {
+  if (serverRunning) throw Error('Stop the managed server before installing a modpack');
   if (!targetDir || !path.isAbsolute(targetDir)) throw Error('Enter an absolute target folder');
   const meta = await inspectModpackArchive(archivePath);
   await fs.mkdir(targetDir, { recursive: true });
 
-  const stagingDir = path.join(targetDir, `.vh-modpack-staging-${randomUUID()}`);
-  await fs.mkdir(stagingDir, { recursive: true });
+  return withServerOperationLock(targetDir, 'modpack-install', async () => {
+    const stagingDir = path.join(targetDir, `.vh-modpack-staging-${randomUUID()}`);
+    await fs.mkdir(stagingDir, { recursive: true });
 
-  const installedFiles = [];
-  const skippedClientOnly = [];
-  const manualDownloads = [];
-  const stagedRelativePaths = [];
+    const installedFiles = [];
+    const skippedClientOnly = [];
+    const manualDownloads = [];
+    let promotionReached = false;
 
-  try {
-    onProgress({ phase: 'overrides', message: 'Staging modpack overrides...' });
-    const overridesExtracted = await extractModpackOverrides(archivePath, stagingDir);
+    try {
+      onProgress({ phase: 'overrides', message: 'Staging modpack overrides...' });
+      const overridesExtracted = await extractModpackOverrides(archivePath, stagingDir);
 
-    if (meta.format === 'mrpack') {
-      const deps = meta.dependencies || {};
-      const mcVer = deps.minecraft || '';
-      const loader = deps['fabric-loader']
-        ? 'fabric'
-        : deps['quilt-loader']
-        ? 'quilt'
-        : deps.neoforge
-        ? 'neoforge'
-        : deps.forge
-        ? 'forge'
-        : '';
+      if (meta.format === 'mrpack') {
+        const deps = meta.dependencies || {};
+        const mcVer = deps.minecraft || '';
+        const loader = deps['fabric-loader']
+          ? 'fabric'
+          : deps['quilt-loader']
+          ? 'quilt'
+          : deps.neoforge
+          ? 'neoforge'
+          : deps.forge
+          ? 'forge'
+          : '';
 
-      if (installLoader && loader && mcVer) {
-        onProgress({ phase: 'loader', message: `Installing ${loader} ${mcVer}...` });
-        await createServerInstance({ targetDir: stagingDir, name: meta.name, distribution: loader, minecraftVersion: mcVer, fetcher, signal });
-      }
-
-      const total = meta.files.length;
-      for (let i = 0; i < total; i++) {
-        if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-        const f = meta.files[i];
-        if (f.env?.server === 'unsupported') {
-          skippedClientOnly.push(f.path);
-          continue;
-        }
-        const segs = safeModpackRelativePath(f.path);
-        const stagedPath = path.resolve(stagingDir, ...segs);
-        const dlUrl = Array.isArray(f.downloads)
-          ? f.downloads.find((u) => {
-              try {
-                const p = new URL(u);
-                return p.protocol === 'https:' && ALLOWED_DOWNLOAD_HOSTS.has(p.hostname.toLowerCase());
-              } catch {
-                return false;
-              }
-            })
-          : null;
-
-        if (!dlUrl) {
-          manualDownloads.push({ path: f.path, reason: 'No trusted HTTPS download URL in modpack index' });
-          continue;
+        if (installLoader && loader && mcVer) {
+          onProgress({ phase: 'loader', message: `Installing ${loader} ${mcVer}...` });
+          await createServerInstance({ targetDir: stagingDir, name: meta.name, distribution: loader, minecraftVersion: mcVer, fetcher, signal });
         }
 
-        onProgress({ phase: 'downloading', current: i + 1, total, message: `Downloading ${path.basename(f.path)}...` });
-        const res = await fetcher(dlUrl, { headers: { 'User-Agent': 'VoxelHelm/2.0.0' }, redirect: 'error', signal });
-        if (!res.ok) throw Error(`Failed to download modpack file ${f.path}: HTTP ${res.status}`);
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.length > 256 * 1024 * 1024) throw Error(`Modpack file ${f.path} exceeds 256 MiB limit`);
-
-        if (f.hashes?.sha512) {
-          const actual = createHash('sha512').update(buf).digest('hex');
-          if (actual !== f.hashes.sha512.toLowerCase()) throw Error(`SHA-512 mismatch for ${f.path}`);
-        } else if (f.hashes?.sha1) {
-          const actual = createHash('sha1').update(buf).digest('hex');
-          if (actual !== f.hashes.sha1.toLowerCase()) throw Error(`SHA-1 mismatch for ${f.path}`);
-        }
-
-        await fs.mkdir(path.dirname(stagedPath), { recursive: true });
-        await fs.writeFile(stagedPath, buf, { flush: true });
-        stagedRelativePaths.push(segs);
-        installedFiles.push(f.path);
-      }
-    } else if (meta.format === 'curseforge') {
-      const mcVer = meta.minecraftVersion || '';
-      const primaryLoader = Array.isArray(meta.modLoaders) ? (meta.modLoaders.find((l) => l.primary) || meta.modLoaders[0])?.id || '' : '';
-      const cfLoader = /^forge-/i.test(primaryLoader)
-        ? 'forge'
-        : /^neoforge-/i.test(primaryLoader)
-        ? 'neoforge'
-        : /^fabric-/i.test(primaryLoader)
-        ? 'fabric'
-        : /^quilt-/i.test(primaryLoader)
-        ? 'quilt'
-        : '';
-
-      if (installLoader && cfLoader && mcVer) {
-        onProgress({ phase: 'loader', message: `Installing ${cfLoader} ${mcVer}...` });
-        await createServerInstance({ targetDir: stagingDir, name: meta.name, distribution: cfLoader, minecraftVersion: mcVer, fetcher, signal });
-      }
-
-      if (!curseforgeApiKey) {
-        manualDownloads.push({
-          path: 'manifest.json',
-          reason: 'CurseForge API key is required to download CurseForge modpack files automatically.',
-        });
-      } else {
         const total = meta.files.length;
         for (let i = 0; i < total; i++) {
           if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-          const entry = meta.files[i];
-          const fileRes = await fetcher(`https://api.curseforge.com/v1/mods/${entry.projectID}/files/${entry.fileID}`, {
-            headers: { 'User-Agent': 'VoxelHelm/2.0.0', 'x-api-key': curseforgeApiKey, Accept: 'application/json' },
-            redirect: 'error',
-            signal,
-          });
-          if (!fileRes.ok) {
-            manualDownloads.push({ projectId: entry.projectID, fileId: entry.fileID, reason: `CurseForge HTTP ${fileRes.status}` });
+          const f = meta.files[i];
+          if (f.env?.server === 'unsupported') {
+            skippedClientOnly.push(f.path);
             continue;
           }
-          const fileMeta = (await fileRes.json())?.data;
-          if (!fileMeta?.downloadUrl) {
-            manualDownloads.push({
-              projectId: entry.projectID,
-              fileId: entry.fileID,
-              url: `https://www.curseforge.com/minecraft/mc-mods/${entry.projectID}/files/${entry.fileID}`,
-              reason: 'Author disabled third-party distribution; download manually.',
-            });
+          const segs = safeModpackRelativePath(f.path);
+          const stagedPath = path.resolve(stagingDir, ...segs);
+          const dlUrl = Array.isArray(f.downloads)
+            ? f.downloads.find((u) => {
+                try {
+                  const p = new URL(u);
+                  return p.protocol === 'https:' && ALLOWED_DOWNLOAD_HOSTS.has(p.hostname.toLowerCase());
+                } catch {
+                  return false;
+                }
+              })
+            : null;
+
+          if (!dlUrl) {
+            manualDownloads.push({ path: f.path, reason: 'No trusted HTTPS download URL in modpack index' });
             continue;
           }
-          const parsed = new URL(fileMeta.downloadUrl);
-          if (parsed.protocol !== 'https:' || !ALLOWED_DOWNLOAD_HOSTS.has(parsed.hostname.toLowerCase())) {
-            throw Error(`Refused untrusted CurseForge CDN host: ${parsed.hostname}`);
-          }
-          onProgress({ phase: 'downloading', current: i + 1, total, message: `Downloading ${fileMeta.fileName}...` });
-          const dlRes = await fetcher(fileMeta.downloadUrl, { headers: { 'User-Agent': 'VoxelHelm/2.0.0' }, redirect: 'error', signal });
-          if (!dlRes.ok) throw Error(`Download failed for ${fileMeta.fileName}: HTTP ${dlRes.status}`);
-          const buf = Buffer.from(await dlRes.arrayBuffer());
-          const sha1 = Array.isArray(fileMeta.hashes) ? fileMeta.hashes.find((h) => h.algo === 1)?.value : null;
-          if (sha1) {
+
+          onProgress({ phase: 'downloading', current: i + 1, total, message: `Downloading ${path.basename(f.path)}...` });
+          const res = await fetcher(dlUrl, { headers: { 'User-Agent': 'VoxelHelm/2.0.0' }, redirect: 'error', signal });
+          if (!res.ok) throw Error(`Failed to download modpack file ${f.path}: HTTP ${res.status}`);
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (buf.length > 256 * 1024 * 1024) throw Error(`Modpack file ${f.path} exceeds 256 MiB limit`);
+
+          if (f.hashes?.sha512) {
+            const actual = createHash('sha512').update(buf).digest('hex');
+            if (actual !== f.hashes.sha512.toLowerCase()) throw Error(`SHA-512 mismatch for ${f.path}`);
+          } else if (f.hashes?.sha1) {
             const actual = createHash('sha1').update(buf).digest('hex');
-            if (actual !== sha1.toLowerCase()) throw Error(`SHA-1 mismatch for ${fileMeta.fileName}`);
+            if (actual !== f.hashes.sha1.toLowerCase()) throw Error(`SHA-1 mismatch for ${f.path}`);
           }
-          const modsDir = path.join(stagingDir, 'mods');
-          await fs.mkdir(modsDir, { recursive: true });
-          const safeFile = path.basename(fileMeta.fileName);
-          await fs.writeFile(path.join(modsDir, safeFile), buf, { flush: true });
-          installedFiles.push(`mods/${safeFile}`);
+
+          await fs.mkdir(path.dirname(stagedPath), { recursive: true });
+          await fs.writeFile(stagedPath, buf, { flush: true });
+          installedFiles.push(f.path);
+        }
+      } else if (meta.format === 'curseforge') {
+        const mcVer = meta.minecraftVersion || '';
+        const primaryLoader = Array.isArray(meta.modLoaders) ? (meta.modLoaders.find((l) => l.primary) || meta.modLoaders[0])?.id || '' : '';
+        const cfLoader = /^forge-/i.test(primaryLoader)
+          ? 'forge'
+          : /^neoforge-/i.test(primaryLoader)
+          ? 'neoforge'
+          : /^fabric-/i.test(primaryLoader)
+          ? 'fabric'
+          : /^quilt-/i.test(primaryLoader)
+          ? 'quilt'
+          : '';
+
+        if (installLoader && cfLoader && mcVer) {
+          onProgress({ phase: 'loader', message: `Installing ${cfLoader} ${mcVer}...` });
+          await createServerInstance({ targetDir: stagingDir, name: meta.name, distribution: cfLoader, minecraftVersion: mcVer, fetcher, signal });
+        }
+
+        if (!curseforgeApiKey) {
+          manualDownloads.push({
+            path: 'manifest.json',
+            reason: 'CurseForge API key is required to download CurseForge modpack files automatically.',
+          });
+        } else {
+          const total = meta.files.length;
+          for (let i = 0; i < total; i++) {
+            if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+            const entry = meta.files[i];
+            const fileRes = await fetcher(`https://api.curseforge.com/v1/mods/${entry.projectID}/files/${entry.fileID}`, {
+              headers: { 'User-Agent': 'VoxelHelm/2.0.0', 'x-api-key': curseforgeApiKey, Accept: 'application/json' },
+              redirect: 'error',
+              signal,
+            });
+            if (!fileRes.ok) {
+              manualDownloads.push({ projectId: entry.projectID, fileId: entry.fileID, reason: `CurseForge HTTP ${fileRes.status}` });
+              continue;
+            }
+            const fileMeta = (await fileRes.json())?.data;
+            if (!fileMeta?.downloadUrl) {
+              manualDownloads.push({
+                projectId: entry.projectID,
+                fileId: entry.fileID,
+                url: `https://www.curseforge.com/minecraft/mc-mods/${entry.projectID}/files/${entry.fileID}`,
+                reason: 'Author disabled third-party distribution; download manually.',
+              });
+              continue;
+            }
+            const parsed = new URL(fileMeta.downloadUrl);
+            if (parsed.protocol !== 'https:' || !ALLOWED_DOWNLOAD_HOSTS.has(parsed.hostname.toLowerCase())) {
+              throw Error(`Refused untrusted CurseForge CDN host: ${parsed.hostname}`);
+            }
+            onProgress({ phase: 'downloading', current: i + 1, total, message: `Downloading ${fileMeta.fileName}...` });
+            const dlRes = await fetcher(fileMeta.downloadUrl, { headers: { 'User-Agent': 'VoxelHelm/2.0.0' }, redirect: 'error', signal });
+            if (!dlRes.ok) throw Error(`Download failed for ${fileMeta.fileName}: HTTP ${dlRes.status}`);
+            const buf = Buffer.from(await dlRes.arrayBuffer());
+            const sha1 = Array.isArray(fileMeta.hashes) ? fileMeta.hashes.find((h) => h.algo === 1)?.value : null;
+            if (sha1) {
+              const actual = createHash('sha1').update(buf).digest('hex');
+              if (actual !== sha1.toLowerCase()) throw Error(`SHA-1 mismatch for ${fileMeta.fileName}`);
+            }
+            const modsDir = path.join(stagingDir, 'mods');
+            await fs.mkdir(modsDir, { recursive: true });
+            const safeFile = path.basename(fileMeta.fileName);
+            await fs.writeFile(path.join(modsDir, safeFile), buf, { flush: true });
+            installedFiles.push(`mods/${safeFile}`);
+          }
         }
       }
+
+      promotionReached = true;
+      await promoteStagedTree(stagingDir, targetDir, { promoteFileFn });
+      await fs.rm(stagingDir, { recursive: true, force: true });
+
+      return {
+        format: meta.format,
+        name: meta.name,
+        overridesExtracted,
+        installedFiles,
+        skippedClientOnly,
+        manualDownloads,
+      };
+    } catch (err) {
+      if (!promotionReached || err.rolledBack !== false) {
+        await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+      }
+      throw err;
     }
-
-    // Promote staged files into targetDir atomically (preserving existing worlds/configs not in modpack)
-    await fs.cp(stagingDir, targetDir, { recursive: true, force: true, dereference: false });
-    await fs.rm(stagingDir, { recursive: true, force: true });
-
-    return {
-      format: meta.format,
-      name: meta.name,
-      overridesExtracted,
-      installedFiles,
-      skippedClientOnly,
-      manualDownloads,
-    };
-  } catch (err) {
-    await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
-    throw err;
-  }
+  });
 }
 
 export async function migrateServerVersion(
@@ -720,20 +852,22 @@ export async function migrateServerVersion(
 ) {
   if (serverRunning) throw Error('Stop the managed server before migrating server version');
   if (!serverDir || !path.isAbsolute(serverDir)) throw Error('Select a server folder first');
-  let backupResult = null;
-  if (createBackup) {
-    if (!backupDestination) throw Error('Backup destination is required for pre-migration backup');
-    backupResult = await backup(serverDir, backupDestination);
-    const verified = await verifyBackup(backupDestination);
-    if (!verified?.verified) throw Error('Pre-migration backup verification failed; migration aborted');
-  }
-  const created = await createServerInstance({
-    targetDir: serverDir,
-    distribution,
-    minecraftVersion: targetMinecraftVersion,
-    eulaAccepted: false,
-    fetcher,
-    signal,
+  return withServerOperationLock(serverDir, 'server-migrate', async () => {
+    let backupResult = null;
+    if (createBackup) {
+      if (!backupDestination) throw Error('Backup destination is required for pre-migration backup');
+      backupResult = await backup(serverDir, backupDestination);
+      const verified = await verifyBackup(backupDestination);
+      if (!verified?.verified) throw Error('Pre-migration backup verification failed; migration aborted');
+    }
+    const created = await createServerInstance({
+      targetDir: serverDir,
+      distribution,
+      minecraftVersion: targetMinecraftVersion,
+      eulaAccepted: false,
+      fetcher,
+      signal,
+    });
+    return { migrated: true, backup: backupResult, server: created };
   });
-  return { migrated: true, backup: backupResult, server: created };
 }

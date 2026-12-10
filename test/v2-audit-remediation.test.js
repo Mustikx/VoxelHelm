@@ -285,6 +285,7 @@ test('Priority 4: Disposable real Vanilla Minecraft server sleep/wake E2E', asyn
   const srvDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vh-real-mc-'));
   const port = 37565 + Math.floor(Math.random() * 1000);
   let proc = null;
+  let proxy = null;
 
   try {
     let created;
@@ -303,15 +304,16 @@ test('Priority 4: Disposable real Vanilla Minecraft server sleep/wake E2E', asyn
 
     await fs.writeFile(
       path.join(srvDir, 'server.properties'),
-      `server-port=${port}\nonline-mode=false\nlevel-type=flat\nspawn-protection=0\nmax-players=2\n`,
+      `server-port=${port}\nonline-mode=false\nlevel-type=flat\ngenerate-structures=false\nview-distance=2\nspawn-npcs=false\nspawn-animals=false\nspawn-monsters=false\nspawn-protection=0\nmax-players=2\n`,
       'utf8'
     );
 
     let serverReady = false;
-    const proxy = createSleepWakeProxy({
+    let bootLogs = '';
+    proxy = createSleepWakeProxy({
       port,
       host: '127.0.0.1',
-      motd: 'Real Paper Sleeping',
+      motd: 'Real Vanilla Sleeping',
       onWake: async () => {
         await proxy.stop();
         proc = spawn(chosenJava.path, ['-Xms256M', '-Xmx512M', '-jar', created.jar, 'nogui'], {
@@ -319,15 +321,19 @@ test('Priority 4: Disposable real Vanilla Minecraft server sleep/wake E2E', asyn
           stdio: ['pipe', 'pipe', 'pipe'],
           windowsHide: true,
         });
-        proc.stdout.on('data', (chunk) => {
-          if (/Done \([^)]+\)!/.test(chunk.toString('utf8'))) serverReady = true;
-        });
+        const onOut = (chunk) => {
+          const text = chunk.toString('utf8');
+          bootLogs += text;
+          if (/Done \([^)]+\)!/.test(text)) serverReady = true;
+        };
+        proc.stdout.on('data', onOut);
+        proc.stderr.on('data', onOut);
       },
     });
 
     await proxy.start();
 
-    // Send Login Handshake (nextState=2) to wake the real Paper server
+    // Send Login Handshake (nextState=2) to wake the real Vanilla server
     const writeVarInt = (v) => {
       const b = [];
       let n = v >>> 0;
@@ -352,23 +358,30 @@ test('Priority 4: Disposable real Vanilla Minecraft server sleep/wake E2E', asyn
       sock.on('error', reject);
     });
 
-    // Wait up to 45s for real Paper server to print Done (...)!
-    for (let i = 0; i < 90 && !serverReady; i++) {
+    // Wait up to 90s for real Vanilla server to print Done (...)!
+    for (let i = 0; i < 180 && !serverReady; i++) {
       await new Promise((r) => setTimeout(r, 500));
     }
-    assert.equal(serverReady, true, 'Expected real Paper Minecraft server to boot and print Done!');
+    assert.equal(serverReady, true, `Expected real Vanilla Minecraft server to boot and print Done! Logs: ${bootLogs.slice(-500)}`);
 
-    // Cleanly stop the real Paper server
+    // Cleanly stop the real Vanilla server
     proc.stdin.write('stop\n');
     await new Promise((resolve) => {
       proc.once('exit', resolve);
       setTimeout(() => {
-        proc?.kill();
+        try { proc?.kill('SIGKILL'); } catch {}
         resolve();
       }, 15_000);
     });
   } finally {
-    if (proc && proc.exitCode === null) proc.kill();
-    await fs.rm(srvDir, { recursive: true, force: true });
+    await proxy?.stop().catch(() => {});
+    if (proc && proc.exitCode === null) {
+      try { proc.kill('SIGKILL'); } catch {}
+      await new Promise((resolve) => {
+        proc.once('exit', resolve);
+        setTimeout(resolve, 3000);
+      });
+    }
+    await fs.rm(srvDir, { recursive: true, force: true }).catch(() => {});
   }
 });

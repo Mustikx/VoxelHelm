@@ -34,6 +34,7 @@ import {
 import { inspectServer } from './inspect.js';
 import { migrateLegacyData } from './migration.js';
 import { createExperienceRouter } from './experience-api.js';
+import { withServerOperationLock } from './operation-lock.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const token = randomBytes(24).toString('hex');
@@ -55,10 +56,13 @@ let stopping = false;
 let serverState = 'stopped'; // 'stopped' | 'starting' | 'running' | 'stopping' | 'crashed'
 let lastExitCode = null;
 let lastFailureCode = null;
+let lastStartedJar = null;
 let activeLock = null;
 let stopTimeoutTimer = null;
 let prev = os.cpus().map((c) => c.times);
 let dialogHandler = null;
+let remoteServer = null;
+let activeRemoteConfig = { optedIn: false, allowLan: false, port: 0, host: '127.0.0.1', tokenBuf: null };
 
 export function registerDialogHandler(fn) {
   dialogHandler = typeof fn === 'function' ? fn : null;
@@ -164,6 +168,213 @@ const legacyRoot = path.join(os.homedir(), '.mineserver-toolkit');
 const stateRoot = path.join(os.homedir(), '.voxelhelm');
 const migrationReady = migrateLegacyData(legacyRoot, stateRoot).catch(() => ({ migrated: false }));
 const schedule = createBackupSchedule(path.join(stateRoot, 'schedules'));
+async function stopAndAwaitServerExit(timeoutMs = DEFAULT_STOP_TIMEOUT_MS) {
+  if (!child) return;
+  const previous = child;
+  const prevState = serverState === 'starting' ? 'starting' : 'running';
+  stopping = true;
+  serverState = 'stopping';
+  clearStopTimer();
+  const exited = new Promise((resolve) => {
+    if (previous.exitCode !== null || previous.signalCode !== null) resolve();
+    else previous.once('exit', resolve);
+  });
+  try {
+    if (previous.stdin?.writable) {
+      await writeServerCommand(previous, 'stop');
+    } else {
+      previous.kill('SIGTERM');
+    }
+  } catch (err) {
+    if (child === previous) {
+      stopping = false;
+      serverState = prevState;
+    }
+    throw err;
+  }
+  let timer;
+  try {
+    await Promise.race([
+      exited,
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(Error('Server did not stop within timeout; sleep cancelled')),
+          timeoutMs
+        );
+      }),
+    ]);
+  } catch (err) {
+    if (child === previous) {
+      stopping = false;
+      serverState = prevState;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (previous._vhLockRelease) {
+    await previous._vhLockRelease();
+  }
+}
+
+function safeRemoteTokenEqual(candidate) {
+  if (!activeRemoteConfig.tokenBuf || typeof candidate !== 'string' || !candidate) return false;
+  const candBuf = Buffer.from(candidate, 'utf8');
+  if (candBuf.length !== activeRemoteConfig.tokenBuf.length) return false;
+  return timingSafeEqual(candBuf, activeRemoteConfig.tokenBuf);
+}
+
+function parseNamedCookie(cookieHeader, name) {
+  if (typeof cookieHeader !== 'string' || !cookieHeader) return null;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    if (part.slice(0, idx).trim() === name) return part.slice(idx + 1).trim();
+  }
+  return null;
+}
+
+async function handleApiOrStaticRequest(req, res, { isRemote = false } = {}) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'none'"
+  );
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    const hostHeader = String(req.headers.host || '');
+    if (!isRemote) {
+      const port = server.address().port;
+      const baseHost = `127.0.0.1:${port}`;
+      if (hostHeader !== baseHost) {
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+
+      if (req.method === 'GET' && u.pathname === '/' && u.searchParams.has('launch')) {
+        const code = u.searchParams.get('launch') || '';
+        const codeBuf = Buffer.from(code, 'utf8');
+        const bootBuf = Buffer.from(bootstrapCode || '', 'utf8');
+        if (bootstrapCode && Date.now() <= bootstrapExpiresAt && codeBuf.length === bootBuf.length) {
+          const match = timingSafeEqual(codeBuf, bootBuf);
+          if (match) {
+            bootstrapCode = null;
+            bootstrapExpiresAt = 0;
+            res.writeHead(302, {
+              'Set-Cookie': `vh_session=${token}; HttpOnly; SameSite=Strict; Path=/api`,
+              Location: '/',
+            });
+            res.end();
+            return;
+          }
+        }
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+    } else {
+      if (!activeRemoteConfig.optedIn || !activeRemoteConfig.tokenBuf || !hostHeader || /[\r\n\s]/.test(hostHeader)) {
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+    }
+
+    if (req.method === 'GET' && ['/', '/app.js', '/strings.js', '/translation.js', '/v2-views.js', '/style.css'].includes(u.pathname)) {
+      const file = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
+      res.setHeader(
+        'Content-Type',
+        file.endsWith('.html')
+          ? 'text/html; charset=utf-8'
+          : file.endsWith('.css')
+          ? 'text/css; charset=utf-8'
+          : 'text/javascript; charset=utf-8'
+      );
+      res.end(await fs.readFile(path.join(here, 'ui', file)));
+      return;
+    }
+
+    const authHeader = typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')
+      ? req.headers.authorization.slice(7).trim()
+      : '';
+    const headerToken = req.headers['x-vh-token'] || req.headers['x-mst-token'] || authHeader;
+    const cookieToken = isRemote
+      ? parseNamedCookie(req.headers.cookie, 'vh_remote_session')
+      : parseSessionCookie(req.headers.cookie);
+
+    const authorized = isRemote
+      ? safeRemoteTokenEqual(headerToken) || safeRemoteTokenEqual(cookieToken)
+      : safeTokenEqual(headerToken) || safeTokenEqual(cookieToken);
+
+    const originValid = isRemote
+      ? (!req.headers.origin || req.headers.origin === `http://${hostHeader}` || req.headers.origin === `https://${hostHeader}`)
+      : req.headers.origin === `http://${hostHeader}`;
+
+    if (req.method !== 'POST' || u.pathname !== '/api' || !authorized || !originValid) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+
+    const chunks = [];
+    let size = 0;
+    for await (const c of req) {
+      size += c.length;
+      if (size > 16384) throw Error('Request too large');
+      chunks.push(c);
+    }
+    const input = JSON.parse(Buffer.concat(chunks).toString());
+    if (
+      input === null ||
+      typeof input !== 'object' ||
+      Array.isArray(input) ||
+      typeof input.action !== 'string' ||
+      (input.data !== undefined && (input.data === null || typeof input.data !== 'object' || Array.isArray(input.data)))
+    ) {
+      throw new Error('Invalid request payload');
+    }
+    const result = await api(input.action, input.data || {});
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ result }));
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: e.message, code: e.code }));
+  }
+}
+
+async function configureRemoteListener({ optedIn = false, allowLan = false, port = 0, remoteToken = '' } = {}) {
+  if (remoteServer) {
+    await new Promise((resolve) => remoteServer.close(() => resolve()));
+    remoteServer = null;
+  }
+  if (!optedIn) {
+    activeRemoteConfig = { optedIn: false, allowLan: false, port: 0, host: '127.0.0.1', tokenBuf: null };
+    return { listening: false, optedIn: false, host: '127.0.0.1', port: 0 };
+  }
+  if (typeof remoteToken !== 'string' || remoteToken.length < 32) {
+    throw Error('Remote dashboard requires a strong authentication token');
+  }
+  const bindHost = allowLan ? '0.0.0.0' : '127.0.0.1';
+  const listenPort = Number.isInteger(Number(port)) && Number(port) >= 0 && Number(port) <= 65535 ? Number(port) : 0;
+  activeRemoteConfig = {
+    optedIn: true,
+    allowLan: Boolean(allowLan),
+    host: bindHost,
+    port: listenPort,
+    tokenBuf: Buffer.from(remoteToken, 'utf8'),
+  };
+  remoteServer = http.createServer((req, res) => handleApiOrStaticRequest(req, res, { isRemote: true }));
+  await new Promise((resolve, reject) => {
+    remoteServer.once('error', reject);
+    remoteServer.listen(listenPort, bindHost, resolve);
+  });
+  const addr = remoteServer.address();
+  activeRemoteConfig.port = addr.port;
+  return { listening: true, optedIn: true, host: bindHost, port: addr.port };
+}
+
 const transactions = () => propertyTransactions(path.join(stateRoot, 'transactions'), selected);
 const experienceRouter = createExperienceRouter({
   stateRoot,
@@ -171,14 +382,23 @@ const experienceRouter = createExperienceRouter({
   getChild: () => child,
   getSessionId: () => token,
   sendServerCommand: (cmd) => writeServerCommand(child, cmd),
+  configureRemoteListener,
+  getRemoteListenerStatus: () => ({
+    listening: Boolean(remoteServer),
+    optedIn: activeRemoteConfig.optedIn,
+    host: activeRemoteConfig.host,
+    port: activeRemoteConfig.port,
+  }),
   onIdleSleepServer: async () => {
-    if (!child || stopping) return;
-    await apiImpl('command', { command: 'stop' });
+    await stopAndAwaitServerExit();
   },
   onWakeServer: async () => {
     if (!selected || child) return;
-    const inspected = await inspectServer(selected).catch(() => null);
-    const jar = inspected?.jars?.[0];
+    let jar = lastStartedJar;
+    if (!jar) {
+      const inspected = await inspectServer(selected).catch(() => null);
+      jar = inspected?.jars?.[0] || null;
+    }
     if (jar) await apiImpl('start', { jar });
   },
 });
@@ -409,10 +629,12 @@ async function apiImpl(action, data) {
     return diagnoseFile(data.path);
   }
   if (action === 'start') {
-    if (child !== null || serverState === 'starting' || serverState === 'running' || serverState === 'stopping') {
-      throw Error('Server is already running');
-    }
-    const jar = cleanName(data.jar);
+    return withServerOperationLock(selected, 'server-start', async () => {
+      if (child !== null || serverState === 'starting' || serverState === 'running' || serverState === 'stopping') {
+        throw Error('Server is already running');
+      }
+      const jar = cleanName(data.jar);
+      lastStartedJar = jar;
     let jarStat;
     try {
       jarStat = await fs.lstat(path.join(selected, jar));
@@ -569,6 +791,7 @@ async function apiImpl(action, data) {
       }
       throw err;
     }
+    });
   }
   if (action === 'spark-measure') {
     if (!child || stopping) throw Error('Start the managed server before measuring ticks');
@@ -835,94 +1058,7 @@ export async function shutdownManagedServer({ timeoutMs = 5000 } = {}) {
 }
 export { token };
 
-export const server = http.createServer(async (req, res) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader(
-    'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'none'"
-  );
-  res.setHeader('Cache-Control', 'no-store');
-  try {
-    const u = new URL(req.url, 'http://127.0.0.1');
-    const port = server.address().port;
-    const baseHost = `127.0.0.1:${port}`;
-    if (req.headers.host !== baseHost) {
-      res.writeHead(403);
-      res.end();
-      return;
-    }
-
-    if (req.method === 'GET' && u.pathname === '/' && u.searchParams.has('launch')) {
-      const code = u.searchParams.get('launch') || '';
-      const codeBuf = Buffer.from(code, 'utf8');
-      const bootBuf = Buffer.from(bootstrapCode || '', 'utf8');
-      if (bootstrapCode && Date.now() <= bootstrapExpiresAt && codeBuf.length === bootBuf.length) {
-        const match = timingSafeEqual(codeBuf, bootBuf);
-        if (match) {
-          bootstrapCode = null;
-          bootstrapExpiresAt = 0;
-          res.writeHead(302, {
-            'Set-Cookie': `vh_session=${token}; HttpOnly; SameSite=Strict; Path=/api`,
-            Location: '/',
-          });
-          res.end();
-          return;
-        }
-      }
-      res.writeHead(403);
-      res.end();
-      return;
-    }
-
-    if (req.method === 'GET' && ['/', '/app.js', '/strings.js', '/translation.js', '/v2-views.js', '/style.css'].includes(u.pathname)) {
-      const file = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
-      res.setHeader(
-        'Content-Type',
-        file.endsWith('.html')
-          ? 'text/html; charset=utf-8'
-          : file.endsWith('.css')
-          ? 'text/css; charset=utf-8'
-          : 'text/javascript; charset=utf-8'
-      );
-      res.end(await fs.readFile(path.join(here, 'ui', file)));
-      return;
-    }
-
-    const headerToken = req.headers['x-vh-token'] || req.headers['x-mst-token'];
-    const cookieToken = parseSessionCookie(req.headers.cookie);
-    const authorized = safeTokenEqual(headerToken) || safeTokenEqual(cookieToken);
-
-    if (req.method !== 'POST' || u.pathname !== '/api' || !authorized || req.headers.origin !== `http://${baseHost}`) {
-      res.writeHead(403);
-      res.end();
-      return;
-    }
-
-    const chunks = [];
-    let size = 0;
-    for await (const c of req) {
-      size += c.length;
-      if (size > 16384) throw Error('Request too large');
-      chunks.push(c);
-    }
-    const input = JSON.parse(Buffer.concat(chunks).toString());
-    if (
-      input === null ||
-      typeof input !== 'object' ||
-      Array.isArray(input) ||
-      typeof input.action !== 'string' ||
-      (input.data !== undefined && (input.data === null || typeof input.data !== 'object' || Array.isArray(input.data)))
-    ) {
-      throw new Error('Invalid request payload');
-    }
-    const result = await api(input.action, input.data || {});
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ result }));
-  } catch (e) {
-    res.writeHead(400, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: e.message, code: e.code }));
-  }
-});
+export const server = http.createServer((req, res) => handleApiOrStaticRequest(req, res, { isRemote: false }));
 
 server.listen(0, '127.0.0.1', () => {
   if (process.versions.electron) return;
@@ -945,7 +1081,13 @@ server.listen(0, '127.0.0.1', () => {
   }
 });
 
-server.once('close', () => clearInterval(scheduleTimer));
+server.once('close', () => {
+  clearInterval(scheduleTimer);
+  if (remoteServer) {
+    remoteServer.close(() => {});
+    remoteServer = null;
+  }
+});
 process.on('exit', () => {
   if (activeLock) activeLock.releaseSync();
 });
