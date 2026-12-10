@@ -169,7 +169,12 @@ const experienceRouter = createExperienceRouter({
   stateRoot,
   getSelected: () => selected,
   getChild: () => child,
+  getSessionId: () => token,
   sendServerCommand: (cmd) => writeServerCommand(child, cmd),
+  onIdleSleepServer: async () => {
+    if (!child || stopping) return;
+    await apiImpl('command', { command: 'stop' });
+  },
   onWakeServer: async () => {
     if (!selected || child) return;
     const inspected = await inspectServer(selected).catch(() => null);
@@ -201,8 +206,10 @@ function appendServerOutput(proc, chunk, onLine) {
     if (onLine) onLine(row);
     if (serverState === 'starting' && /Done \([^)]+\)!|For help, type|Listening on /i.test(row)) {
       serverState = 'running';
+      experienceRouter.onServerStateChange('running').catch(() => {});
     }
     spark.consume(row);
+    experienceRouter.onServerLine(row).catch(() => {});
   }
 }
 
@@ -552,6 +559,7 @@ async function apiImpl(action, data) {
             serverState = 'stopped';
             lastFailureCode = null;
           }
+          experienceRouter.onServerStateChange(serverState, lastFailureCode || '').catch(() => {});
         }
       });
       return warnings.length ? { ok: true, warnings } : { ok: true };

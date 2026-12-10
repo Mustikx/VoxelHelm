@@ -2083,13 +2083,14 @@ export function initApp(options = {}) {
     $('collapse').setAttribute('aria-expanded', String(!collapsed));
   };
 
-  translate();
   initV2Views({
     api,
     run,
+    t: (key) => dict[lang]?.[key] || dict.en[key] || key,
     notify: (msg) => setNotice(msg, false),
     confirmAction: (title, detail) => confirmDialog(title, detail),
   });
+  translate();
   api('language', { language: lang }).catch(() => {});
   if (options.poll !== false) {
     poll();

@@ -245,3 +245,88 @@ export function createPlayitManager() {
     },
   };
 }
+
+export function createIdleSleepMonitor({ onIdleSleep } = {}) {
+  const onlinePlayers = new Set();
+  let enabled = false;
+  let idleTimeoutMs = 15 * 60 * 1000;
+  let port = 25565;
+  let motd = 'Server is sleeping. Connect to wake!';
+  let timer = null;
+  let serverActive = false;
+
+  function clearTimer() {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  }
+
+  function armIfEmpty() {
+    clearTimer();
+    if (!enabled || !serverActive || onlinePlayers.size > 0) return;
+    timer = setTimeout(() => {
+      timer = null;
+      if (enabled && serverActive && onlinePlayers.size === 0 && typeof onIdleSleep === 'function') {
+        Promise.resolve(onIdleSleep({ port, motd })).catch(() => {});
+      }
+    }, idleTimeoutMs);
+    timer.unref?.();
+  }
+
+  return {
+    configure({ enabled: nextEnabled, idleMinutes = 15, port: nextPort = 25565, motd: nextMotd } = {}) {
+      enabled = Boolean(nextEnabled);
+      const mins = Number(idleMinutes);
+      if (Number.isFinite(mins) && mins >= 0.01 && mins <= 1440) {
+        idleTimeoutMs = Math.round(mins * 60 * 1000);
+      }
+      if (Number.isInteger(Number(nextPort)) && Number(nextPort) >= 1 && Number(nextPort) <= 65535) {
+        port = Number(nextPort);
+      }
+      if (typeof nextMotd === 'string' && nextMotd.trim()) {
+        motd = nextMotd.trim().slice(0, 120);
+      }
+      armIfEmpty();
+      return this.status();
+    },
+    setServerRunning(isRunning) {
+      serverActive = Boolean(isRunning);
+      if (!serverActive) {
+        onlinePlayers.clear();
+        clearTimer();
+      } else {
+        armIfEmpty();
+      }
+    },
+    consumeConsoleLine(line) {
+      const text = String(line || '').trim();
+      const joinMatch = /:\s+([A-Za-z0-9_]{1,16})\s+joined the game$/.exec(text);
+      if (joinMatch) {
+        onlinePlayers.add(joinMatch[1]);
+        clearTimer();
+        return;
+      }
+      const leaveMatch = /:\s+([A-Za-z0-9_]{1,16})\s+left the game$/.exec(text);
+      if (leaveMatch) {
+        onlinePlayers.delete(leaveMatch[1]);
+        armIfEmpty();
+      }
+    },
+    status() {
+      return {
+        enabled,
+        idleMinutes: Math.round((idleTimeoutMs / 60000) * 100) / 100,
+        port,
+        motd,
+        onlinePlayers: [...onlinePlayers],
+        timerArmed: Boolean(timer),
+      };
+    },
+    stop() {
+      clearTimer();
+      onlinePlayers.clear();
+      serverActive = false;
+    },
+  };
+}

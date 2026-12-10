@@ -16,14 +16,14 @@ function el(tag, attrs = {}, children = []) {
   return node;
 }
 
-export function initV2Views({ api, run, notify, confirmAction }) {
+export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
 
   // 1. Unified Content Store (mounted inside existing mods page)
   const modsPage = typeof document.querySelector === 'function' ? document.querySelector('[data-view="mods"]') : null;
   if (modsPage && !document.getElementById('v2ContentCenter')) {
     const ccRoot = el('div', { id: 'v2ContentCenter', className: 'section-block' });
-    const title = el('h2', { text: 'Unified Content Store (Modrinth & CurseForge)' });
+    const title = el('h2', { 'data-i': 'v2ContentTitle', text: t('v2ContentTitle') });
     const ctxBanner = el('div', { className: 'muted', text: 'Select a server folder to auto-detect loader and Minecraft version.' });
 
     const providerSelect = el('select', { 'aria-label': 'Provider' }, [
@@ -45,13 +45,13 @@ export function initV2Views({ api, run, notify, confirmAction }) {
       el('option', { value: 'updated', text: 'Recently Updated' }),
       el('option', { value: 'newest', text: 'Newest' }),
     ]);
-    const queryInput = el('input', { type: 'text', placeholder: 'Search mods, plugins, datapacks...' });
-    const searchBtn = el('button', { type: 'button', className: 'primary', text: 'Search' });
-    const batchInstallBtn = el('button', { type: 'button', text: 'Install Selected (Batch)' });
-    const installedBtn = el('button', { type: 'button', text: 'Refresh Installed' });
-    const updatesBtn = el('button', { type: 'button', text: 'Check Updates' });
+    const queryInput = el('input', { type: 'text', 'data-placeholder': 'v2SearchPlaceholder', placeholder: t('v2SearchPlaceholder') });
+    const searchBtn = el('button', { type: 'button', className: 'primary', 'data-i': 'v2SearchBtn', text: t('v2SearchBtn') });
+    const batchInstallBtn = el('button', { type: 'button', 'data-i': 'v2BatchInstallBtn', text: t('v2BatchInstallBtn') });
+    const installedBtn = el('button', { type: 'button', 'data-i': 'v2RefreshInstalledBtn', text: t('v2RefreshInstalledBtn') });
+    const updatesBtn = el('button', { type: 'button', 'data-i': 'v2CheckUpdatesBtn', text: t('v2CheckUpdatesBtn') });
     const preBackupCheck = el('input', { type: 'checkbox', id: 'v2PreInstallBackup' });
-    const preBackupLabel = el('label', { for: 'v2PreInstallBackup', text: 'Create backup before install' });
+    const preBackupLabel = el('label', { for: 'v2PreInstallBackup', 'data-i': 'v2PreBackupLabel', text: t('v2PreBackupLabel') });
 
     const controls = el('div', { className: 'path-group' }, [
       providerSelect,
@@ -66,7 +66,7 @@ export function initV2Views({ api, run, notify, confirmAction }) {
 
     const opBar = el('div', { className: 'path-group', hidden: '' });
     const opStatusText = el('span', { className: 'muted', text: '' });
-    const opCancelBtn = el('button', { type: 'button', text: 'Cancel Install' });
+    const opCancelBtn = el('button', { type: 'button', 'data-i': 'v2CancelInstallBtn', text: t('v2CancelInstallBtn') });
     let currentOpId = null;
 
     opCancelBtn.addEventListener('click', () =>
@@ -108,15 +108,19 @@ export function initV2Views({ api, run, notify, confirmAction }) {
       if (plan.manualDownloads?.length) {
         notify(plan.manualDownloads.map((m) => `${m.title}: ${m.reason} (${m.url})`).join('\n'));
       }
+      if (plan.conflicts?.length) {
+        notify('Blocked due to conflicts:\n' + plan.conflicts.map((c) => c.message).join('\n'));
+        return;
+      }
       if (!plan.actions?.length) return;
       const summary = [
+        ...(plan.compatibilityStatus === 'uncertain' ? ['WARNING: Compatibility uncertain (loader/version not fully verified).'] : []),
         ...plan.actions.map((a) => `${a.action}: ${a.title} (${a.versionNumber})${a.isDependency ? ' [dep]' : ''}`),
-        ...(plan.conflicts || []).map((c) => `CONFLICT: ${c.message}`),
       ].join('\n');
       const ok = await confirmAction('Confirm Content Installation', summary);
       if (!ok) return;
       const { opId } = await api('content-execute', {
-        plan,
+        planId: plan.planId,
         createBackup: preBackupCheck.checked,
       });
       await trackOperation(opId);
@@ -467,7 +471,7 @@ export function initV2Views({ api, run, notify, confirmAction }) {
 
     serversMount.replaceChildren(
       el('div', { className: 'section-block' }, [
-        el('h2', { text: 'One-Click Server Creation, Templates, Migration & Java' }),
+        el('h2', { 'data-i': 'v2ServersTitle', text: t('v2ServersTitle') }),
         el('div', { className: 'path-group' }, [dirInput, distSelect, mcInput, createBtn]),
         el('div', { className: 'settings-row' }, [el('div', {}, [eulaCheck, eulaLabel])]),
         el('div', { className: 'path-group' }, [importSrcInput, importBtn, migrateBtn]),
@@ -699,13 +703,27 @@ export function initV2Views({ api, run, notify, confirmAction }) {
     const sleepStartBtn = el('button', {
       type: 'button',
       className: 'primary',
-      text: 'Start Sleep-Wake Proxy',
+      'data-i': 'v2SleepStartBtn',
+      text: t('v2SleepStartBtn'),
       onClick: () => run(() => api('sleep-start', { port: Number(sleepPort.value) || 25565 })),
     });
     const sleepStopBtn = el('button', {
       type: 'button',
-      text: 'Stop Sleep-Wake Proxy',
+      'data-i': 'v2SleepStopBtn',
+      text: t('v2SleepStopBtn'),
       onClick: () => run(() => api('sleep-stop')),
+    });
+    const idleMinsInput = el('input', { type: 'number', value: '15', placeholder: 'Idle min' });
+    const idleEnableCheck = el('input', { type: 'checkbox', id: 'v2IdleSleepEnable' });
+    const idleSaveBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2IdleSleepSaveBtn',
+      text: t('v2IdleSleepSaveBtn'),
+      onClick: () => run(() => api('sleep-configure-idle', {
+        enabled: idleEnableCheck.checked,
+        idleMinutes: Number(idleMinsInput.value) || 15,
+        port: Number(sleepPort.value) || 25565,
+      })),
     });
     const proxyBtn = el('button', {
       type: 'button',
@@ -749,8 +767,9 @@ export function initV2Views({ api, run, notify, confirmAction }) {
     });
     netMount.replaceChildren(
       el('div', { className: 'section-block' }, [
-        el('h2', { text: 'Proxy, Sleep-Wake, playit.gg & SSH Terminal' }),
+        el('h2', { 'data-i': 'v2NetworkTitle', text: t('v2NetworkTitle') }),
         el('div', { className: 'path-group' }, [sleepPort, sleepStartBtn, sleepStopBtn, proxyBtn]),
+        el('div', { className: 'path-group' }, [idleEnableCheck, idleMinsInput, idleSaveBtn]),
         el('div', { className: 'path-group' }, [backendName, backendAddr, proxyAddBtn]),
         el('div', { className: 'path-group' }, [playitOptIn, el('label', { for: 'v2PlayitOptIn', text: 'Opt-in playit.gg' }), playitStartBtn, playitStopBtn]),
         el('div', { className: 'path-group' }, [sshHost, sshUser, sshCmd, sshRunBtn]),
@@ -776,13 +795,23 @@ export function initV2Views({ api, run, notify, confirmAction }) {
     });
     const testBtn = el('button', {
       type: 'button',
-      text: 'Send Test Notification',
+      'data-i': 'v2DiscordTestBtn',
+      text: t('v2DiscordTestBtn'),
       onClick: () => run(() => api('discord-test', { message: 'VoxelHelm 2.0 test notification' })),
+    });
+    const pollBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2DiscordPollBtn',
+      text: t('v2DiscordPollBtn'),
+      onClick: () => run(async () => {
+        const res = await api('discord-poll-now');
+        notify(`Received ${res.received} Discord message(s), forwarded ${res.forwarded?.length || 0}.`);
+      }),
     });
     discordMount.replaceChildren(
       el('div', { className: 'section-block' }, [
-        el('h2', { text: 'Discord Notifications & Chat Bridge (Opt-In)' }),
-        el('div', { className: 'path-group' }, [enableCheck, webhookInput, saveBtn, testBtn]),
+        el('h2', { 'data-i': 'v2DiscordTitle', text: t('v2DiscordTitle') }),
+        el('div', { className: 'path-group' }, [enableCheck, webhookInput, saveBtn, testBtn, pollBtn]),
       ])
     );
   }
@@ -855,7 +884,7 @@ export function initV2Views({ api, run, notify, confirmAction }) {
     });
     secMount.replaceChildren(
       el('div', { className: 'section-block' }, [
-        el('h2', { text: 'API Keys, Opt-In Integrations & Security' }),
+        el('h2', { 'data-i': 'v2SecurityTitle', text: t('v2SecurityTitle') }),
         el('div', { className: 'path-group' }, [cfKeyInput, cloudKeyInput]),
         el('div', { className: 'path-group' }, [
           cloudOptInCheck,
@@ -918,7 +947,7 @@ export function initV2Views({ api, run, notify, confirmAction }) {
     });
     dockerMount.replaceChildren(
       el('div', { className: 'section-block' }, [
-        el('h2', { text: 'Docker Containerization' }),
+        el('h2', { 'data-i': 'v2DockerTitle', text: t('v2DockerTitle') }),
         statusText,
         el('div', { className: 'path-group' }, [checkBtn, writeBtn]),
       ])
@@ -949,7 +978,7 @@ export function initV2Views({ api, run, notify, confirmAction }) {
     });
     devMount.replaceChildren(
       el('div', { className: 'section-block' }, [
-        el('h2', { text: 'Developer Tools & Integration Contract' }),
+        el('h2', { 'data-i': 'v2DevToolsTitle', text: t('v2DevToolsTitle') }),
         el('div', { className: 'path-group' }, [inspectContractBtn, inspectCtxBtn]),
         out,
       ])

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import {
@@ -36,7 +36,6 @@ import {
   installModpack,
   migrateServerVersion,
 } from './server-creator.js';
-import { checkDockerAvailability, writeDockerCompose } from './docker-manager.js';
 import {
   listDirectory,
   readFileText,
@@ -51,20 +50,67 @@ import {
   upsertProxyBackend,
   createSleepWakeProxy,
   createPlayitManager,
+  createIdleSleepMonitor,
 } from './network-manager.js';
-import { createDiscordBridge } from './discord-bridge.js';
+import { createDiscordBridge, parseMinecraftChatLine } from './discord-bridge.js';
 import { runSshCommand } from './ssh-remote.js';
 import { listWorlds, inspectWorldRegions, deleteWorldRegion } from './world-manager.js';
 import { createAutomationWorkspace } from './scripting-tools.js';
 import { cloudAiAdvice } from './ai-cloud.js';
+import { checkDockerAvailability, writeDockerCompose } from './docker-manager.js';
 
-export function createExperienceRouter({ stateRoot, getSelected, getChild, onWakeServer, sendServerCommand }) {
+const PLAN_TTL_MS = 15 * 60 * 1000;
+const MAX_STORED_PLANS = 100;
+
+export function createExperienceRouter({
+  stateRoot,
+  getSelected,
+  getChild,
+  getSessionId = () => 'default-session',
+  onWakeServer,
+  onIdleSleepServer,
+  sendServerCommand,
+}) {
   const settingsPath = path.join(stateRoot, 'experience-settings.json');
-  const activeOps = new Map(); // opId -> { controller, progress, status, error, result }
+  const activeOps = new Map();
+  const storedPlans = new Map(); // planId -> { plan, serverDir, sessionId, createdAt }
   const discord = createDiscordBridge(stateRoot);
   const automation = createAutomationWorkspace(stateRoot);
   const playit = createPlayitManager();
   let sleepProxy = null;
+  let discordConfigLoaded = false;
+
+  const idleMonitor = createIdleSleepMonitor({
+    onIdleSleep: async ({ port, motd }) => {
+      if (typeof onIdleSleepServer === 'function') {
+        await onIdleSleepServer();
+      }
+      if (!getChild() && getSelected()) {
+        if (sleepProxy) await sleepProxy.stop();
+        sleepProxy = createSleepWakeProxy({
+          port,
+          motd,
+          onWake: async () => {
+            if (sleepProxy) await sleepProxy.stop();
+            if (typeof onWakeServer === 'function') await onWakeServer();
+          },
+        });
+        await sleepProxy.start();
+      }
+    },
+  });
+
+  function pruneExpiredPlans() {
+    const now = Date.now();
+    for (const [id, entry] of storedPlans.entries()) {
+      if (now - entry.createdAt > PLAN_TTL_MS) storedPlans.delete(id);
+    }
+    while (storedPlans.size > MAX_STORED_PLANS) {
+      const oldest = storedPlans.keys().next().value;
+      if (oldest === undefined) break;
+      storedPlans.delete(oldest);
+    }
+  }
 
   async function loadSettings() {
     try {
@@ -80,12 +126,13 @@ export function createExperienceRouter({ stateRoot, getSelected, getChild, onWak
     await fs.mkdir(stateRoot, { recursive: true, mode: 0o700 });
     await fs.writeFile(settingsPath, JSON.stringify(next, null, 2), { mode: 0o600 });
     return {
-      hasCurseForgeKey: Boolean(next.curseforgeApiKey),
+      hasCurseForgeKey: Boolean(next.curseforgeApiKey || process.env.VOXELHELM_CURSEFORGE_API_KEY),
       hasCloudAiKey: Boolean(next.cloudAiApiKey),
       cloudAiEndpoint: next.cloudAiEndpoint || 'https://api.openai.com/v1/chat/completions',
       cloudAiModel: next.cloudAiModel || 'gpt-4o-mini',
       cloudAiOptIn: Boolean(next.cloudAiOptIn),
       remoteDashboardOptIn: Boolean(next.remoteDashboardOptIn),
+      hasRemoteToken: Boolean(next.remoteDashboardToken),
     };
   }
 
@@ -95,9 +142,47 @@ export function createExperienceRouter({ stateRoot, getSelected, getChild, onWak
     return s.curseforgeApiKey || process.env.VOXELHELM_CURSEFORGE_API_KEY || '';
   }
 
-  return async function handleExperienceAction(action, data = {}) {
+  async function ensureDiscordLoaded() {
+    if (!discordConfigLoaded) {
+      await discord.loadConfig();
+      discordConfigLoaded = true;
+    }
+  }
+
+  async function onServerLine(line) {
+    idleMonitor.consumeConsoleLine(line);
+    await ensureDiscordLoaded();
+    const st = discord.status();
+    if (!st.enabled) return;
+    const parsed = parseMinecraftChatLine(line);
+    if (!parsed) return;
+    if (parsed.kind === 'chat' && st.notifyEvents?.chat) {
+      await discord.sendNotification(`**${parsed.player}**: ${parsed.message}`).catch(() => {});
+    } else if (parsed.kind === 'join' && st.notifyEvents?.playerJoinLeave) {
+      await discord.sendNotification(`➕ **${parsed.player}** joined the server`).catch(() => {});
+    } else if (parsed.kind === 'leave' && st.notifyEvents?.playerJoinLeave) {
+      await discord.sendNotification(`➖ **${parsed.player}** left the server`).catch(() => {});
+    }
+  }
+
+  async function onServerStateChange(state, detail = '') {
+    idleMonitor.setServerRunning(state === 'running' || state === 'starting');
+    await ensureDiscordLoaded();
+    const st = discord.status();
+    if (!st.enabled) return;
+    if (state === 'running' && st.notifyEvents?.start) {
+      await discord.sendNotification('🟢 Minecraft server is now online.').catch(() => {});
+    } else if (state === 'stopped' && st.notifyEvents?.stop) {
+      await discord.sendNotification('🟡 Minecraft server stopped.').catch(() => {});
+    } else if (state === 'crashed' && st.notifyEvents?.crash) {
+      await discord.sendNotification(`🔴 Minecraft server crashed${detail ? `: ${detail}` : '.'}`).catch(() => {});
+    }
+  }
+
+  async function handleExperienceAction(action, data = {}) {
     const selected = getSelected();
     const running = Boolean(getChild());
+    const sessionId = String(getSessionId() || 'default-session');
 
     // Settings (redacted)
     if (action === 'exp-settings-get') {
@@ -109,10 +194,32 @@ export function createExperienceRouter({ stateRoot, getSelected, getChild, onWak
         cloudAiModel: s.cloudAiModel || 'gpt-4o-mini',
         cloudAiOptIn: Boolean(s.cloudAiOptIn),
         remoteDashboardOptIn: Boolean(s.remoteDashboardOptIn),
+        hasRemoteToken: Boolean(s.remoteDashboardToken),
       };
     }
     if (action === 'exp-settings-save') {
       return saveSettings(data);
+    }
+
+    // Remote Web Dashboard (opt-in + token rotation)
+    if (action === 'remote-dashboard-status') {
+      const s = await loadSettings();
+      return {
+        optedIn: Boolean(s.remoteDashboardOptIn),
+        bindHost: s.remoteDashboardOptIn ? (s.remoteDashboardBind || '127.0.0.1') : '127.0.0.1',
+        hasToken: Boolean(s.remoteDashboardToken),
+      };
+    }
+    if (action === 'remote-dashboard-configure') {
+      const optedIn = Boolean(data.optedIn);
+      const token = data.rotateToken || !optedIn ? (optedIn ? randomBytes(24).toString('hex') : '') : undefined;
+      const patch = {
+        remoteDashboardOptIn: optedIn,
+        remoteDashboardBind: optedIn && data.allowLan ? '0.0.0.0' : '127.0.0.1',
+      };
+      if (token !== undefined) patch.remoteDashboardToken = token;
+      const saved = await saveSettings(patch);
+      return { ...saved, issuedToken: token || null };
     }
 
     // --- A. Content Center ---
@@ -156,7 +263,7 @@ export function createExperienceRouter({ stateRoot, getSelected, getChild, onWak
       return { cancelled: true };
     }
 
-    // --- B. Java & Server Creation (do not require selected server) ---
+    // --- B. Java & Server Creation ---
     if (action === 'java-discover') {
       return {
         installations: await discoverJavaInstallations({ stateRoot }),
@@ -195,22 +302,36 @@ export function createExperienceRouter({ stateRoot, getSelected, getChild, onWak
       return {
         branch: 'dev/v2-experience',
         contractDoc: 'docs/integration/experience-api.md',
-        actionsCount: 44,
+        actionsCount: 48,
         providers: ['modrinth', 'curseforge'],
       };
     }
 
-    // --- D. Discord, Automation, SSH, Playit ---
+    // --- D. Discord, Automation, SSH, Playit, Sleep ---
     if (action === 'discord-status') {
-      await discord.loadConfig();
+      await ensureDiscordLoaded();
       return discord.status();
     }
     if (action === 'discord-save') {
-      return discord.saveConfig(data);
+      const res = await discord.saveConfig(data);
+      discordConfigLoaded = true;
+      return res;
     }
     if (action === 'discord-test') {
-      await discord.loadConfig();
+      await ensureDiscordLoaded();
       return discord.sendNotification(data.message || 'VoxelHelm Discord test notification');
+    }
+    if (action === 'discord-poll-now') {
+      await ensureDiscordLoaded();
+      const msgs = await discord.pollIncomingMessages();
+      const forwarded = [];
+      for (const m of msgs) {
+        if (running && typeof sendServerCommand === 'function') {
+          await sendServerCommand(m.command);
+          forwarded.push(m);
+        }
+      }
+      return { received: msgs.length, forwarded };
     }
     if (action === 'ssh-exec') {
       return runSshCommand(data);
@@ -219,6 +340,8 @@ export function createExperienceRouter({ stateRoot, getSelected, getChild, onWak
     if (action === 'playit-start') return playit.start(data);
     if (action === 'playit-stop') return playit.stop();
     if (action === 'sleep-status') return sleepProxy ? sleepProxy.status() : { active: false };
+    if (action === 'sleep-idle-status') return idleMonitor.status();
+    if (action === 'sleep-configure-idle') return idleMonitor.configure(data);
     if (action === 'sleep-start') {
       if (running) throw Error('Stop the server before enabling sleep-wake proxy');
       if (sleepProxy) await sleepProxy.stop();
@@ -270,28 +393,67 @@ export function createExperienceRouter({ stateRoot, getSelected, getChild, onWak
     if (action === 'content-context') return detectServerContext(selected);
     if (action === 'content-plan') {
       const apiKey = await getCurseForgeKey(data);
-      return resolveContentPlan({ serverDir: selected, requests: data.requests, curseforgeApiKey: apiKey });
+      const plan = await resolveContentPlan({ serverDir: selected, requests: data.requests, curseforgeApiKey: apiKey });
+      pruneExpiredPlans();
+      storedPlans.set(plan.planId, {
+        plan,
+        serverDir: path.resolve(selected),
+        sessionId,
+        createdAt: Date.now(),
+      });
+      return plan;
     }
     if (action === 'content-execute') {
+      if (running) throw Error('Stop the managed server before installing or updating content');
+      const planId = typeof data.planId === 'string' ? data.planId : '';
+      if (!planId) throw Error('Authoritative planId is required; client-supplied execution plans are rejected');
+      pruneExpiredPlans();
+      const stored = storedPlans.get(planId);
+      if (!stored) throw Error('Installation plan expired or not found; preview changes again');
+      if (stored.serverDir !== path.resolve(selected) || stored.sessionId !== sessionId) {
+        throw Error('Installation plan does not match the selected server or authorized session');
+      }
+      storedPlans.delete(planId); // single-use plan
+
       const opId = randomUUID();
       const controller = new AbortController();
-      const op = { controller, status: 'running', progress: { phase: 'starting', current: 0, total: data.plan?.actions?.length || 0 }, error: null, result: null };
+      const op = {
+        controller,
+        status: 'running',
+        progress: { phase: 'starting', current: 0, total: stored.plan.actions?.length || 0 },
+        error: null,
+        result: null,
+      };
       activeOps.set(opId, op);
       executeContentPlan({
         serverDir: selected,
-        plan: data.plan,
+        plan: stored.plan,
         createBackup: Boolean(data.createBackup),
         backupDestination: data.backupDestination || null,
+        stateRoot,
+        serverRunning: running,
         signal: controller.signal,
-        onProgress: (p) => { op.progress = p; },
+        onProgress: (p) => {
+          op.progress = p;
+        },
       })
-        .then((res) => { op.status = 'completed'; op.result = res; })
-        .catch((err) => { op.status = controller.signal.aborted ? 'cancelled' : 'failed'; op.error = err.message; });
+        .then((res) => {
+          op.status = 'completed';
+          op.result = res;
+        })
+        .catch((err) => {
+          op.status = controller.signal.aborted ? 'cancelled' : 'failed';
+          op.error = err.message;
+        });
       return { opId };
     }
     if (action === 'content-installed') return listInstalledContent(selected);
-    if (action === 'content-toggle') return toggleContentEnabled(selected, data.contentType, data.filename, data.enabled);
-    if (action === 'content-remove') return removeContent(selected, data.contentType, data.filename, { confirmed: data.confirmed === true });
+    if (action === 'content-toggle') {
+      return toggleContentEnabled(selected, data.contentType, data.filename, data.enabled, { serverRunning: running });
+    }
+    if (action === 'content-remove') {
+      return removeContent(selected, data.contentType, data.filename, { confirmed: data.confirmed === true, serverRunning: running });
+    }
     if (action === 'content-pin') return pinContent(selected, data.filename, data.pinned);
     if (action === 'content-identify') return identifyManualContentByHash(selected, data.contentType, data.filename);
     if (action === 'content-updates') {
@@ -301,7 +463,7 @@ export function createExperienceRouter({ stateRoot, getSelected, getChild, onWak
 
     if (action === 'java-get-server') return { javaPath: await getServerJavaPreference(selected) };
     if (action === 'java-set-server') return setServerJavaPreference(selected, data.javaPath ?? null);
-    if (action === 'server-migrate') return migrateServerVersion(selected, data);
+    if (action === 'server-migrate') return migrateServerVersion(selected, { ...data, serverRunning: running });
     if (action === 'docker-compose-write') return writeDockerCompose(selected, data);
 
     if (action === 'files-list') return listDirectory(selected, data.path || '');
@@ -328,5 +490,9 @@ export function createExperienceRouter({ stateRoot, getSelected, getChild, onWak
     }
 
     return undefined;
-  };
+  }
+
+  handleExperienceAction.onServerLine = onServerLine;
+  handleExperienceAction.onServerStateChange = onServerStateChange;
+  return handleExperienceAction;
 }

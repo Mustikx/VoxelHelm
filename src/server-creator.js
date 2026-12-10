@@ -4,7 +4,7 @@ import { promises as fs, createWriteStream } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import yauzl from 'yauzl';
-import { backup } from './core.js';
+import { backup, verifyBackup } from './core.js';
 import { resolveJavaStrict } from './environment.js';
 import { inspectServer } from './inspect.js';
 import { recommendedJavaForMinecraft } from './java-manager.js';
@@ -552,142 +552,180 @@ export async function installModpack(
   const meta = await inspectModpackArchive(archivePath);
   await fs.mkdir(targetDir, { recursive: true });
 
-  onProgress({ phase: 'overrides', message: 'Extracting modpack overrides...' });
-  const overridesExtracted = await extractModpackOverrides(archivePath, targetDir);
+  const stagingDir = path.join(targetDir, `.vh-modpack-staging-${randomUUID()}`);
+  await fs.mkdir(stagingDir, { recursive: true });
 
   const installedFiles = [];
   const skippedClientOnly = [];
   const manualDownloads = [];
+  const stagedRelativePaths = [];
 
-  if (meta.format === 'mrpack') {
-    const deps = meta.dependencies || {};
-    const mcVer = deps.minecraft || '';
-    const loader = deps['fabric-loader']
-      ? 'fabric'
-      : deps['quilt-loader']
-      ? 'quilt'
-      : deps.neoforge
-      ? 'neoforge'
-      : deps.forge
-      ? 'forge'
-      : '';
+  try {
+    onProgress({ phase: 'overrides', message: 'Staging modpack overrides...' });
+    const overridesExtracted = await extractModpackOverrides(archivePath, stagingDir);
 
-    if (installLoader && loader && mcVer) {
-      onProgress({ phase: 'loader', message: `Installing ${loader} ${mcVer}...` });
-      await createServerInstance({ targetDir, name: meta.name, distribution: loader, minecraftVersion: mcVer, fetcher, signal });
-    }
+    if (meta.format === 'mrpack') {
+      const deps = meta.dependencies || {};
+      const mcVer = deps.minecraft || '';
+      const loader = deps['fabric-loader']
+        ? 'fabric'
+        : deps['quilt-loader']
+        ? 'quilt'
+        : deps.neoforge
+        ? 'neoforge'
+        : deps.forge
+        ? 'forge'
+        : '';
 
-    const total = meta.files.length;
-    for (let i = 0; i < total; i++) {
-      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-      const f = meta.files[i];
-      if (f.env?.server === 'unsupported') {
-        skippedClientOnly.push(f.path);
-        continue;
-      }
-      const segs = safeModpackRelativePath(f.path);
-      const destPath = path.resolve(targetDir, ...segs);
-      const dlUrl = Array.isArray(f.downloads) ? f.downloads.find((u) => {
-        try {
-          const p = new URL(u);
-          return p.protocol === 'https:' && ALLOWED_DOWNLOAD_HOSTS.has(p.hostname.toLowerCase());
-        } catch {
-          return false;
-        }
-      }) : null;
-
-      if (!dlUrl) {
-        manualDownloads.push({ path: f.path, reason: 'No trusted HTTPS download URL in modpack index' });
-        continue;
+      if (installLoader && loader && mcVer) {
+        onProgress({ phase: 'loader', message: `Installing ${loader} ${mcVer}...` });
+        await createServerInstance({ targetDir: stagingDir, name: meta.name, distribution: loader, minecraftVersion: mcVer, fetcher, signal });
       }
 
-      onProgress({ phase: 'downloading', current: i + 1, total, message: `Downloading ${path.basename(f.path)}...` });
-      const res = await fetcher(dlUrl, { headers: { 'User-Agent': 'VoxelHelm/2.0.0' }, redirect: 'error', signal });
-      if (!res.ok) throw Error(`Failed to download modpack file ${f.path}: HTTP ${res.status}`);
-      const buf = Buffer.from(await res.arrayBuffer());
-
-      if (f.hashes?.sha512) {
-        const actual = createHash('sha512').update(buf).digest('hex');
-        if (actual !== f.hashes.sha512.toLowerCase()) throw Error(`SHA-512 mismatch for ${f.path}`);
-      } else if (f.hashes?.sha1) {
-        const actual = createHash('sha1').update(buf).digest('hex');
-        if (actual !== f.hashes.sha1.toLowerCase()) throw Error(`SHA-1 mismatch for ${f.path}`);
-      }
-
-      await fs.mkdir(path.dirname(destPath), { recursive: true });
-      await fs.writeFile(destPath, buf, { flush: true });
-      installedFiles.push(f.path);
-    }
-  } else if (meta.format === 'curseforge') {
-    if (!curseforgeApiKey) {
-      manualDownloads.push({
-        path: 'manifest.json',
-        reason: 'CurseForge API key is required to download CurseForge modpack files automatically.',
-      });
-    } else {
       const total = meta.files.length;
       for (let i = 0; i < total; i++) {
         if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-        const entry = meta.files[i];
-        const fileRes = await fetcher(`https://api.curseforge.com/v1/mods/${entry.projectID}/files/${entry.fileID}`, {
-          headers: { 'User-Agent': 'VoxelHelm/2.0.0', 'x-api-key': curseforgeApiKey, Accept: 'application/json' },
-          redirect: 'error',
-          signal,
-        });
-        if (!fileRes.ok) {
-          manualDownloads.push({ projectId: entry.projectID, fileId: entry.fileID, reason: `CurseForge HTTP ${fileRes.status}` });
+        const f = meta.files[i];
+        if (f.env?.server === 'unsupported') {
+          skippedClientOnly.push(f.path);
           continue;
         }
-        const fileMeta = (await fileRes.json())?.data;
-        if (!fileMeta?.downloadUrl) {
-          manualDownloads.push({
-            projectId: entry.projectID,
-            fileId: entry.fileID,
-            url: `https://www.curseforge.com/minecraft/mc-mods/${entry.projectID}/files/${entry.fileID}`,
-            reason: 'Author disabled third-party distribution; download manually.',
-          });
+        const segs = safeModpackRelativePath(f.path);
+        const stagedPath = path.resolve(stagingDir, ...segs);
+        const dlUrl = Array.isArray(f.downloads)
+          ? f.downloads.find((u) => {
+              try {
+                const p = new URL(u);
+                return p.protocol === 'https:' && ALLOWED_DOWNLOAD_HOSTS.has(p.hostname.toLowerCase());
+              } catch {
+                return false;
+              }
+            })
+          : null;
+
+        if (!dlUrl) {
+          manualDownloads.push({ path: f.path, reason: 'No trusted HTTPS download URL in modpack index' });
           continue;
         }
-        const parsed = new URL(fileMeta.downloadUrl);
-        if (parsed.protocol !== 'https:' || !ALLOWED_DOWNLOAD_HOSTS.has(parsed.hostname.toLowerCase())) {
-          throw Error(`Refused untrusted CurseForge CDN host: ${parsed.hostname}`);
-        }
-        onProgress({ phase: 'downloading', current: i + 1, total, message: `Downloading ${fileMeta.fileName}...` });
-        const dlRes = await fetcher(fileMeta.downloadUrl, { headers: { 'User-Agent': 'VoxelHelm/2.0.0' }, redirect: 'error', signal });
-        if (!dlRes.ok) throw Error(`Download failed for ${fileMeta.fileName}: HTTP ${dlRes.status}`);
-        const buf = Buffer.from(await dlRes.arrayBuffer());
-        const sha1 = Array.isArray(fileMeta.hashes) ? fileMeta.hashes.find((h) => h.algo === 1)?.value : null;
-        if (sha1) {
+
+        onProgress({ phase: 'downloading', current: i + 1, total, message: `Downloading ${path.basename(f.path)}...` });
+        const res = await fetcher(dlUrl, { headers: { 'User-Agent': 'VoxelHelm/2.0.0' }, redirect: 'error', signal });
+        if (!res.ok) throw Error(`Failed to download modpack file ${f.path}: HTTP ${res.status}`);
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length > 256 * 1024 * 1024) throw Error(`Modpack file ${f.path} exceeds 256 MiB limit`);
+
+        if (f.hashes?.sha512) {
+          const actual = createHash('sha512').update(buf).digest('hex');
+          if (actual !== f.hashes.sha512.toLowerCase()) throw Error(`SHA-512 mismatch for ${f.path}`);
+        } else if (f.hashes?.sha1) {
           const actual = createHash('sha1').update(buf).digest('hex');
-          if (actual !== sha1.toLowerCase()) throw Error(`SHA-1 mismatch for ${fileMeta.fileName}`);
+          if (actual !== f.hashes.sha1.toLowerCase()) throw Error(`SHA-1 mismatch for ${f.path}`);
         }
-        const modsDir = path.join(targetDir, 'mods');
-        await fs.mkdir(modsDir, { recursive: true });
-        const safeFile = path.basename(fileMeta.fileName);
-        await fs.writeFile(path.join(modsDir, safeFile), buf, { flush: true });
-        installedFiles.push(`mods/${safeFile}`);
+
+        await fs.mkdir(path.dirname(stagedPath), { recursive: true });
+        await fs.writeFile(stagedPath, buf, { flush: true });
+        stagedRelativePaths.push(segs);
+        installedFiles.push(f.path);
+      }
+    } else if (meta.format === 'curseforge') {
+      const mcVer = meta.minecraftVersion || '';
+      const primaryLoader = Array.isArray(meta.modLoaders) ? (meta.modLoaders.find((l) => l.primary) || meta.modLoaders[0])?.id || '' : '';
+      const cfLoader = /^forge-/i.test(primaryLoader)
+        ? 'forge'
+        : /^neoforge-/i.test(primaryLoader)
+        ? 'neoforge'
+        : /^fabric-/i.test(primaryLoader)
+        ? 'fabric'
+        : /^quilt-/i.test(primaryLoader)
+        ? 'quilt'
+        : '';
+
+      if (installLoader && cfLoader && mcVer) {
+        onProgress({ phase: 'loader', message: `Installing ${cfLoader} ${mcVer}...` });
+        await createServerInstance({ targetDir: stagingDir, name: meta.name, distribution: cfLoader, minecraftVersion: mcVer, fetcher, signal });
+      }
+
+      if (!curseforgeApiKey) {
+        manualDownloads.push({
+          path: 'manifest.json',
+          reason: 'CurseForge API key is required to download CurseForge modpack files automatically.',
+        });
+      } else {
+        const total = meta.files.length;
+        for (let i = 0; i < total; i++) {
+          if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+          const entry = meta.files[i];
+          const fileRes = await fetcher(`https://api.curseforge.com/v1/mods/${entry.projectID}/files/${entry.fileID}`, {
+            headers: { 'User-Agent': 'VoxelHelm/2.0.0', 'x-api-key': curseforgeApiKey, Accept: 'application/json' },
+            redirect: 'error',
+            signal,
+          });
+          if (!fileRes.ok) {
+            manualDownloads.push({ projectId: entry.projectID, fileId: entry.fileID, reason: `CurseForge HTTP ${fileRes.status}` });
+            continue;
+          }
+          const fileMeta = (await fileRes.json())?.data;
+          if (!fileMeta?.downloadUrl) {
+            manualDownloads.push({
+              projectId: entry.projectID,
+              fileId: entry.fileID,
+              url: `https://www.curseforge.com/minecraft/mc-mods/${entry.projectID}/files/${entry.fileID}`,
+              reason: 'Author disabled third-party distribution; download manually.',
+            });
+            continue;
+          }
+          const parsed = new URL(fileMeta.downloadUrl);
+          if (parsed.protocol !== 'https:' || !ALLOWED_DOWNLOAD_HOSTS.has(parsed.hostname.toLowerCase())) {
+            throw Error(`Refused untrusted CurseForge CDN host: ${parsed.hostname}`);
+          }
+          onProgress({ phase: 'downloading', current: i + 1, total, message: `Downloading ${fileMeta.fileName}...` });
+          const dlRes = await fetcher(fileMeta.downloadUrl, { headers: { 'User-Agent': 'VoxelHelm/2.0.0' }, redirect: 'error', signal });
+          if (!dlRes.ok) throw Error(`Download failed for ${fileMeta.fileName}: HTTP ${dlRes.status}`);
+          const buf = Buffer.from(await dlRes.arrayBuffer());
+          const sha1 = Array.isArray(fileMeta.hashes) ? fileMeta.hashes.find((h) => h.algo === 1)?.value : null;
+          if (sha1) {
+            const actual = createHash('sha1').update(buf).digest('hex');
+            if (actual !== sha1.toLowerCase()) throw Error(`SHA-1 mismatch for ${fileMeta.fileName}`);
+          }
+          const modsDir = path.join(stagingDir, 'mods');
+          await fs.mkdir(modsDir, { recursive: true });
+          const safeFile = path.basename(fileMeta.fileName);
+          await fs.writeFile(path.join(modsDir, safeFile), buf, { flush: true });
+          installedFiles.push(`mods/${safeFile}`);
+        }
       }
     }
-  }
 
-  return {
-    format: meta.format,
-    name: meta.name,
-    overridesExtracted,
-    installedFiles,
-    skippedClientOnly,
-    manualDownloads,
-  };
+    // Promote staged files into targetDir atomically (preserving existing worlds/configs not in modpack)
+    await fs.cp(stagingDir, targetDir, { recursive: true, force: true, dereference: false });
+    await fs.rm(stagingDir, { recursive: true, force: true });
+
+    return {
+      format: meta.format,
+      name: meta.name,
+      overridesExtracted,
+      installedFiles,
+      skippedClientOnly,
+      manualDownloads,
+    };
+  } catch (err) {
+    await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 export async function migrateServerVersion(
   serverDir,
-  { distribution, targetMinecraftVersion, createBackup = false, backupDestination = null, fetcher = fetch, signal } = {}
+  { distribution, targetMinecraftVersion, createBackup = false, backupDestination = null, serverRunning = false, fetcher = fetch, signal } = {}
 ) {
+  if (serverRunning) throw Error('Stop the managed server before migrating server version');
   if (!serverDir || !path.isAbsolute(serverDir)) throw Error('Select a server folder first');
   let backupResult = null;
-  if (createBackup && backupDestination) {
+  if (createBackup) {
+    if (!backupDestination) throw Error('Backup destination is required for pre-migration backup');
     backupResult = await backup(serverDir, backupDestination);
+    const verified = await verifyBackup(backupDestination);
+    if (!verified?.verified) throw Error('Pre-migration backup verification failed; migration aborted');
   }
   const created = await createServerInstance({
     targetDir: serverDir,
