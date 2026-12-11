@@ -619,6 +619,25 @@
                 </div>
               </form>
               <div id="scheduleState" class="results structured" aria-live="polite"></div>
+              <h3 data-i="automationTitle"></h3>
+              <p class="muted panel-desc" data-i="automationInfo"></p>
+              <label for="automationPreset" data-i="automationPreset"></label>
+              <select id="automationPreset">
+                <option value="backup-stop" data-i="automationBackupStop"></option>
+                <option value="backup-interval" data-i="automationBackupInterval"></option>
+                <option value="stop-health" data-i="automationStopHealth"></option>
+                <option value="stop-interval" data-i="automationStopInterval"></option>
+              </select>
+              <label for="automationDestination" data-i="scheduleDestination"></label>
+              <input id="automationDestination">
+              <label for="automationMinutes" data-i="scheduleMinutes"></label>
+              <input id="automationMinutes" type="number" min="1" max="35791" step="1" value="1440">
+              <label class="inline-check"><input id="automationManaged" type="checkbox"> <span data-i="scheduleManaged"></span></label>
+              <div class="row-actions">
+                <button id="automationCreate" type="button" data-i="automationCreate"></button>
+                <button id="automationRefresh" type="button" data-i="refresh"></button>
+              </div>
+              <div id="automationRules" class="results structured" aria-live="polite"></div>
               <div class="section-block">
                 <div class="section-head-line">
                   <h2 data-i="backupListTitle"></h2>

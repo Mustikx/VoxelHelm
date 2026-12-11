@@ -1831,6 +1831,7 @@ export function initApp(options = {}) {
       if ($('memoryResult')) $('memoryResult').textContent = '';  
       securityJobId = null;
       if (securityResult) securityResult.textContent = '';
+      if (automationRules) automationRules.replaceChildren();
       $('repairResults').replaceChildren();
       $('propertyKey').value = '';
       $('propertyValue').value = '';
@@ -2094,6 +2095,45 @@ export function initApp(options = {}) {
     $(id).onclick = () => runRemote('remote-service', operation);
   }
 
+  const automationRules = $('automationRules');
+  async function refreshAutomation() {
+    const selectedAtStart = currentFolderPath;
+    const result = await api('automation-list');
+    if (currentFolderPath !== selectedAtStart) return;
+    automationRules.replaceChildren();
+    for (const rule of result.rules) {
+      const row = document.createElement('div');
+      const label = document.createElement('span');
+      label.textContent = `${rule.action} · ${rule.trigger.type === 'event' ? rule.trigger.event : rule.trigger.milliseconds / 60000 + ' min'}${rule.disabledReason ? ' · ' + rule.disabledReason : ''}`;
+      row.append(label);
+      for (const [action, textKey, confirmKey] of [['automation-rule-remove', 'automationRemove', 'automationRemoveConfirm'], ...(rule.disabledReason ? [['automation-rule-resume', 'automationResume', 'automationResumeConfirm']] : [])]) {
+        const button = document.createElement('button'); button.type = 'button'; button.textContent = t(textKey);
+        button.onclick = () => run(async () => {
+          if (currentFolderPath !== selectedAtStart || !(await askConfirm(t(confirmKey), label.textContent, false))) return;
+          if (currentFolderPath !== selectedAtStart) return;
+          await api(action, { ruleId: rule.id, confirmed: true }); await refreshAutomation();
+        }, button);
+        row.append(button);
+      }
+      automationRules.append(row);
+    }
+    if (result.historyError) { const warning = document.createElement('p'); warning.textContent = result.historyError; automationRules.append(warning); }
+  }
+  const automationRefresh = $('automationRefresh');
+  if (automationRefresh) automationRefresh.onclick = () => run(refreshAutomation, automationRefresh);
+  const automationCreate = $('automationCreate');
+  if (automationCreate) automationCreate.onclick = () => run(async () => {
+    const selectedAtStart = currentFolderPath, preset = $('automationPreset').value;
+    if (!['backup-stop', 'backup-interval', 'stop-health', 'stop-interval'].includes(preset)) return;
+    const backup = preset.startsWith('backup-'), interval = preset.endsWith('interval');
+    const minutes = Number($('automationMinutes').value);
+    if ((interval && (!Number.isInteger(minutes) || minutes < 1 || minutes > 35791)) || (backup && (!$('automationManaged').checked || !$('automationDestination').value.trim()))) { automationRules.textContent = t('automationInvalid'); return; }
+    const trigger = interval ? { type: 'interval', milliseconds: minutes * 60000 } : { type: 'event', event: backup ? 'server.stopped' : 'health.degraded' };
+    const data = { confirmed: true, action: backup ? 'backup.create' : 'server.stop', params: backup ? { destination: $('automationDestination').value, managedOnly: true } : {}, trigger };
+    if (!(await askConfirm(t('automationConfirm'), `${data.action} · ${interval ? minutes + ' min' : trigger.event}${backup ? ' · ' + data.params.destination : ''}`, false))) return;
+    if (currentFolderPath !== selectedAtStart) return;
+    await api('automation-rule-create', data); await refreshAutomation();
+  }, automationCreate);
   $('scheduleForm').onsubmit = (event) => {
     event.preventDefault();
     run(async () => {

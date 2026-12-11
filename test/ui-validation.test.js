@@ -194,7 +194,7 @@ function createDomHarness(t, apiHandler) {
     'propControlNum', 'propertyValue', 'propertySave', 'historyRefresh', 'propertyHistory', 'destination',
     'backup', 'backupWarnings', 'source', 'backupVerify', 'restore', 'backupVerifyResult', 'scheduleForm',
     'scheduleDestination', 'scheduleMinutes', 'scheduleManaged', 'scheduleSave', 'scheduleDisable',
-    'scheduleState', 'backupListRefresh', 'backupList', 'sshHost', 'sshPort', 'sshUser', 'sshKnownHosts',
+    'scheduleState', 'automationPreset', 'automationDestination', 'automationMinutes', 'automationManaged', 'automationCreate', 'automationRefresh', 'automationRules', 'backupListRefresh', 'backupList', 'sshHost', 'sshPort', 'sshUser', 'sshKnownHosts',
     'sshIdentity', 'remotePath', 'remoteLocalPath', 'remoteList', 'remoteDownload', 'remoteUpload',
     'service', 'remoteStatus', 'remoteStart', 'remoteStop', 'remoteRestart', 'remoteOutput', 'language',
     'theme', 'statusFooter', 'footerServer', 'footerBackend', 'main', 'confirmDialog', 'confirmTitle',
@@ -635,4 +635,22 @@ test('a delayed security job response does not replace the newly selected server
   byId.get('securityRefresh').click();
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.match(byId.get('securityResult').textContent, /Start a scan first/);
+});
+
+test('automation controls require managed backup confirmation and create the selected event rule', async t => {
+  const calls = [];
+  const { byId } = createDomHarness(t, async (action, data) => {
+    if (action === 'automation-rule-create') { calls.push(data); return { result: { id: 'rule-one' } }; }
+    if (action === 'automation-list') return { result: { rules: [], historyError: null } };
+    return { result: {} };
+  });
+  byId.get('automationPreset').value = 'backup-stop';
+  byId.get('automationDestination').value = 'C:\\backups';
+  byId.get('automationCreate').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(calls.length, 0); assert.match(byId.get('automationRules').textContent, /confirm managed-only/);
+  byId.get('automationManaged').checked = true;
+  byId.get('automationCreate').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(byId.get('confirmDialog').open, true);
+  byId.get('confirmOk').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(calls, [{ confirmed: true, action: 'backup.create', params: { destination: 'C:\\backups', managedOnly: true }, trigger: { type: 'event', event: 'server.stopped' } }]);
 });

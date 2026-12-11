@@ -263,3 +263,5 @@ Container start additionally rejects malformed inspection types: memory and CPU 
 Desktop performance controls expose baseline/after capture and comparison, and an advisory JVM memory estimate from player and mod counts. Neither operation applies configuration changes. Benchmark comparisons use the latest saved samples of each label and require the existing one-minute measurement separation.
 
 The desktop Mods page exposes local inventory and opt-in OSV jobs with explicit coordinate and IP disclosure consent. Status is refreshed on request, and cancellation remains cooperative. Results show per-file identification and advisory IDs with partial-coverage warnings; neither a clean result nor an identified file is a safety guarantee.
+
+The desktop backup page also exposes confirmed event and interval automation presets: managed-only backup after clean stop or on an interval, and graceful stop on health degradation or an interval. Refresh lists selected-server rules and permits confirmed removal or reactivation. This is separate from the legacy schedule; events may be missed while the app is closed, and interval rules act only for the selected server.
