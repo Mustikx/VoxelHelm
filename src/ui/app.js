@@ -1838,7 +1838,10 @@ export function initApp(options = {}) {
       if (retentionResult) retentionResult.replaceChildren();
       if (retentionQuarantines) retentionQuarantines.replaceChildren();
       containerReview = null;
-      if (containerResult) containerResult.textContent = '';  
+      if (containerResult) containerResult.textContent = '';
+      machineReview = null;
+      if (machineReviewOutput) machineReviewOutput.textContent = '';
+      if (machineResults) machineResults.replaceChildren();  
       $('repairResults').replaceChildren();
       $('propertyKey').value = '';
       $('propertyValue').value = '';
@@ -2244,7 +2247,7 @@ export function initApp(options = {}) {
   if (containerRemove) containerRemove.onclick = () => run(async () => {
     const selected = currentFolderPath, info = await api('docker-info');
     if (!info.configured || selected !== currentFolderPath) return;
-    if (!(await askConfirm(t('containerRemoveConfirm'), info.containerId, false)) || selected !== currentFolderPath) return;
+    if (!(await askConfirm(t('containerRemoveConfirm'), ${info.containerId}\nSHA-256: , false)) || selected !== currentFolderPath) return;
     await api('docker-remove', { confirmed: true, expectedContainerId: info.containerId, expectedSha256: info.sha256 }); containerReview = null; containerResult.textContent = '';
   }, containerRemove);
   for (const operation of ['status', 'start', 'stop']) {
@@ -2258,6 +2261,53 @@ export function initApp(options = {}) {
       if (selected === currentFolderPath) containerResult.textContent = `${result.containerId}\n${result.running ? 'running' : 'stopped'}`;
     }, button);
   }
+  let machineReview = null;
+  const machineReviewOutput = $('machineReview'), machineResults = $('machineResults');
+  function machineInput() {
+    return { machineId: $('machineId').value, host: $('sshHost').value, user: $('sshUser').value, port: Number($('sshPort').value), service: $('service').value, knownHostsFile: $('sshKnownHosts').value, identityFile: $('sshIdentity').value };
+  }
+  const machinePreview = $('machinePreview');
+  if (machinePreview) machinePreview.onclick = () => run(async () => {
+    const selected = currentFolderPath, input = machineInput(); machineReview = null;
+    const review = await api('machine-preview', input);
+    if (selected !== currentFolderPath || JSON.stringify(input) !== JSON.stringify(machineInput())) return;
+    machineReview = { selected, input, review };
+    machineReviewOutput.textContent = `${review.user}@${review.host}:${review.port} · ${review.service}\nknown_hosts SHA-256: ${review.knownHostsSha256}\nidentity SHA-256: ${review.identitySha256}`;
+  }, machinePreview);
+  const machineEnroll = $('machineEnroll');
+  if (machineEnroll) machineEnroll.onclick = () => run(async () => {
+    const saved = machineReview;
+    if (!saved || saved.selected !== currentFolderPath || JSON.stringify(saved.input) !== JSON.stringify(machineInput())) { machineReviewOutput.textContent = t('machineNeedPreview'); return; }
+    if (!(await askConfirm(t('machineConfirm'), `${saved.input.machineId}\n${machineReviewOutput.textContent}`, true))) return;
+    if (saved !== machineReview || saved.selected !== currentFolderPath || JSON.stringify(saved.input) !== JSON.stringify(machineInput())) return;
+    await api('machine-enroll', { ...saved.input, knownHostsSha256: saved.review.knownHostsSha256, identitySha256: saved.review.identitySha256, confirmed: true });
+    machineReview = null; await refreshMachines();
+  }, machineEnroll);
+  async function refreshMachines() {
+    const selected = currentFolderPath, records = await api('machine-list');
+    if (selected !== currentFolderPath) return;
+    machineResults.replaceChildren();
+    for (const record of records) {
+      const row = document.createElement('div'), label = document.createElement('span');
+      label.textContent = `${record.machineId} · ${record.user}@${record.host}:${record.port} · ${record.service} · ${record.knownHostsSha256}`; row.append(label);
+      for (const [operation, textKey] of [['status', 'remoteStatus'], ['start', 'start'], ['stop', 'stop'], ['restart', 'restart'], ['remove', 'machineRemove']]) {
+        const button = document.createElement('button'); button.type = 'button'; button.textContent = t(textKey);
+        button.onclick = () => run(async () => {
+          if (selected !== currentFolderPath) return;
+          if (operation !== 'status' && !(await askConfirm(t(operation === 'remove' ? 'machineRemoveConfirm' : 'machineActionConfirm'), `${operation} · ${label.textContent}`, true))) return;
+          if (selected !== currentFolderPath) return;
+          const data = { machineId: record.machineId, expectedProfileDigest: record.profileDigest, ...(operation === 'remove' ? { confirmed: true } : { operation, ...(operation === 'status' ? {} : { confirmed: true }) }) };
+          const result = await api(operation === 'remove' ? 'machine-remove' : 'machine-manage', data);
+          if (selected !== currentFolderPath) return;
+          if (operation === 'remove') row.remove(); else machineReviewOutput.textContent = result.output;
+        }, button);
+        row.append(button);
+      }
+      machineResults.append(row);
+    }
+  }
+  const machineList = $('machineList');
+  if (machineList) machineList.onclick = () => run(refreshMachines, machineList);
   $('scheduleForm').onsubmit = (event) => {
     event.preventDefault();
     run(async () => {

@@ -2,7 +2,7 @@ import { promises as fs, constants } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
-import { openMachineRegistry } from './machine-registry.js';
+import { openMachineRegistry, machineProfileDigest } from './machine-registry.js';
 import { validateRemoteServiceTarget, remoteOperation } from './remote.js';
 import { stripControlChars } from './doctor.js';
 
@@ -57,9 +57,9 @@ export async function openDesktopMachines({ stateDir, selectedServer, resolvePri
     return { knownHostsSha256: await fingerprint(data.knownHostsFile, false), identitySha256: await fingerprint(data.identityFile, true) };
   }
   function publicRecord(record) {
-    if (!record.connection) return { machineId: record.machineId, configured: false };
+    if (!record.connection) return { machineId: record.machineId, configured: false, profileDigest: machineProfileDigest(record) };
     const { host, user, port, service, knownHostsSha256 } = record.connection;
-    return { machineId: record.machineId, configured: true, host, user, port, service, knownHostsSha256 };
+    return { machineId: record.machineId, configured: true, host, user, port, service, knownHostsSha256, profileDigest: machineProfileDigest(record) };
   }
   return {
     async preview(data, actor = owner) {
@@ -84,7 +84,7 @@ export async function openDesktopMachines({ stateDir, selectedServer, resolvePri
       const ctx = context(actor);
       if (actor.id !== owner.id) fail('FORBIDDEN', 'Only the local owner may remove machines');
       if (data?.confirmed !== true) fail('CONFIRMATION_REQUIRED', 'Confirm machine removal');
-      await registry.remove(actor, ctx.serverId, data.machineId);
+      await registry.remove(actor, ctx.serverId, data.machineId, data.expectedProfileDigest);
       return { ok: true };
     },
     async manage(data, actor = owner) {
@@ -94,6 +94,7 @@ export async function openDesktopMachines({ stateDir, selectedServer, resolvePri
       const lookup = async () => (await registry.list(actor, ctx.serverId)).find(item => item.machineId === data.machineId);
       const record = await lookup();
       if (!record?.connection) fail('NOT_FOUND', 'Machine connection not found');
+      if (data.expectedProfileDigest !== undefined && data.expectedProfileDigest !== machineProfileDigest(record)) fail('PROFILE_CHANGED', 'Machine profile changed');
       const ensure = async () => {
         if (selectedServer() !== ctx.server) fail('SERVER_UNAVAILABLE', 'Server changed');
         const current = await lookup();

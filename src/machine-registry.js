@@ -1,8 +1,10 @@
 import { promises as fs, constants } from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { requirePermission } from './authorization.js';
 import { isIP } from 'node:net';
+
+export const machineProfileDigest = record => createHash('sha256').update(JSON.stringify([record.serverId, record.machineId, record.connection ?? null])).digest('hex');
 
 const identifier = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
 const failure = (code, message) => Object.assign(new Error(message), { code });
@@ -97,10 +99,12 @@ export async function openMachineRegistry(options) {
       await persist([...records, record], principal, record.serverId);
       return structuredClone(record);
     }); },
-    remove(principal, serverId, machineId) { return serial(async () => {
+    remove(principal, serverId, machineId, expectedProfile) { return serial(async () => {
       if (!identifier(machineId)) throw failure('INVALID_ARGUMENT', 'Invalid machine ID');
       await authorized(principal, serverId);
       if (!records.some(item => item.machineId === machineId && item.serverId === serverId)) throw failure('NOT_FOUND', 'Machine not enrolled');
+      const record = records.find(item => item.machineId === machineId && item.serverId === serverId);
+      if (expectedProfile !== undefined && expectedProfile !== machineProfileDigest(record)) throw failure('PROFILE_CHANGED', 'Machine profile changed');
       await authorized(principal, serverId);
       await persist(records.filter(item => item.machineId !== machineId), principal, serverId);
     }); },

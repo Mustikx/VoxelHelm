@@ -196,7 +196,7 @@ function createDomHarness(t, apiHandler) {
     'scheduleDestination', 'scheduleMinutes', 'scheduleManaged', 'scheduleSave', 'scheduleDisable',
     'scheduleState', 'automationPreset', 'automationDestination', 'automationMinutes', 'automationManaged', 'automationCreate', 'automationRefresh', 'automationRules', 'retentionRoot', 'retentionKeep', 'retentionDaily', 'retentionWeekly', 'retentionMonthly', 'retentionPreview', 'retentionApply', 'retentionList', 'retentionResult', 'retentionQuarantines', 'recoveryBackupRoot', 'recoveryRoot', 'recoverySnapshot', 'recoveryName', 'recoveryStart', 'recoveryRefresh', 'recoveryCancel', 'recoveryResult', 'backupListRefresh', 'backupList', 'sshHost', 'sshPort', 'sshUser', 'sshKnownHosts',
     'sshIdentity', 'remotePath', 'remoteLocalPath', 'remoteList', 'remoteDownload', 'remoteUpload',
-    'service', 'remoteStatus', 'remoteStart', 'remoteStop', 'remoteRestart', 'remoteOutput', 'containerExecutable', 'containerId', 'containerPreview', 'containerEnroll', 'containerRemove', 'containerStatus', 'containerStart', 'containerStop', 'containerResult', 'language',
+    'service', 'remoteStatus', 'remoteStart', 'remoteStop', 'remoteRestart', 'remoteOutput', 'machineId', 'machinePreview', 'machineEnroll', 'machineList', 'machineReview', 'machineResults', 'containerExecutable', 'containerId', 'containerPreview', 'containerEnroll', 'containerRemove', 'containerStatus', 'containerStart', 'containerStop', 'containerResult', 'language',
     'theme', 'statusFooter', 'footerServer', 'footerBackend', 'main', 'confirmDialog', 'confirmTitle',
     'confirmMessage', 'confirmDetail', 'confirmCancel', 'confirmOk',
   ];
@@ -721,4 +721,21 @@ test('container enrollment confirms the reviewed executable and container ID', a
   assert.match(byId.get('confirmDetail').textContent, new RegExp(id));
   byId.get('confirmOk').click(); await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(enrollments, [{ executable: 'C:\\docker.exe', sha256: hash, containerId: id, confirmed: true }]);
+});
+
+test('machine enrollment confirms reviewed SSH identity and host-key fingerprints', async t => {
+  const enrollments = [];
+  const { byId } = createDomHarness(t, async (action, data) => {
+    if (action === 'machine-preview') return { result: { host: data.host, user: data.user, port: data.port, service: data.service, knownHostsSha256: 'a'.repeat(64), identitySha256: 'b'.repeat(64) } };
+    if (action === 'machine-enroll') { enrollments.push(data); return { result: {} }; }
+    if (action === 'machine-list') return { result: [] };
+    return { result: {} };
+  });
+  for (const [id, value] of [['machineId', 'machine-one'], ['sshHost', 'example.invalid'], ['sshUser', 'server'], ['sshPort', '22'], ['service', 'minecraft.service'], ['sshKnownHosts', 'known'], ['sshIdentity', 'identity']]) byId.get(id).value = value;
+  byId.get('machinePreview').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  byId.get('machineEnroll').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(byId.get('confirmDetail').textContent, /known_hosts SHA-256/);
+  byId.get('confirmOk').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(enrollments.length, 1); assert.equal(enrollments[0].confirmed, true);
+  assert.equal(enrollments[0].knownHostsSha256, 'a'.repeat(64));
 });

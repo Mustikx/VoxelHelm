@@ -751,6 +751,17 @@
 
           <pre id="remoteOutput" class="results mono-box" aria-live="polite" hidden></pre>
           <div class="section-block">
+            <h2 data-i="machineTitle"></h2><p class="muted panel-desc" data-i="machineInfo"></p>
+            <label for="machineId" data-i="machineId"></label><input id="machineId">
+            <div class="row-actions">
+              <button id="machinePreview" type="button" data-i="machinePreview"></button>
+              <button id="machineEnroll" type="button" data-i="machineEnroll"></button>
+              <button id="machineList" type="button" data-i="machineList"></button>
+            </div>
+            <p id="machineReview" class="muted panel-desc" role="status" style="white-space: pre-wrap"></p>
+            <div id="machineResults" class="results structured" aria-live="polite"></div>
+          </div>
+          <div class="section-block">
             <h2 data-i="containerTitle"></h2><p class="muted panel-desc" data-i="containerInfo"></p>
             <label for="containerExecutable" data-i="containerExecutable"></label><input id="containerExecutable">
             <label for="containerId" data-i="containerId"></label><input id="containerId">

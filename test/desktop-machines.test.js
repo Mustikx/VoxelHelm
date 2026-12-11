@@ -58,3 +58,14 @@ test('changed host keys, revoked grants and unapproved targets fail before SSH',
   f.revoke();
   await assert.rejects(f.service.list(f.actor), { code: 'FORBIDDEN' });
 });
+
+test('profile digest rejects stale remote operations and removal', async t => {
+  const f = await fixture(t), preview = await f.service.preview(f.data);
+  await f.service.enroll({ ...f.data, ...preview, confirmed: true });
+  const [profile] = await f.service.list(f.actor);
+  assert.match(profile.profileDigest, /^[a-f0-9]{64}$/);
+  await assert.rejects(f.service.manage({ machineId: f.data.machineId, operation: 'start', confirmed: true, expectedProfileDigest: 'f'.repeat(64) }, f.actor), { code: 'PROFILE_CHANGED' });
+  await assert.rejects(f.service.remove({ machineId: f.data.machineId, confirmed: true, expectedProfileDigest: 'f'.repeat(64) }), { code: 'PROFILE_CHANGED' });
+  assert.equal(f.calls.length, 0);
+  assert.equal((await f.service.list(f.actor)).length, 1);
+});
