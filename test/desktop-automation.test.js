@@ -25,6 +25,7 @@ test('clean stop event creates a verified snapshot and persists the rule',async 
   f.setRunning(true);await service.stopped(f.server);assert.deepEqual(await fs.readdir(f.copies),[]);
   f.setRunning(false);await service.stopped(f.server);
   const created=service.list().events.find(event=>event.type==='backup.created');
+  assert.ok(JSON.parse(await fs.readFile(path.join(f.deps.stateDir,'automation-history.json'),'utf8')).events.some(event=>event.type==='backup.created'));
   assert.ok(created);assert.equal((await verifyBackup(created.path)).verified,true);
   assert.equal(await fs.readFile(path.join(created.path,'world.dat'),'utf8'),'world data');
   assert.equal(f.isBusy(),false);

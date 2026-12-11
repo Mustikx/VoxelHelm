@@ -5,6 +5,7 @@ import yauzl from 'yauzl';
 import { requirePermission } from './authorization.js';
 
 const MAX_JAR = 64 * 1024 * 1024, MAX_FILES = 512, MAX_ENTRIES = 4096, MAX_COORDS = 256;
+const MAX_NESTED = 16, MAX_NESTED_SIZE = 8 * 1024 * 1024, MAX_NESTED_TOTAL = 16 * 1024 * 1024;
 const MAX_METADATA = 16 * 1024, MAX_RESPONSE = 2 * 1024 * 1024, MAX_PAGES = 3, MAX_VULNS = 500;
 const ENDPOINT = 'https://api.osv.dev/v1/querybatch';
 function failure(code, message) { return Object.assign(new Error(message), { code }); }
@@ -42,10 +43,10 @@ function coordinate(text, group, artifact) {
       !/^[A-Za-z0-9][A-Za-z0-9_.+-]{0,127}$/.test(version || '')) return null;
   return { name: group + ':' + artifact, version };
 }
-async function extractCoordinates(buffer, signal) {
+async function extractCoordinates(buffer, signal, depth = 0, budget = { entries: 0, nestedBytes: 0 }) {
   const zip = await new Promise((resolve, reject) => yauzl.fromBuffer(buffer, { lazyEntries: true, autoClose: false, validateEntrySizes: true }, (err, value) => err ? reject(err) : resolve(value)));
   try {
-    const entries = [], names = new Set(); let nested = false, count = 0;
+    const entries = [], nestedEntries = [], names = new Set(), nestedNames = new Set(); let nested = false, nestedIncomplete = false;
     await new Promise((resolve, reject) => {
       let done = false;
       const finish = error => { if (done) return; done = true; error ? reject(error) : resolve(); };
@@ -54,8 +55,12 @@ async function extractCoordinates(buffer, signal) {
       zip.on('entry', entry => {
         try {
           cancelled(signal);
-          if (++count > MAX_ENTRIES) throw failure('LIMIT_EXCEEDED', 'Too many archive entries');
-          if (entry.fileName.toLowerCase().endsWith('.jar')) nested = true;
+          if (++budget.entries > MAX_ENTRIES) throw failure('LIMIT_EXCEEDED', 'Too many archive entries');
+          if (entry.fileName.toLowerCase().endsWith('.jar')) {
+            nested = true;
+            if (depth > 0 || nestedNames.has(entry.fileName) || nestedEntries.length >= MAX_NESTED) nestedIncomplete = true;
+            else { nestedNames.add(entry.fileName); nestedEntries.push(entry); }
+          }
           const match = /^META-INF\/maven\/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})\/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})\/pom\.properties$/.exec(entry.fileName);
           if (match) {
             if (names.has(entry.fileName) || entries.length >= MAX_COORDS) throw failure('LIMIT_EXCEEDED', 'Too many or duplicate Maven descriptors');
@@ -82,7 +87,29 @@ async function extractCoordinates(buffer, signal) {
       const value = coordinate(text, group, artifact);
       if (value) result.push(value); else invalid = true;
     }
-    return { coordinates: result, nested, invalid };
+    for (const entry of nestedEntries) {
+      cancelled(signal);
+      if (entry.uncompressedSize > MAX_NESTED_SIZE || entry.compressedSize > MAX_NESTED_SIZE || budget.nestedBytes + entry.uncompressedSize > MAX_NESTED_TOTAL) { nestedIncomplete = true; continue; }
+      budget.nestedBytes += entry.uncompressedSize;
+      try {
+        const stream = await new Promise((resolve, reject) => zip.openReadStream(entry, (err, value) => err ? reject(err) : resolve(value)));
+        const chunks = []; let size = 0;
+        for await (const chunk of stream) {
+          cancelled(signal); size += chunk.length;
+          if (size > entry.uncompressedSize || size > MAX_NESTED_SIZE) { stream.destroy(); throw failure('LIMIT_EXCEEDED', 'Nested archive too large'); }
+          chunks.push(chunk);
+        }
+        if (size !== entry.uncompressedSize) throw failure('INVALID_ARCHIVE', 'Nested archive changed');
+        const child = await extractCoordinates(Buffer.concat(chunks), signal, depth + 1, budget);
+        result.push(...child.coordinates); invalid ||= child.invalid;
+        if (child.nested) nestedIncomplete = true;
+        if (result.length > MAX_COORDS) throw failure('LIMIT_EXCEEDED', 'Too many Maven descriptors');
+      } catch (error) {
+        if (['CANCELLED', 'LIMIT_EXCEEDED'].includes(error?.code)) throw error;
+        nestedIncomplete = true;
+      }
+    }
+    return { coordinates: result, nested, invalid, nestedCoverage: nested ? (nestedIncomplete ? 'partial' : 'complete') : 'none' };
   } finally { zip.close(); }
 }
 async function responseJson(response, signal) {
@@ -171,14 +198,14 @@ export function createModSecurityScanner({ resolveServerRoot, resolvePrincipal, 
         const metadata = await extractCoordinates(buffer, signal);
         for (const item of metadata.coordinates) unique.set(JSON.stringify([item.name, item.version]), item);
         if (unique.size > MAX_COORDS) throw failure('LIMIT_EXCEEDED', 'Too many distinct coordinates');
-        files.push({ file: entry.name, sha256, status: metadata.coordinates.length ? 'identified' : 'unidentified', coordinates: metadata.coordinates, nestedJars: metadata.nested, invalidDescriptors: metadata.invalid });
+        files.push({ file: entry.name, sha256, status: metadata.coordinates.length ? 'identified' : 'unidentified', coordinates: metadata.coordinates, nestedJars: metadata.nested, nestedCoverage: metadata.nestedCoverage, invalidDescriptors: metadata.invalid });
       } catch (error) {
         if (['CANCELLED', 'LIMIT_EXCEEDED'].includes(error?.code)) throw error;
-        files.push({ file: entry.name, sha256: null, status: 'unscannable', coordinates: [], nestedJars: false, invalidDescriptors: false });
+        files.push({ file: entry.name, sha256: null, status: 'unscannable', coordinates: [], nestedJars: false, nestedCoverage: 'unknown', invalidDescriptors: false });
       }
       emit('inventory', index + 1, jars.length);
     }
-    return { files, coordinates: [...unique.values()], coverage: 'partial', limitations: ['MAVEN_METADATA_ONLY', 'NESTED_JARS_NOT_SCANNED', 'NO_MALWARE_DETECTION'] };
+    return { files, coordinates: [...unique.values()], coverage: 'partial', limitations: ['MAVEN_METADATA_ONLY', 'NESTED_JAR_SCAN_BOUNDED', 'NO_MALWARE_DETECTION'] };
   }
   return {
     inventory,

@@ -65,3 +65,12 @@ test('a state file removed after inspection is not silently replaced', async t =
   assert.ok((await fs.readFile(moved,'utf8')).includes('baseline'));
   await assert.rejects(fs.lstat(file),{code:'ENOENT'});
 });
+
+test('trusted process observations persist and compare after restart', async t => {
+  const f=await fixture(t); let time=100_000, cpu=10;
+  f.options.readSample=()=>({status:'ready',measuredAt:time,tps1m:19,medianMspt1m:20,p95Mspt1m:40,process:{processCpuPercent:cpu,processRssBytes:2048,processMeasuredAt:time}});
+  await f.reopen(); const baseline=await f.store.capture({principal:f.principal,serverId:'one',label:'baseline'});
+  time+=60_000;cpu=15;f.advance(60_000); const after=await f.store.capture({principal:f.principal,serverId:'one',label:'after'});
+  await f.reopen(); const result=await f.store.compare({principal:f.principal,serverId:'one',baselineId:baseline.id,afterId:after.id});
+  assert.equal(result.metrics.processCpuPercent.before,10); assert.equal(result.metrics.processCpuPercent.after,15);
+});

@@ -105,3 +105,30 @@ test('rejects a linked mods directory',async t=>{
   catch(error) { if(['EPERM','EACCES'].includes(error.code))return t.skip('Symlink privilege unavailable');throw error; }
   await assert.rejects(f.scanner.inventory(request),{code:'INVALID_ARGUMENT'});
 });
+
+test('inspects bounded nested JAR metadata and reports incomplete nested coverage',async t=>{
+  const f=await setup(t,async()=>{throw Error('unexpected network');});
+  const nested=zip({[descriptor]:properties});
+  await fs.writeFile(path.join(f.root,'mods','nested.jar'),zip({'META-INF/jars/library.jar':nested}));
+  await fs.writeFile(path.join(f.root,'mods','partial.jar'),zip({'bad.jar':'corrupt','deep.jar':zip({'inner.jar':nested})}));
+  await fs.writeFile(path.join(f.root,'mods','many.jar'),zip(Object.fromEntries(Array.from({length:17},(_,i)=>['lib'+i+'.jar',zip({})]))));
+  const report=await f.scanner.inventory(request);
+  const complete=report.files.find(file=>file.file==='nested.jar');
+  assert.equal(complete.nestedCoverage,'complete');
+  assert.deepEqual(complete.coordinates,[{name:'org.apache.logging.log4j:log4j-core',version:'2.14.1'}]);
+  const partial=report.files.find(file=>file.file==='partial.jar');
+  assert.equal(partial.nestedCoverage,'partial');
+  assert.equal(partial.status,'unidentified');
+  assert.equal(report.files.find(file=>file.file==='many.jar').nestedCoverage,'partial');
+  assert.ok(report.limitations.includes('NESTED_JAR_SCAN_BOUNDED'));
+});
+
+test('approved scans include identified nested Maven coordinates without sharing file names',async t=>{
+  const bodies=[]; const f=await setup(t,async (_url,init)=>{const body=JSON.parse(init.body); bodies.push(body); return new Response(JSON.stringify({results:body.queries.map(()=>({vulns:[]}))}),{status:200});});
+  const name='META-INF/maven/example.group/nested-lib/pom.properties';
+  await fs.writeFile(path.join(f.root,'mods','container.jar'),zip({'META-INF/jars/dependency.jar':zip({[name]:'groupId=example.group\nartifactId=nested-lib\nversion=1.2.3\n'})}));
+  const report=await f.scanner.scan({...request,allowNetwork:true});
+  assert.ok(report.advisories.some(item=>item.name==='example.group:nested-lib' && item.version==='1.2.3'));
+  assert.ok(bodies.flatMap(body=>body.queries).some(query=>query.package.name==='example.group:nested-lib'));
+  assert.equal(JSON.stringify(bodies).includes('container.jar'),false);
+});

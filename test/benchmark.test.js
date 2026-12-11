@@ -57,3 +57,24 @@ test('server-scoped samples cannot be mixed and zero baselines have no percentag
   const after = store.capture({ principal: admin, serverId: 'one', label: 'after' });
   assert.equal(store.compare({ principal: admin, serverId: 'one', baselineId: baseline.id, afterId: after.id }).metrics.tps1m.percent, null);
 });
+
+test('compares fresh trusted process snapshots without treating them as controlled workload averages', () => {
+  let now=100_000, cpu=25, memory=1024;
+  const store=createBenchmarkStore({clock:()=>now,readSample:()=>({status:'ready',measuredAt:now,tps1m:20,medianMspt1m:10,p95Mspt1m:20,process:{processCpuPercent:cpu,processRssBytes:memory,processMeasuredAt:now}})});
+  const before=store.capture({principal,serverId:'one',label:'baseline',processCpuPercent:999});
+  now+=60_000;cpu=50;memory=2048;
+  const after=store.capture({principal,serverId:'one',label:'after'});
+  const result=store.compare({principal,serverId:'one',baselineId:before.id,afterId:after.id});
+  assert.deepEqual(result.metrics.processCpuPercent,{before:25,after:50,absolute:25,percent:100,lowerIsBetter:null});
+  assert.equal(result.metrics.processRssBytes.after,2048); assert.ok(result.limitations.includes('PROCESS_SNAPSHOT_ONLY'));
+  const reopened=createBenchmarkStore({readSample:()=>null,clock:()=>now,initialSamples:store.exportTrustedSnapshot()});
+  assert.equal(reopened.list({principal,serverId:'one'}).length,2);
+});
+
+test('stale or malformed process observations are omitted while valid tick data remains usable', () => {
+  const now=200_000;
+  for (const process of [{processCpuPercent:2,processRssBytes:100,processMeasuredAt:now-60_001},{processCpuPercent:NaN,processRssBytes:100,processMeasuredAt:now}]) {
+    const store=createBenchmarkStore({clock:()=>now,readSample:()=>({status:'ready',measuredAt:now,tps1m:20,medianMspt1m:10,p95Mspt1m:20,process})});
+    assert.equal(store.capture({principal,serverId:'one',label:'baseline'}).processMeasuredAt,undefined);
+  }
+});

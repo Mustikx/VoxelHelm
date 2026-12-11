@@ -171,7 +171,7 @@ function systemUsage() {
 }
 
 const spark = createSparkSampler();
-let pendingHealthUsage = null;
+let pendingHealthUsage = null, lastHealthUsage = null;
 const desktopHealth = createDesktopHealth({ onTransition: event => {
   if (event.current.status === 'degraded') return automationReady.then(({ service }) => service?.healthChanged(event.serverId, event.current.status));
 }, sample: async (id, signal) => {
@@ -194,6 +194,7 @@ const desktopHealth = createDesktopHealth({ onTransition: event => {
     try { processUsage = await Promise.race([pendingHealthUsage, deadline]); }
     finally { clearTimeout(timer); signal.removeEventListener('abort', onAbort); }
     if (child !== processAtStart || processUsage?.pid !== processAtStart.pid) processUsage = null;
+    if (processUsage) lastHealthUsage = { serverId: id, process: processAtStart, processCpuPercent: processUsage.cpu, processRssBytes: Math.floor(processUsage.memory), processMeasuredAt: Date.now() };
   }
   if (desktopServerId(selected) !== id) throw Error('Server selection changed');
   const state = child ? serverState : serverState === 'crashed' ? 'crashed' : 'stopped';
@@ -234,7 +235,12 @@ const makeAutomationReady = () => migrationReady.then(() => openDesktopAutomatio
 let automationReady = makeAutomationReady();
 const makeBenchmarkReady = () => migrationReady.then(() => openDurableBenchmark({ stateDir: path.join(stateRoot, 'benchmarks'), readSample(serverId) {
   if (serverId !== desktopServerId(selected) || !child || serverState !== 'running') return null;
-  return spark.read();
+  const tick = spark.read();
+  if (lastHealthUsage?.serverId === serverId && lastHealthUsage.process === child) {
+    const { processCpuPercent, processRssBytes, processMeasuredAt } = lastHealthUsage;
+    return { ...tick, process: { processCpuPercent, processRssBytes, processMeasuredAt } };
+  }
+  return tick;
 }, resolvePrincipal: async id => id === 'local-owner' ? { id, grants: [{ role: 'administrator', serverId: '*' }] } : (await accessReady).store?.resolve(id) || null })).then(service => ({ service }), () => ({ service: null }));
 let benchmarkReady = makeBenchmarkReady();
 function localBenchmarkIdentity() {

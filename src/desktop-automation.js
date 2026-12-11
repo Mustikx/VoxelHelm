@@ -111,6 +111,7 @@ export async function openDesktopAutomation({ stateDir, stateRoot, selectedServe
     },
   };
   engine = await openDurableAutomation({ stateDir, actions, resolvePrincipal: async id => id === principal.id ? principal : resolvePrincipal(id), onEvent: record, onLocked: loadHistory, beforeUnlock: async () => { await writes; } });
+  async function publish(event) { const result = await engine.publish(event); await writes; return result; }
   function current() {
     const selected = selectedServer();
     if (!selected) fail('SERVER_UNAVAILABLE', 'Select a server folder first');
@@ -141,9 +142,9 @@ export async function openDesktopAutomation({ stateDir, stateRoot, selectedServe
       return { ok: true };
     },
     cancel(data, actor = principal) { current(); if (!data || typeof data.runId !== 'string') fail('INVALID_ARGUMENT', 'Invalid run ID'); engine.cancel(actor, data.runId); return { accepted: true }; },
-    async stopped(server) { if (typeof server !== 'string' || selectedServer() !== server || serverRunning()) return; await engine.publish({ serverId: serverId(server), event: 'server.stopped' }); },
-    async started(server) { if (typeof server !== 'string' || selectedServer() !== server || !serverRunning()) return; await engine.publish({ serverId: serverId(server), event: 'server.started' }); },
-    async healthChanged(id, status) { const server = selectedServer(); if (!server || serverId(server) !== id || status !== 'degraded' || !serverRunning()) return; await engine.publish({ serverId: id, event: 'health.degraded' }); },
+    async stopped(server) { if (typeof server !== 'string' || selectedServer() !== server || serverRunning()) return; await publish({ serverId: serverId(server), event: 'server.stopped' }); },
+    async started(server) { if (typeof server !== 'string' || selectedServer() !== server || !serverRunning()) return; await publish({ serverId: serverId(server), event: 'server.started' }); },
+    async healthChanged(id, status) { const server = selectedServer(); if (!server || serverId(server) !== id || status !== 'degraded' || !serverRunning()) return; await publish({ serverId: id, event: 'health.degraded' }); },
     async shutdown() { await engine.shutdown(); await writes; },
   };
 }
