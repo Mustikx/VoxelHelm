@@ -37,3 +37,27 @@ test('shutdown interrupts an in-flight sampler and prevents later selection', as
   await service.shutdown();
   await assert.rejects(service.select('two'), { code: 'MONITOR_CLOSED' });
 });
+
+test('concurrent selections serialize monitor replacement without leaking a sampler', async () => {
+  let release, entered;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { entered = resolve; });
+  const sampled = [];
+  const service = createDesktopHealth({ intervalMs: 1000, sample: async (id, signal) => {
+    sampled.push(id);
+    if (id === 'one') { entered(); await blocked; }
+    return { state: 'stopped' };
+  } });
+  await service.select('one');
+  await started;
+  const second = service.select('two');
+  const third = service.select('three');
+  release();
+  await Promise.all([second, third]);
+  await sleep(10);
+  assert.equal(service.read().events[0].serverId, 'three');
+  assert.deepEqual(sampled, ['one', 'two', 'three']);
+  await sleep(1100);
+  assert.deepEqual(sampled, ['one', 'two', 'three', 'three']);
+  await service.shutdown();
+});

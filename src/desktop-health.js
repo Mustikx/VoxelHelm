@@ -4,9 +4,10 @@ import { createHealthMonitor } from './health-monitor.js';
 export function createDesktopHealth({ sample, intervalMs = 30_000, onTransition = () => {} }) {
   if (typeof sample !== 'function' || typeof onTransition !== 'function') throw Object.assign(Error('Invalid health sampler'), { code: 'INVALID_ARGUMENT' });
   const owner = { id: 'local-owner', grants: [{ role: 'administrator', serverId: '*' }] };
-  let monitor = null, serverId = null, events = [], closed = false;
+  let monitor = null, serverId = null, events = [], closed = false, tail = Promise.resolve(), shutdownPromise;
+  function ordered(fn) { const next = tail.then(fn); tail = next.catch(() => {}); return next; }
   return {
-    async select(id) {
+    select(id) { return ordered(async () => {
       if (closed) throw Object.assign(Error('Health monitor closed'), { code: 'MONITOR_CLOSED' });
       if (id === serverId) return;
       if (monitor) await monitor.stop(owner);
@@ -19,11 +20,11 @@ export function createDesktopHealth({ sample, intervalMs = 30_000, onTransition 
         try { Promise.resolve(onTransition(structuredClone(event))).catch(() => {}); } catch {}
       } });
       monitor.start(owner);
-    },
+    }); },
     read(principal = owner) {
       if (!monitor) throw Object.assign(Error('Select a server first'), { code: 'SERVER_UNAVAILABLE' });
       return { ...monitor.read(principal), events: structuredClone(events) };
     },
-    async shutdown() { closed = true; if (monitor) await monitor.stop(owner); monitor = null; serverId = null; events = []; },
+    shutdown() { if (shutdownPromise) return shutdownPromise; closed = true; shutdownPromise = ordered(async () => { if (monitor) await monitor.stop(owner); monitor = null; serverId = null; events = []; }); return shutdownPromise; },
   };
 }
