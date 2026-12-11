@@ -810,6 +810,15 @@
             </div>
 
             <div class="section-block">
+              <h2 data-i="accessTitle"></h2><p class="muted panel-desc" data-i="accessInfo"></p>
+              <label for="accessLabel" data-i="accessLabel"></label><input id="accessLabel" maxlength="80">
+              <label for="accessRole" data-i="accessRole"></label><select id="accessRole"><option value="viewer" data-i="accessViewer"></option><option value="operator" data-i="accessOperator"></option><option value="administrator" data-i="accessAdmin"></option></select>
+              <label for="accessHours" data-i="accessHours"></label><input id="accessHours" type="number" min="1" max="8760" step="1" value="24">
+              <div class="row-actions"><button id="accessCreate" type="button" data-i="accessCreate"></button><button id="accessList" type="button" data-i="refresh"></button></div>
+              <p class="muted panel-desc" data-i="accessSecretInfo"></p><textarea id="accessSecret" readonly data-aria="accessToken"></textarea>
+              <div id="accessResults" class="results structured" aria-live="polite"></div>
+            </div>
+            <div class="section-block">
               <div class="settings-row">
                 <div>
                   <strong data-i="securityAboutTitle"></strong>

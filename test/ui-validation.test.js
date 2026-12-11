@@ -196,7 +196,7 @@ function createDomHarness(t, apiHandler) {
     'scheduleDestination', 'scheduleMinutes', 'scheduleManaged', 'scheduleSave', 'scheduleDisable',
     'scheduleState', 'automationPreset', 'automationDestination', 'automationMinutes', 'automationManaged', 'automationCreate', 'automationRefresh', 'automationRules', 'retentionRoot', 'retentionKeep', 'retentionDaily', 'retentionWeekly', 'retentionMonthly', 'retentionPreview', 'retentionApply', 'retentionList', 'retentionResult', 'retentionQuarantines', 'recoveryBackupRoot', 'recoveryRoot', 'recoverySnapshot', 'recoveryName', 'recoveryStart', 'recoveryRefresh', 'recoveryCancel', 'recoveryResult', 'backupListRefresh', 'backupList', 'sshHost', 'sshPort', 'sshUser', 'sshKnownHosts',
     'sshIdentity', 'remotePath', 'remoteLocalPath', 'remoteList', 'remoteDownload', 'remoteUpload',
-    'service', 'remoteStatus', 'remoteStart', 'remoteStop', 'remoteRestart', 'remoteOutput', 'machineId', 'machinePreview', 'machineEnroll', 'machineList', 'machineReview', 'machineResults', 'containerExecutable', 'containerId', 'containerPreview', 'containerEnroll', 'containerRemove', 'containerStatus', 'containerStart', 'containerStop', 'containerResult', 'language',
+    'service', 'remoteStatus', 'remoteStart', 'remoteStop', 'remoteRestart', 'remoteOutput', 'machineId', 'machinePreview', 'machineEnroll', 'machineList', 'machineReview', 'machineResults', 'containerExecutable', 'containerId', 'containerPreview', 'containerEnroll', 'containerRemove', 'containerStatus', 'containerStart', 'containerStop', 'containerResult', 'accessLabel', 'accessRole', 'accessHours', 'accessCreate', 'accessList', 'accessSecret', 'accessResults', 'language',
     'theme', 'statusFooter', 'footerServer', 'footerBackend', 'main', 'confirmDialog', 'confirmTitle',
     'confirmMessage', 'confirmDetail', 'confirmCancel', 'confirmOk',
   ];
@@ -738,4 +738,22 @@ test('machine enrollment confirms reviewed SSH identity and host-key fingerprint
   byId.get('confirmOk').click(); await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(enrollments.length, 1); assert.equal(enrollments[0].confirmed, true);
   assert.equal(enrollments[0].knownHostsSha256, 'a'.repeat(64));
+});
+
+test('credential controls issue only after confirmation and show the token once', async t => {
+  const issued = [];
+  const { byId } = createDomHarness(t, async (action, data) => {
+    if (action === 'access-context') return { result: { serverId: 'server-one' } };
+    if (action === 'access-credential-create') { issued.push(data); return { result: { token: 'one-time-secret' } }; }
+    if (action === 'properties-read') return { result: { exists: true, entries: [] } };
+    if (action === 'property-history') return { result: [] };
+    return { result: { ok: true } };
+  });
+  byId.get('folder').value = 'C:\\server-one'; byId.get('select').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  byId.get('accessLabel').value = 'reader'; byId.get('accessRole').value = 'viewer'; byId.get('accessHours').value = '24';
+  byId.get('accessCreate').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(issued.length, 0); assert.equal(byId.get('confirmDialog').open, true);
+  byId.get('confirmOk').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(issued, [{ label: 'reader', grants: [{ role: 'viewer', serverId: 'server-one' }], ttlSeconds: 86400 }]);
+  assert.equal(byId.get('accessSecret').value, 'one-time-secret');
 });

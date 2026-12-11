@@ -1841,7 +1841,8 @@ export function initApp(options = {}) {
       if (containerResult) containerResult.textContent = '';
       machineReview = null;
       if (machineReviewOutput) machineReviewOutput.textContent = '';
-      if (machineResults) machineResults.replaceChildren();  
+      if (machineResults) machineResults.replaceChildren();
+      if (accessSecret) accessSecret.value = '';   
       $('repairResults').replaceChildren();
       $('propertyKey').value = '';
       $('propertyValue').value = '';
@@ -2308,6 +2309,32 @@ export function initApp(options = {}) {
   }
   const machineList = $('machineList');
   if (machineList) machineList.onclick = () => run(refreshMachines, machineList);
+  const accessSecret = $('accessSecret'), accessResults = $('accessResults');
+  const accessCreate = $('accessCreate');
+  if (accessCreate) accessCreate.onclick = () => run(async () => {
+    const selected = currentFolderPath, label = $('accessLabel').value.trim(), role = $('accessRole').value, hours = Number($('accessHours').value);
+    if (!selected || !label || !['viewer', 'operator', 'administrator'].includes(role) || !Number.isInteger(hours) || hours < 1 || hours > 8760) { accessResults.textContent = t('accessInvalid'); return; }
+    const context = await api('access-context');
+    if (!context.serverId || selected !== currentFolderPath) return;
+    if (!(await askConfirm(t('accessConfirm'), `${label} · ${role} · ${hours} h\n${selected}\n${context.serverId}`, role === 'administrator'))) return;
+    if (selected !== currentFolderPath) return;
+    accessSecret.value = '';
+    const credential = await api('access-credential-create', { label, grants: [{ role, serverId: context.serverId }], ttlSeconds: hours * 3600 });
+    accessSecret.value = credential.token;
+  }, accessCreate);
+  const accessList = $('accessList');
+  if (accessList) accessList.onclick = () => run(async () => {
+    const records = await api('access-credential-list'); accessResults.replaceChildren();
+    for (const record of records) {
+      const row = document.createElement('div'), label = document.createElement('span');
+      label.textContent = `${record.label} · ${record.id} · ${JSON.stringify(record.grants)} · ${new Date(record.expiresAt).toLocaleString()}`; row.append(label);
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = t('accessRevoke');
+      button.onclick = () => run(async () => {
+        if (!(await askConfirm(t('accessRevokeConfirm'), label.textContent, true))) return;
+        await api('access-credential-revoke', { id: record.id }); row.remove();
+      }, button); row.append(button); accessResults.append(row);
+    }
+  }, accessList);
   $('scheduleForm').onsubmit = (event) => {
     event.preventDefault();
     run(async () => {
