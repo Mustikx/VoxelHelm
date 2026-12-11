@@ -108,7 +108,7 @@ export async function openDurableAutomation({ stateDir, actions, resolvePrincipa
     }
   }
   let tail = Promise.resolve();
-  let closed = false;
+  let closed = false, shutdownPromise;
   async function currentActor(id, serverId, permission) {
     const actor = await resolvePrincipal(id);
     if (!actor || actor.id !== id) throw failure('FORBIDDEN', 'Principal unavailable');
@@ -190,11 +190,12 @@ export async function openDurableAutomation({ stateDir, actions, resolvePrincipa
     publish(event) { return engine.publish(event); },
     cancel(principal, runId) { return engine.cancel(principal, runId); },
     shutdown() {
-      return ordered(async () => {
-        if (closed) return;
-        closed = true;
+      if (shutdownPromise) return shutdownPromise;
+      closed = true;
+      shutdownPromise = ordered(async () => {
         try { await engine.shutdown(); } finally { try { await beforeUnlock(); } finally { await lock.release(); } }
       });
+      return shutdownPromise;
     },
   };
 }

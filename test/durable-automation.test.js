@@ -157,3 +157,26 @@ test('a symlinked lock directory is rejected', async t => {
   await assert.rejects(openDurableAutomation(f.options), { code: 'INVALID_ARGUMENT' });
   assert.deepEqual(await fs.readdir(outside), []);
 });
+
+test('shutdown cannot deadlock behind an interval claim queued during a pending write', async t => {
+  const f = await fixture(t);
+  let release, entered, block = false;
+  const pending = new Promise(resolve => { release = resolve; });
+  const waiting = new Promise(resolve => { entered = resolve; });
+  f.options.resolvePrincipal = async () => { if (block) { block = false; entered(); await pending; } return admin; };
+  const engine = await openDurableAutomation(f.options);
+  await engine.create(admin, { ...rule, trigger: { type: 'interval', milliseconds: 1000 } });
+  block = true;
+  const creating = engine.create(admin, rule);
+  await waiting;
+  const closing = engine.shutdown();
+  assert.equal(engine.shutdown(), closing);
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  release();
+  await creating;
+  let timeout;
+  try { await Promise.race([closing, new Promise((_, reject) => { timeout = setTimeout(() => reject(Error('shutdown deadlocked')), 2000); })]); }
+  finally { clearTimeout(timeout); }
+  const reopened = await openDurableAutomation(f.options);
+  await reopened.shutdown();
+});
