@@ -28,3 +28,5 @@ At f58ee86, combined unsandboxed targeted core run: 66 passed, 0 failed or skipp
 Latest full regression at da9922e: 326 tests, 321 passed, 1 failed, 4 skipped. The sole failure is Lab-owned replacement recovery returning `CORRUPT_STATE`; UI and live desktop E2E passed. Full evidence is included in the review archive. Event automation, JVM recommendations, benchmark comparison and mod scans now have desktop controls; OSV disclosure requires explicit confirmation.
 
 Latest full regression at 8929723: 329 tests, 324 passed, 1 failed, 4 skipped. Lab-owned replacement recovery remains failing with CORRUPT_STATE; the retention/recovery desktop UI tests passed. Do not treat the suite as passing.
+
+Latest full regression at 74c8b43: 334 tests, 325 passed, 5 failed, 4 skipped; all failures are in Lab-owned deployment tests. Credential, machine, container, backup, security, automation and benchmark desktop controls are implemented and targeted tests passed. Live container and remote-machine verification remain blocked by absent configured peers; filesystem boundaries do not establish OS-level isolation.
