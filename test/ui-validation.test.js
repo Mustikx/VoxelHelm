@@ -196,7 +196,7 @@ function createDomHarness(t, apiHandler) {
     'scheduleDestination', 'scheduleMinutes', 'scheduleManaged', 'scheduleSave', 'scheduleDisable',
     'scheduleState', 'automationPreset', 'automationDestination', 'automationMinutes', 'automationManaged', 'automationCreate', 'automationRefresh', 'automationRules', 'retentionRoot', 'retentionKeep', 'retentionDaily', 'retentionWeekly', 'retentionMonthly', 'retentionPreview', 'retentionApply', 'retentionList', 'retentionResult', 'retentionQuarantines', 'recoveryBackupRoot', 'recoveryRoot', 'recoverySnapshot', 'recoveryName', 'recoveryStart', 'recoveryRefresh', 'recoveryCancel', 'recoveryResult', 'backupListRefresh', 'backupList', 'sshHost', 'sshPort', 'sshUser', 'sshKnownHosts',
     'sshIdentity', 'remotePath', 'remoteLocalPath', 'remoteList', 'remoteDownload', 'remoteUpload',
-    'service', 'remoteStatus', 'remoteStart', 'remoteStop', 'remoteRestart', 'remoteOutput', 'machineId', 'machinePreview', 'machineEnroll', 'machineList', 'machineReview', 'machineResults', 'containerExecutable', 'containerId', 'containerPreview', 'containerEnroll', 'containerRemove', 'containerStatus', 'containerStart', 'containerStop', 'containerResult', 'accessLabel', 'accessRole', 'accessHours', 'accessCreate', 'accessList', 'accessSecret', 'accessResults', 'language',
+    'service', 'remoteStatus', 'remoteStart', 'remoteStop', 'remoteRestart', 'remoteOutput', 'machineId', 'machinePreview', 'machineEnroll', 'machineList', 'machineReview', 'machineResults', 'containerExecutable', 'containerId', 'containerPreview', 'containerEnroll', 'containerRemove', 'containerStatus', 'containerStart', 'containerStop', 'containerResult', 'accessLabel', 'accessRole', 'accessHours', 'accessCreate', 'accessList', 'accessSecret', 'accessResults', 'pluginPort', 'pluginFingerprint', 'pluginManifest', 'pluginConnect', 'pluginList', 'pluginResults', 'pluginId', 'pluginKind', 'pluginOperation', 'pluginPayload', 'pluginDispatch', 'pluginStatus', 'pluginCancel', 'pluginJob', 'language',
     'theme', 'statusFooter', 'footerServer', 'footerBackend', 'main', 'confirmDialog', 'confirmTitle',
     'confirmMessage', 'confirmDetail', 'confirmCancel', 'confirmOk',
   ];
@@ -756,4 +756,22 @@ test('credential controls issue only after confirmation and show the token once'
   byId.get('confirmOk').click(); await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(issued, [{ label: 'reader', grants: [{ role: 'viewer', serverId: 'server-one' }], ttlSeconds: 86400 }]);
   assert.equal(byId.get('accessSecret').value, 'one-time-secret');
+});
+
+test('trusted plugin controls confirm pinned peer and bind dispatch to the reviewed connection', async t => {
+  const calls = [], fingerprint = 'a'.repeat(64), manifest = { id: 'example', commands: [{ name: 'inspect', permission: 'server.read' }], events: [] };
+  const { byId } = createDomHarness(t, async (action, data) => {
+    if (action === 'plugin-connect') { calls.push([action, data]); return { result: { pluginId: 'example' } }; }
+    if (action === 'plugin-list') return { result: [{ pluginId: 'example', port: 1234, fingerprint, connectionId: 'connection-one', manifest }] };
+    if (action === 'plugin-dispatch') { calls.push([action, data]); return { result: { jobId: 'job-one', status: 'running' } }; }
+    return { result: {} };
+  });
+  byId.get('pluginPort').value = '1234'; byId.get('pluginFingerprint').value = fingerprint; byId.get('pluginManifest').value = JSON.stringify(manifest);
+  byId.get('pluginConnect').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(byId.get('confirmDetail').textContent, /server.read/); byId.get('confirmOk').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  byId.get('pluginKind').value = 'command'; byId.get('pluginOperation').value = 'inspect'; byId.get('pluginPayload').value = '{"x":1}';
+  byId.get('pluginDispatch').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(byId.get('confirmDetail').textContent, /SHA-256/); byId.get('confirmOk').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(calls[0][1].confirmed, true); assert.equal(calls[1][1].expectedConnectionId, 'connection-one');
+  assert.deepEqual(calls[1][1].payload, { x: 1 });
 });

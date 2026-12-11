@@ -67,7 +67,7 @@ export function createDesktopPluginService({ selectedServer, resolvePrincipal })
         transport = createPluginTransport(socket);
         const pluginId = host.register({ principal: OWNER, serverId, manifest, transport });
         registered = true;
-        connections.set(pluginId, { serverId, manifest, socket, transport });
+        connections.set(pluginId, { serverId, manifest, socket, transport, connectionId: randomUUID(), fingerprint: data.fingerprint, port: data.port });
         socket.once('close', () => { if (connections.get(pluginId)?.socket === socket) removeConnection(pluginId); });
         return { pluginId, serverId };
       } catch (error) {
@@ -78,7 +78,7 @@ export function createDesktopPluginService({ selectedServer, resolvePrincipal })
     },
     list(actor = OWNER) {
       const { id } = context(actor);
-      return [...connections.entries()].filter(([, entry]) => entry.serverId === id).map(([pluginId, entry]) => ({ pluginId, manifest: structuredClone(entry.manifest) }));
+      return [...connections.entries()].filter(([, entry]) => entry.serverId === id).map(([pluginId, entry]) => ({ pluginId, manifest: structuredClone(entry.manifest), connectionId: entry.connectionId, fingerprint: entry.fingerprint, port: entry.port }));
     },
     disconnect(pluginId, actor = OWNER) {
       const { id } = context(actor);
@@ -91,6 +91,7 @@ export function createDesktopPluginService({ selectedServer, resolvePrincipal })
       const { id: serverId, identity } = context(actor);
       if (!data || typeof data.pluginId !== 'string' || !connections.has(data.pluginId)) fail('NOT_FOUND', 'Plugin not found');
       if (connections.get(data.pluginId).serverId !== serverId) fail('NOT_FOUND', 'Plugin not found');
+      if (data.expectedConnectionId !== undefined && data.expectedConnectionId !== connections.get(data.pluginId).connectionId) fail('PLUGIN_CHANGED', 'Plugin connection changed');
       const manifest = connections.get(data.pluginId).manifest;
       const operations = data.kind === 'command' ? manifest.commands : data.kind === 'event' ? manifest.events : null;
       const operation = Array.isArray(operations) ? operations.find(entry => entry.name === data.operation) : null;

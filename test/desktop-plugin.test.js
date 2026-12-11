@@ -49,6 +49,7 @@ test('a pinned TLS peer runs declared jobs and is disconnected cleanly', async t
   assert.deepEqual(service.list(), []);
   assert.equal(invocations, 0);
   assert.deepEqual(await service.connect({ ...peer, manifest, confirmed: true }), { pluginId: 'example', serverId });
+  assert.throws(() => service.start({ pluginId: 'example', kind: 'command', operation: 'inspect', expectedConnectionId: 'stale' }), { code: 'PLUGIN_CHANGED' });
   const job = service.start({ pluginId: 'example', kind: 'command', operation: 'inspect', payload: { value: 42 } });
   const result = await waitFor(service, job.jobId);
   assert.equal(result.status, 'succeeded');

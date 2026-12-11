@@ -810,6 +810,20 @@
             </div>
 
             <div class="section-block">
+              <h2 data-i="pluginTitle"></h2><p class="muted panel-desc" data-i="pluginInfo"></p>
+              <label for="pluginPort" data-i="pluginPort"></label><input id="pluginPort" type="number" min="1" max="65535">
+              <label for="pluginFingerprint" data-i="pluginFingerprint"></label><input id="pluginFingerprint">
+              <label for="pluginManifest" data-i="pluginManifest"></label><textarea id="pluginManifest"></textarea>
+              <div class="row-actions"><button id="pluginConnect" type="button" data-i="pluginConnect"></button><button id="pluginList" type="button" data-i="refresh"></button></div>
+              <div id="pluginResults" class="results structured" aria-live="polite"></div>
+              <label for="pluginId" data-i="pluginId"></label><input id="pluginId">
+              <label for="pluginKind" data-i="pluginKind"></label><select id="pluginKind"><option value="command" data-i="pluginCommand"></option><option value="event" data-i="pluginEvent"></option></select>
+              <label for="pluginOperation" data-i="pluginOperation"></label><input id="pluginOperation">
+              <label for="pluginPayload" data-i="pluginPayload"></label><textarea id="pluginPayload">null</textarea>
+              <div class="row-actions"><button id="pluginDispatch" type="button" data-i="pluginDispatch"></button><button id="pluginStatus" type="button" data-i="pluginStatus"></button><button id="pluginCancel" type="button" data-i="pluginCancel"></button></div>
+              <p id="pluginJob" class="muted panel-desc" role="status" style="white-space: pre-wrap"></p>
+            </div>
+            <div class="section-block">
               <h2 data-i="accessTitle"></h2><p class="muted panel-desc" data-i="accessInfo"></p>
               <label for="accessLabel" data-i="accessLabel"></label><input id="accessLabel" maxlength="80">
               <label for="accessRole" data-i="accessRole"></label><select id="accessRole"><option value="viewer" data-i="accessViewer"></option><option value="operator" data-i="accessOperator"></option><option value="administrator" data-i="accessAdmin"></option></select>

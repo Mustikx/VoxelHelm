@@ -1842,7 +1842,10 @@ export function initApp(options = {}) {
       machineReview = null;
       if (machineReviewOutput) machineReviewOutput.textContent = '';
       if (machineResults) machineResults.replaceChildren();
-      if (accessSecret) accessSecret.value = '';   
+      if (accessSecret) accessSecret.value = '';
+      pluginJobId = null;
+      if (pluginJob) pluginJob.textContent = '';
+      if (pluginResults) pluginResults.replaceChildren();   
       $('repairResults').replaceChildren();
       $('propertyKey').value = '';
       $('propertyValue').value = '';
@@ -2335,6 +2338,54 @@ export function initApp(options = {}) {
       }, button); row.append(button); accessResults.append(row);
     }
   }, accessList);
+  let pluginJobId = null;
+  const pluginResults = $('pluginResults'), pluginJob = $('pluginJob');
+  const pluginConnect = $('pluginConnect');
+  if (pluginConnect) pluginConnect.onclick = () => run(async () => {
+    const selected = currentFolderPath, port = Number($('pluginPort').value), fingerprint = $('pluginFingerprint').value, raw = $('pluginManifest').value;
+    let manifest; try { manifest = JSON.parse(raw); } catch { pluginJob.textContent = t('pluginInvalid'); return; }
+    if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[a-f0-9]{64}$/.test(fingerprint)) { pluginJob.textContent = t('pluginInvalid'); return; }
+    if (!(await askConfirm(t('pluginConnectConfirm'), `127.0.0.1:${port}\nSHA-256: ${fingerprint}\n${JSON.stringify(manifest, null, 2)}`, true))) return;
+    if (selected !== currentFolderPath || port !== Number($('pluginPort').value) || fingerprint !== $('pluginFingerprint').value || raw !== $('pluginManifest').value) return;
+    const result = await api('plugin-connect', { confirmed: true, port, fingerprint, manifest });
+    if (selected === currentFolderPath) { $('pluginId').value = result.pluginId; await refreshPlugins(); }
+  }, pluginConnect);
+  async function refreshPlugins() {
+    const selected = currentFolderPath, records = await api('plugin-list');
+    if (selected !== currentFolderPath) return;
+    pluginResults.replaceChildren();
+    for (const record of records) {
+      const row = document.createElement('div'), label = document.createElement('pre');
+      label.textContent = `${record.pluginId} · 127.0.0.1:${record.port}\nSHA-256: ${record.fingerprint}\n${JSON.stringify(record.manifest, null, 2)}`; row.append(label);
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = t('pluginDisconnect');
+      button.onclick = () => run(async () => {
+        if (selected !== currentFolderPath || !(await askConfirm(t('pluginDisconnectConfirm'), label.textContent, false))) return;
+        if (selected !== currentFolderPath) return;
+        await api('plugin-disconnect', { pluginId: record.pluginId }); await refreshPlugins();
+      }, button); row.append(button); pluginResults.append(row);
+    }
+  }
+  const pluginList = $('pluginList'); if (pluginList) pluginList.onclick = () => run(refreshPlugins, pluginList);
+  const pluginDispatch = $('pluginDispatch');
+  if (pluginDispatch) pluginDispatch.onclick = () => run(async () => {
+    const selected = currentFolderPath, pluginId = $('pluginId').value, kind = $('pluginKind').value, operation = $('pluginOperation').value, raw = $('pluginPayload').value;
+    let payload; try { payload = JSON.parse(raw); } catch { pluginJob.textContent = t('pluginInvalid'); return; }
+    const records = await api('plugin-list');
+    const peer = records.find(item => item.pluginId === pluginId);
+    if (!peer || selected !== currentFolderPath) { pluginJob.textContent = t('pluginInvalid'); return; }
+    if (!(await askConfirm(t('pluginDispatchConfirm'), `${pluginId} · ${kind} · ${operation}\nSHA-256: ${peer.fingerprint}\n${JSON.stringify(payload, null, 2)}`, true))) return;
+    if (selected !== currentFolderPath || pluginId !== $('pluginId').value || kind !== $('pluginKind').value || operation !== $('pluginOperation').value || raw !== $('pluginPayload').value) return;
+    const job = await api('plugin-dispatch', { pluginId, kind, operation, payload, expectedConnectionId: peer.connectionId });
+    if (selected === currentFolderPath) { pluginJobId = job.jobId; pluginJob.textContent = JSON.stringify(job, null, 2); }
+  }, pluginDispatch);
+  for (const [id, action] of [['pluginStatus', 'plugin-job-status'], ['pluginCancel', 'plugin-job-cancel']]) {
+    const button = $(id); if (!button) continue;
+    button.onclick = () => run(async () => {
+      if (!pluginJobId) { pluginJob.textContent = t('pluginNoJob'); return; }
+      const jobId = pluginJobId, result = await api(action, { jobId });
+      if (jobId === pluginJobId) pluginJob.textContent = JSON.stringify(result, null, 2);
+    }, button);
+  }
   $('scheduleForm').onsubmit = (event) => {
     event.preventDefault();
     run(async () => {
