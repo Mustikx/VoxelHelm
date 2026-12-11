@@ -189,7 +189,7 @@ function createDomHarness(t, apiHandler) {
     'appmemory', 'processCpu', 'perfCpuBar', 'processRam', 'cpu', 'hostCpuBar', 'ram', 'hostRamBar',
     'cpuChart', 'cpuChartEmpty', 'cpuChartFoot', 'ramChart', 'ramChartEmpty', 'ramChartFoot',
     'serverRamChart', 'serverRamChartEmpty', 'serverRamChartFoot', 'sparkMeasure', 'sparkTps',
-    'sparkMedian', 'sparkP95', 'sparkState', 'tuningPreview', 'tuningResults', 'benchmarkBaseline', 'benchmarkAfter', 'benchmarkCompare', 'benchmarkResult', 'memoryPlayers', 'memoryMods', 'memoryRecommend', 'memoryResult', 'propFilter',
+    'sparkMedian', 'sparkP95', 'sparkState', 'tuningPreview', 'tuningResults', 'benchmarkBaseline', 'benchmarkAfter', 'benchmarkCompare', 'benchmarkResult', 'memoryPlayers', 'memoryMods', 'memoryRecommend', 'memoryResult', 'securityInventory', 'securityOsv', 'securityRefresh', 'securityCancel', 'securityResult', 'propFilter',
     'propertiesList', 'propTypeBadge', 'propertyKey', 'propHelpText', 'propControlBool', 'propControlEnum',
     'propControlNum', 'propertyValue', 'propertySave', 'historyRefresh', 'propertyHistory', 'destination',
     'backup', 'backupWarnings', 'source', 'backupVerify', 'restore', 'backupVerifyResult', 'scheduleForm',
@@ -600,4 +600,18 @@ test('memory recommendation validates input and displays advisory JVM arguments'
   assert.deepEqual(calls, [{ expectedPlayers: 10, modCount: 5 }]);
   assert.match(byId.get('memoryResult').textContent, /-Xmx1024M/);
   assert.match(byId.get('memoryResult').textContent, /limits/);
+});
+
+test('local security scan starts and displays scoped job findings as text', async t => {
+  const calls = [];
+  const { byId } = createDomHarness(t, async (action, data) => {
+    if (action === 'security-scan-start') { calls.push([action, data]); return { result: { jobId: 'scan-one', status: 'running', phase: 'inventory', completed: 0, total: 1 } }; }
+    if (action === 'security-scan-status') { calls.push([action, data]); return { result: { status: 'succeeded', phase: 'completed', completed: 1, total: 1, result: { files: [{ file: 'mod.jar', status: 'identified', nestedCoverage: 'none' }], advisories: [{ name: 'g:a', version: '1', vulnerabilities: [{ id: 'CVE-123' }], complete: true }] } } }; }
+    return { result: {} };
+  });
+  byId.get('securityInventory').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  byId.get('securityRefresh').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(calls, [['security-scan-start', { mode: 'inventory' }], ['security-scan-status', { jobId: 'scan-one' }]]);
+  assert.match(byId.get('securityResult').textContent, /mod\.jar: identified/);
+  assert.match(byId.get('securityResult').textContent, /CVE-123/);
 });

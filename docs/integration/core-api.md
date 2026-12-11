@@ -261,3 +261,5 @@ The existing `sandbox.run`, `repair.deploy`, desktop mutation guard, server lock
 Container start additionally rejects malformed inspection types: memory and CPU limits must be integer-valued, and device and added-capability lists must be empty arrays or Docker's null representation. Controlled-runner tests cover these checks; no live daemon verification has been performed.
 
 Desktop performance controls expose baseline/after capture and comparison, and an advisory JVM memory estimate from player and mod counts. Neither operation applies configuration changes. Benchmark comparisons use the latest saved samples of each label and require the existing one-minute measurement separation.
+
+The desktop Mods page exposes local inventory and opt-in OSV jobs with explicit coordinate and IP disclosure consent. Status is refreshed on request, and cancellation remains cooperative. Results show per-file identification and advisory IDs with partial-coverage warnings; neither a clean result nor an identified file is a safety guarantee.

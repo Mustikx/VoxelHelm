@@ -1721,6 +1721,36 @@ export function initApp(options = {}) {
     const report = await api('jvm-memory-recommendation', { expectedPlayers: Number(values[0]), modCount: Number(values[1]) });
     $('memoryResult').textContent = report.status === 'insufficient-headroom' ? t('memoryInsufficient') : `${report.suggestedArgs.join(' ')}${report.status === 'constrained' ? ' · ' + t('memoryConstrained') : ''}`;
   }, memoryRecommend);
+  let securityJobId = null;
+  const securityResult = $('securityResult');
+  function showSecurityJob(job) {
+    const lines = [`${job.status} · ${job.phase} (${job.completed}/${job.total})`];
+    if (job.errorCode) lines.push(job.errorCode);
+    for (const file of job.result?.files || []) lines.push(`${file.file}: ${file.status} (${file.nestedCoverage})`);
+    for (const advisory of job.result?.advisories || []) lines.push(`${advisory.name} ${advisory.version}: ${advisory.vulnerabilities.map(item => item.id).join(', ') || '—'}${advisory.complete ? '' : ' (partial)'}`);
+    securityResult.textContent = lines.join('\n');
+  }
+  for (const [id, mode] of [['securityInventory', 'inventory'], ['securityOsv', 'osv']]) {
+    const button = $(id);
+    if (button) button.onclick = () => run(async () => {
+      if (mode === 'osv' && !(await askConfirm(t('securityConsent'), '', false))) return;
+      const selectedAtStart = currentFolderPath;
+      const job = await api('security-scan-start', { mode, ...(mode === 'osv' ? { allowNetwork: true } : {}) });
+      if (currentFolderPath !== selectedAtStart) return;
+      securityJobId = job.jobId; showSecurityJob(job);
+    }, button);
+  }
+  const securityRefresh = $('securityRefresh');
+  if (securityRefresh) securityRefresh.onclick = () => run(async () => {
+    if (!securityJobId) { securityResult.textContent = t('securityNoJob'); return; }
+    showSecurityJob(await api('security-scan-status', { jobId: securityJobId }));
+  }, securityRefresh);
+  const securityCancel = $('securityCancel');
+  if (securityCancel) securityCancel.onclick = () => run(async () => {
+    if (!securityJobId) { securityResult.textContent = t('securityNoJob'); return; }
+    await api('security-scan-cancel', { jobId: securityJobId });
+    showSecurityJob(await api('security-scan-status', { jobId: securityJobId }));
+  }, securityCancel);
   $('tuningPreview').onclick = () =>
     run(
       async () =>
@@ -1794,6 +1824,8 @@ export function initApp(options = {}) {
       $('tuningResults').replaceChildren();
       if ($('benchmarkResult')) $('benchmarkResult').textContent = '';
       if ($('memoryResult')) $('memoryResult').textContent = '';  
+      securityJobId = null;
+      if (securityResult) securityResult.textContent = '';
       $('repairResults').replaceChildren();
       $('propertyKey').value = '';
       $('propertyValue').value = '';
