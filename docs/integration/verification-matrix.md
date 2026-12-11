@@ -30,3 +30,5 @@ Latest full regression at da9922e: 326 tests, 321 passed, 1 failed, 4 skipped. T
 Latest full regression at 8929723: 329 tests, 324 passed, 1 failed, 4 skipped. Lab-owned replacement recovery remains failing with CORRUPT_STATE; the retention/recovery desktop UI tests passed. Do not treat the suite as passing.
 
 Latest full regression at 74c8b43: 334 tests, 325 passed, 5 failed, 4 skipped; all failures are in Lab-owned deployment tests. Credential, machine, container, backup, security, automation and benchmark desktop controls are implemented and targeted tests passed. Live container and remote-machine verification remain blocked by absent configured peers; filesystem boundaries do not establish OS-level isolation.
+
+Latest full regression at 5bcc105: 335 tests, 328 passed, 3 failed, 4 skipped. The failures are Lab-owned update deployment journal tests; plugin local TLS and desktop integration tests passed. A real external plugin peer, configured remote SSH host, Docker daemon, and OS-enforced isolation remain unverified.
