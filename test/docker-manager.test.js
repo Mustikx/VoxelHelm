@@ -45,6 +45,8 @@ test('start rejects unsafe or incompletely inspected containers', async () => {
     c => { c.HostConfig.NanoCpus = 5e9; }, c => { c.HostConfig.PidsLimit = -1; },
     c => { c.Mounts = [{ Source: '/var/run/docker.sock' }]; }, c => { c.HostConfig.Devices = [{}]; },
     c => { delete c.Mounts; }, c => { c.Id = 'b'.repeat(64); },
+    c => { c.HostConfig.CapAdd = {}; }, c => { delete c.HostConfig.Devices; },
+    c => { c.HostConfig.NanoCpus = '1000000000'; }, c => { c.HostConfig.Memory = 1.5; },
   ]) {
     const c = details(); mutate(c);
     const { manager, calls } = setup(c);
@@ -100,4 +102,10 @@ test('constructor rejects missing configuration and batch executables with stabl
   for (const extension of ['cmd', 'BAT']) {
     assert.throws(() => createDockerManager({ executable: `${process.execPath}.${extension}`, containers: [], resolvePrincipal: async value => value }), { code: 'INVALID_CONFIG' });
   }
+});
+
+test('accepts Docker null device and capability lists with a valid quota', async () => {
+  const c = details();
+  Object.assign(c.HostConfig, { Devices: null, CapAdd: null, NanoCpus: 0, CpuQuota: 200000, CpuPeriod: 100000 });
+  assert.equal((await setup(c).manager.manage(principal, 'one', 'start')).containerId, id);
 });

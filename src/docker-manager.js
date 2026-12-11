@@ -63,10 +63,11 @@ export function createDockerManager(options) {
       const container = await inspect(id);
       if (operation === 'start') {
         const config = container.HostConfig;
-        const cpu = config?.NanoCpus > 0 ? config.NanoCpus / 1e9 : config?.CpuQuota / config?.CpuPeriod;
-        if (!config || config.Privileged !== false || !Number.isFinite(config.Memory) || config.Memory <= 0 || config.Memory > maxMemory ||
+        const cpu = Number.isSafeInteger(config?.NanoCpus) && config.NanoCpus > 0 ? config.NanoCpus / 1e9 : Number.isSafeInteger(config?.NanoCpus) && config.NanoCpus === 0 && Number.isSafeInteger(config?.CpuQuota) && Number.isSafeInteger(config?.CpuPeriod) && config.CpuPeriod > 0 ? config.CpuQuota / config.CpuPeriod : NaN;
+        const emptyOptionalList = value => value === null || Array.isArray(value) && value.length === 0;
+        if (!config || config.Privileged !== false || !Number.isSafeInteger(config.Memory) || config.Memory <= 0 || config.Memory > maxMemory ||
             !Number.isFinite(cpu) || cpu <= 0 || cpu > maxCpu || !Number.isInteger(config.PidsLimit) || config.PidsLimit <= 0 || config.PidsLimit > maxPids ||
-            (container.Mounts?.length !== 0) || (config.Devices?.length > 0) || (config.CapAdd?.length > 0)) {
+            (!Array.isArray(container.Mounts) || container.Mounts.length !== 0) || !emptyOptionalList(config.Devices) || !emptyOptionalList(config.CapAdd)) {
           throw failure('UNSAFE_CONTAINER', 'Container does not meet safety limits');
         }
         await checkPermission(principal, serverId);
