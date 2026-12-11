@@ -189,7 +189,7 @@ function createDomHarness(t, apiHandler) {
     'appmemory', 'processCpu', 'perfCpuBar', 'processRam', 'cpu', 'hostCpuBar', 'ram', 'hostRamBar',
     'cpuChart', 'cpuChartEmpty', 'cpuChartFoot', 'ramChart', 'ramChartEmpty', 'ramChartFoot',
     'serverRamChart', 'serverRamChartEmpty', 'serverRamChartFoot', 'sparkMeasure', 'sparkTps',
-    'sparkMedian', 'sparkP95', 'sparkState', 'tuningPreview', 'tuningResults', 'propFilter',
+    'sparkMedian', 'sparkP95', 'sparkState', 'tuningPreview', 'tuningResults', 'benchmarkBaseline', 'benchmarkAfter', 'benchmarkCompare', 'benchmarkResult', 'propFilter',
     'propertiesList', 'propTypeBadge', 'propertyKey', 'propHelpText', 'propControlBool', 'propControlEnum',
     'propControlNum', 'propertyValue', 'propertySave', 'historyRefresh', 'propertyHistory', 'destination',
     'backup', 'backupWarnings', 'source', 'backupVerify', 'restore', 'backupVerifyResult', 'scheduleForm',
@@ -566,4 +566,23 @@ test('translation dictionary lookups ignore Object.prototype keys', () => {
     assert.deepEqual(diagnosis({ code: protoKey, cause: 'c', solution: 's' }, 'tr'), ['c', 's']);
     assert.equal(findingText({ kind: protoKey, reason: 'raw reason' }, 'ru'), 'raw reason');
   }
+});
+
+test('benchmark controls capture samples and compare persisted measurements', async t => {
+  const captures = [], comparisons = [];
+  const { byId } = createDomHarness(t, async (action, data) => {
+    if (action === 'benchmark-capture') { captures.push(data.label); return { result: { id: data.label } }; }
+    if (action === 'benchmark-list') return { result: [{ id: 'after-id', label: 'after' }, { id: 'before-id', label: 'baseline' }] };
+    if (action === 'benchmark-compare') { comparisons.push(data); return { result: { metrics: { tps1m: { before: 18, after: 20 } } } }; }
+    return { result: {} };
+  });
+  byId.get('benchmarkBaseline').click();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  byId.get('benchmarkAfter').click();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  byId.get('benchmarkCompare').click();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(captures, ['baseline', 'after']);
+  assert.deepEqual(comparisons, [{ baselineId: 'before-id', afterId: 'after-id' }]);
+  assert.match(byId.get('benchmarkResult').textContent, /18 → 20/);
 });

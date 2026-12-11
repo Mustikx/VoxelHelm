@@ -1697,6 +1697,23 @@ export function initApp(options = {}) {
     renderPropertiesList();
   });
 
+  for (const [id, label] of [['benchmarkBaseline', 'baseline'], ['benchmarkAfter', 'after']]) {
+    const button = $(id);
+    if (button) button.onclick = () => run(async () => {
+      await api('benchmark-capture', { label });
+      $('benchmarkResult').textContent = t('benchmarkCaptured');
+    }, button);
+  }
+  const benchmarkCompare = $('benchmarkCompare');
+  if (benchmarkCompare) benchmarkCompare.onclick = () => run(async () => {
+    const samples = await api('benchmark-list');
+    const baseline = samples.find(sample => sample.label === 'baseline');
+    const after = samples.find(sample => sample.label === 'after');
+    if (!baseline || !after) { $('benchmarkResult').textContent = t('benchmarkMissing'); return; }
+    const result = await api('benchmark-compare', { baselineId: baseline.id, afterId: after.id });
+    const names = { tps1m: t('sparkTps'), medianMspt1m: t('sparkMedian'), p95Mspt1m: t('sparkP95'), processCpuPercent: 'CPU (%)', processRssBytes: 'RSS (bytes)' };
+    $('benchmarkResult').textContent = Object.entries(result.metrics).map(([key, value]) => `${names[key] || key}: ${value.before} → ${value.after}`).join(' · ');
+  }, benchmarkCompare);
   $('tuningPreview').onclick = () =>
     run(
       async () =>
@@ -1768,6 +1785,7 @@ export function initApp(options = {}) {
       $('folder').value = '';
       $('propertyHistory').replaceChildren();
       $('tuningResults').replaceChildren();
+      if ($('benchmarkResult')) $('benchmarkResult').textContent = ''; 
       $('repairResults').replaceChildren();
       $('propertyKey').value = '';
       $('propertyValue').value = '';
