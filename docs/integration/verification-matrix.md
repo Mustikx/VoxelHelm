@@ -1,0 +1,20 @@
+# Core verification matrix — in progress
+
+Evidence is limited to the tests and environments stated below. A passing mock test does not establish production or live integration behavior. See CORE-STATE.md and core-api.md for detailed contracts and limitations.
+
+| Core group | Implemented | Verified | Remaining / blocked |
+| --- | --- | --- | --- |
+| Event automation and durable scheduling | Durable rules and interval claims; desktop backup and stop actions | Targeted automation tests passed; persisted history checked | Event delivery is not durable; generalized events and remote automation incomplete |
+| Role-based authorization, trusted identities and persistent grants | Scoped roles and persistent desktop credentials | Scoped desktop credential integration passed | Complete feature and security review pending |
+| Server lifecycle and health monitoring | Managed lifecycle and sampled health transitions | Desktop lifecycle integration passed with mock processes | Live Minecraft verification outstanding |
+| Backup retention and verified recovery | Preview, quarantine, restore, purge and recovery interfaces | Desktop retention/recovery integration passed | Actual world consistency is not proven by hashing |
+| Distributed multi-machine management | Pinned SSH profiles and fixed service operations | Controlled-runner and desktop enrollment tests | Live remote machine unverified |
+| Docker and container management | Pinned executable and enrolled container interfaces | Controlled runner and desktop enrollment test | Live daemon unavailable; actual daemon behavior unverified |
+| Filesystem isolation | Path, clone and file-boundary protections | Existing targeted tests; symlink checks skipped on this host | OS-enforced isolation and skipped checks require a suitable host |
+| Hardware-aware optimization | Hardware sampling and advisory tuning | Existing focused tests; comprehensive review pending | Live workload validation outstanding |
+| Persistent before/after performance benchmarks | Durable scoped tick samples and process observations | Six benchmark tests and durable reopen tests passed; desktop lifecycle integration passed | Results are workload dependent, not controlled experiments |
+| Mod vulnerability scanning | Local Maven metadata inventory and opt-in OSV matching | Focused scanner tests passed; synthetic OSV check previously recorded | Non-Maven and dynamic dependencies remain outside coverage |
+| JVM memory recommendations | Hardware-aware advisory heap estimates, CLI and desktop | Existing focused tests; actual host memory sampled | No live JVM launch verified |
+| Plugin SDK, trusted transport and API | Scoped plugin interfaces and pinned TLS transport | Desktop plugin integration and controlled peer tests | External plugin peer unverified |
+
+Latest targeted integration run: 42 tests, 39 passed, 2 skipped for missing symlink privileges, 1 failed: Lab clone returned `CLONE_FAILED` at lifecycle.test.js:989. The full regression suite and final evidence are outstanding. Lab implementation and dedicated tests are owned by Antigravity.
