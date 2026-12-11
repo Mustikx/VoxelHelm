@@ -1714,6 +1714,13 @@ export function initApp(options = {}) {
     const names = { tps1m: t('sparkTps'), medianMspt1m: t('sparkMedian'), p95Mspt1m: t('sparkP95'), processCpuPercent: 'CPU (%)', processRssBytes: 'RSS (bytes)' };
     $('benchmarkResult').textContent = Object.entries(result.metrics).map(([key, value]) => `${names[key] || key}: ${value.before} → ${value.after}`).join(' · ');
   }, benchmarkCompare);
+  const memoryRecommend = $('memoryRecommend');
+  if (memoryRecommend) memoryRecommend.onclick = () => run(async () => {
+    const values = [$('memoryPlayers').value, $('memoryMods').value];
+    if (values.some(value => !/^\d+$/.test(value) || Number(value) > 10000)) { $('memoryResult').textContent = t('memoryInvalid'); return; }
+    const report = await api('jvm-memory-recommendation', { expectedPlayers: Number(values[0]), modCount: Number(values[1]) });
+    $('memoryResult').textContent = report.status === 'insufficient-headroom' ? t('memoryInsufficient') : `${report.suggestedArgs.join(' ')}${report.status === 'constrained' ? ' · ' + t('memoryConstrained') : ''}`;
+  }, memoryRecommend);
   $('tuningPreview').onclick = () =>
     run(
       async () =>
@@ -1785,7 +1792,8 @@ export function initApp(options = {}) {
       $('folder').value = '';
       $('propertyHistory').replaceChildren();
       $('tuningResults').replaceChildren();
-      if ($('benchmarkResult')) $('benchmarkResult').textContent = ''; 
+      if ($('benchmarkResult')) $('benchmarkResult').textContent = '';
+      if ($('memoryResult')) $('memoryResult').textContent = '';  
       $('repairResults').replaceChildren();
       $('propertyKey').value = '';
       $('propertyValue').value = '';

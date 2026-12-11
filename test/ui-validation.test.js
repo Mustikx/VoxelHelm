@@ -189,7 +189,7 @@ function createDomHarness(t, apiHandler) {
     'appmemory', 'processCpu', 'perfCpuBar', 'processRam', 'cpu', 'hostCpuBar', 'ram', 'hostRamBar',
     'cpuChart', 'cpuChartEmpty', 'cpuChartFoot', 'ramChart', 'ramChartEmpty', 'ramChartFoot',
     'serverRamChart', 'serverRamChartEmpty', 'serverRamChartFoot', 'sparkMeasure', 'sparkTps',
-    'sparkMedian', 'sparkP95', 'sparkState', 'tuningPreview', 'tuningResults', 'benchmarkBaseline', 'benchmarkAfter', 'benchmarkCompare', 'benchmarkResult', 'propFilter',
+    'sparkMedian', 'sparkP95', 'sparkState', 'tuningPreview', 'tuningResults', 'benchmarkBaseline', 'benchmarkAfter', 'benchmarkCompare', 'benchmarkResult', 'memoryPlayers', 'memoryMods', 'memoryRecommend', 'memoryResult', 'propFilter',
     'propertiesList', 'propTypeBadge', 'propertyKey', 'propHelpText', 'propControlBool', 'propControlEnum',
     'propControlNum', 'propertyValue', 'propertySave', 'historyRefresh', 'propertyHistory', 'destination',
     'backup', 'backupWarnings', 'source', 'backupVerify', 'restore', 'backupVerifyResult', 'scheduleForm',
@@ -585,4 +585,19 @@ test('benchmark controls capture samples and compare persisted measurements', as
   assert.deepEqual(captures, ['baseline', 'after']);
   assert.deepEqual(comparisons, [{ baselineId: 'before-id', afterId: 'after-id' }]);
   assert.match(byId.get('benchmarkResult').textContent, /18 → 20/);
+});
+
+test('memory recommendation validates input and displays advisory JVM arguments', async t => {
+  const calls = [];
+  const { byId } = createDomHarness(t, async (action, data) => {
+    if (action === 'jvm-memory-recommendation') { calls.push(data); return { result: { status: 'constrained', suggestedArgs: ['-Xms512M', '-Xmx1024M'] } }; }
+    return { result: {} };
+  });
+  byId.get('memoryPlayers').value = '-1'; byId.get('memoryMods').value = '5';
+  byId.get('memoryRecommend').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(calls.length, 0); assert.match(byId.get('memoryResult').textContent, /whole numbers/);
+  byId.get('memoryPlayers').value = '10'; byId.get('memoryRecommend').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(calls, [{ expectedPlayers: 10, modCount: 5 }]);
+  assert.match(byId.get('memoryResult').textContent, /-Xmx1024M/);
+  assert.match(byId.get('memoryResult').textContent, /limits/);
 });
