@@ -196,7 +196,7 @@ function createDomHarness(t, apiHandler) {
     'scheduleDestination', 'scheduleMinutes', 'scheduleManaged', 'scheduleSave', 'scheduleDisable',
     'scheduleState', 'automationPreset', 'automationDestination', 'automationMinutes', 'automationManaged', 'automationCreate', 'automationRefresh', 'automationRules', 'retentionRoot', 'retentionKeep', 'retentionDaily', 'retentionWeekly', 'retentionMonthly', 'retentionPreview', 'retentionApply', 'retentionList', 'retentionResult', 'retentionQuarantines', 'recoveryBackupRoot', 'recoveryRoot', 'recoverySnapshot', 'recoveryName', 'recoveryStart', 'recoveryRefresh', 'recoveryCancel', 'recoveryResult', 'backupListRefresh', 'backupList', 'sshHost', 'sshPort', 'sshUser', 'sshKnownHosts',
     'sshIdentity', 'remotePath', 'remoteLocalPath', 'remoteList', 'remoteDownload', 'remoteUpload',
-    'service', 'remoteStatus', 'remoteStart', 'remoteStop', 'remoteRestart', 'remoteOutput', 'language',
+    'service', 'remoteStatus', 'remoteStart', 'remoteStop', 'remoteRestart', 'remoteOutput', 'containerExecutable', 'containerId', 'containerPreview', 'containerEnroll', 'containerRemove', 'containerStatus', 'containerStart', 'containerStop', 'containerResult', 'language',
     'theme', 'statusFooter', 'footerServer', 'footerBackend', 'main', 'confirmDialog', 'confirmTitle',
     'confirmMessage', 'confirmDetail', 'confirmCancel', 'confirmOk',
   ];
@@ -705,4 +705,20 @@ test('retention purge displays exact quarantined snapshots before irreversible c
   assert.match(byId.get('confirmMessage').textContent, /Permanently delete/);
   byId.get('confirmCancel').click(); await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(actions.includes('backup-retention-quarantine-purge'), false);
+});
+
+test('container enrollment confirms the reviewed executable and container ID', async t => {
+  const enrollments = [], hash = 'a'.repeat(64), id = 'b'.repeat(64);
+  const { byId } = createDomHarness(t, async (action, data) => {
+    if (action === 'docker-preview') return { result: { executable: data.executable, sha256: hash, size: 123 } };
+    if (action === 'docker-enroll') { enrollments.push(data); return { result: { containerId: data.containerId, sha256: data.sha256 } }; }
+    return { result: {} };
+  });
+  byId.get('containerExecutable').value = 'C:\\docker.exe'; byId.get('containerId').value = id;
+  byId.get('containerPreview').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(byId.get('containerResult').textContent, /SHA-256/);
+  byId.get('containerEnroll').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(byId.get('confirmDetail').textContent, new RegExp(id));
+  byId.get('confirmOk').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(enrollments, [{ executable: 'C:\\docker.exe', sha256: hash, containerId: id, confirmed: true }]);
 });

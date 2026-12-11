@@ -65,12 +65,14 @@ export function createDesktopDocker({ selectedServer, resolvePrincipal, runner =
       const ctx = await context(actor);
       if (actor.id !== owner.id) fail('FORBIDDEN', 'Only the local owner may remove an enrollment');
       if (data?.confirmed !== true) fail('CONFIRMATION_REQUIRED', 'Confirm enrollment removal');
+      if ((data.expectedContainerId !== undefined && enrolled.get(ctx.serverId)?.containerId !== data.expectedContainerId) || (data.expectedSha256 !== undefined && enrolled.get(ctx.serverId)?.sha256 !== data.expectedSha256)) fail('ENROLLMENT_CHANGED', 'Container enrollment changed');
       enrolled.delete(ctx.serverId);
       return { ok: true };
     },
     async manage(data, actor = owner) {
       const ctx = await context(actor), entry = enrolled.get(ctx.serverId);
       if (!entry) fail('NOT_FOUND', 'No container is enrolled');
+      if ((data?.expectedContainerId !== undefined && data.expectedContainerId !== entry.containerId) || (data?.expectedSha256 !== undefined && data.expectedSha256 !== entry.sha256)) fail('ENROLLMENT_CHANGED', 'Container enrollment changed');
       if (!data || !['status', 'start', 'stop'].includes(data.operation)) fail('INVALID_OPERATION', 'Invalid container operation');
       if (data.operation !== 'status' && data.confirmed !== true) fail('CONFIRMATION_REQUIRED', 'Confirm the container operation');
       const manager = createDockerManager({ executable: entry.executable, containers: [{ serverId: ctx.serverId, containerId: entry.containerId, trusted: true }], resolvePrincipal: async principal => principal.id === owner.id ? owner : resolvePrincipal(principal.id), runner: async (executable, args, options) => {

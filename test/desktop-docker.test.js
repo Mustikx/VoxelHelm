@@ -49,3 +49,14 @@ test('changed executable and revoked credentials fail closed before invocation',
   f.revoke();
   await assert.rejects(f.service.info(f.actor), { code: 'FORBIDDEN' });
 });
+
+test('expected container ID prevents acting on a changed enrollment', async t => {
+  const f = await setup(t), preview = await f.service.preview({ executable: f.executable });
+  await f.service.enroll({ executable: f.executable, sha256: preview.sha256, containerId: f.containerId, confirmed: true });
+  const other = 'b'.repeat(64);
+  await assert.rejects(f.service.manage({ operation: 'start', confirmed: true, expectedContainerId: other }), { code: 'ENROLLMENT_CHANGED' });
+  await assert.rejects(f.service.remove({ confirmed: true, expectedContainerId: other }), { code: 'ENROLLMENT_CHANGED' });
+  await assert.rejects(f.service.manage({ operation: 'start', confirmed: true, expectedContainerId: f.containerId, expectedSha256: 'f'.repeat(64) }), { code: 'ENROLLMENT_CHANGED' });
+  assert.equal(f.calls.length, 0);
+  assert.equal((await f.service.info()).containerId, f.containerId);
+});

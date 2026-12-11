@@ -750,6 +750,22 @@
           </div>
 
           <pre id="remoteOutput" class="results mono-box" aria-live="polite" hidden></pre>
+          <div class="section-block">
+            <h2 data-i="containerTitle"></h2><p class="muted panel-desc" data-i="containerInfo"></p>
+            <label for="containerExecutable" data-i="containerExecutable"></label><input id="containerExecutable">
+            <label for="containerId" data-i="containerId"></label><input id="containerId">
+            <div class="row-actions">
+              <button id="containerPreview" type="button" data-i="containerPreview"></button>
+              <button id="containerEnroll" type="button" data-i="containerEnroll"></button>
+              <button id="containerRemove" type="button" data-i="containerRemove"></button>
+            </div>
+            <div class="row-actions">
+              <button id="containerStatus" type="button" data-i="remoteStatus"></button>
+              <button id="containerStart" type="button" data-i="remoteStart"></button>
+              <button id="containerStop" type="button" data-i="remoteStop"></button>
+            </div>
+            <p id="containerResult" class="muted panel-desc" role="status" style="white-space: pre-wrap"></p>
+          </div>
         </section>
 
         <!-- SETTINGS -->

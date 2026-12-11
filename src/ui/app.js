@@ -1836,7 +1836,9 @@ export function initApp(options = {}) {
       if (recoveryResult) recoveryResult.textContent = '';
       retentionPlan = null;
       if (retentionResult) retentionResult.replaceChildren();
-      if (retentionQuarantines) retentionQuarantines.replaceChildren(); 
+      if (retentionQuarantines) retentionQuarantines.replaceChildren();
+      containerReview = null;
+      if (containerResult) containerResult.textContent = '';  
       $('repairResults').replaceChildren();
       $('propertyKey').value = '';
       $('propertyValue').value = '';
@@ -2218,6 +2220,44 @@ export function initApp(options = {}) {
       retentionQuarantines.append(row);
     }
   }, retentionList);
+  let containerReview = null;
+  const containerResult = $('containerResult');
+  const containerPreview = $('containerPreview');
+  if (containerPreview) containerPreview.onclick = () => run(async () => {
+    const executable = $('containerExecutable').value, selected = currentFolderPath;
+    containerReview = null;
+    const review = await api('docker-preview', { executable });
+    if (selected !== currentFolderPath || executable !== $('containerExecutable').value) return;
+    containerReview = { selected, input: executable, review };
+    containerResult.textContent = `${review.executable}\nSHA-256: ${review.sha256}\n${review.size} bytes`;
+  }, containerPreview);
+  const containerEnroll = $('containerEnroll');
+  if (containerEnroll) containerEnroll.onclick = () => run(async () => {
+    const saved = containerReview, containerId = $('containerId').value;
+    if (!saved || saved.selected !== currentFolderPath || saved.input !== $('containerExecutable').value) { containerResult.textContent = t('containerNeedPreview'); return; }
+    if (!(await askConfirm(t('containerConfirm'), `${saved.review.executable}\nSHA-256: ${saved.review.sha256}\n${containerId}`, true))) return;
+    if (saved !== containerReview || saved.selected !== currentFolderPath || saved.input !== $('containerExecutable').value || containerId !== $('containerId').value) return;
+    const result = await api('docker-enroll', { executable: saved.review.executable, sha256: saved.review.sha256, containerId, confirmed: true });
+    if (saved.selected === currentFolderPath) containerResult.textContent = `${result.containerId}\nSHA-256: ${result.sha256}`;
+  }, containerEnroll);
+  const containerRemove = $('containerRemove');
+  if (containerRemove) containerRemove.onclick = () => run(async () => {
+    const selected = currentFolderPath, info = await api('docker-info');
+    if (!info.configured || selected !== currentFolderPath) return;
+    if (!(await askConfirm(t('containerRemoveConfirm'), info.containerId, false)) || selected !== currentFolderPath) return;
+    await api('docker-remove', { confirmed: true, expectedContainerId: info.containerId, expectedSha256: info.sha256 }); containerReview = null; containerResult.textContent = '';
+  }, containerRemove);
+  for (const operation of ['status', 'start', 'stop']) {
+    const button = $('container' + operation[0].toUpperCase() + operation.slice(1));
+    if (button) button.onclick = () => run(async () => {
+      const selected = currentFolderPath, info = await api('docker-info');
+      if (!info.configured || selected !== currentFolderPath) { containerResult.textContent = t('containerNeedPreview'); return; }
+      if (operation !== 'status' && !(await askConfirm(t('containerActionConfirm'), `${operation} · ${info.containerId}\nSHA-256: ${info.sha256}`, true))) return;
+      if (selected !== currentFolderPath) return;
+      const result = await api('docker-manage', { operation, expectedContainerId: info.containerId, expectedSha256: info.sha256, ...(operation === 'status' ? {} : { confirmed: true }) });
+      if (selected === currentFolderPath) containerResult.textContent = `${result.containerId}\n${result.running ? 'running' : 'stopped'}`;
+    }, button);
+  }
   $('scheduleForm').onsubmit = (event) => {
     event.preventDefault();
     run(async () => {
