@@ -35,7 +35,10 @@
 3. **Add Repository Variables (`Settings -> Secrets and variables -> Actions -> Variables`):**
    - `SIGNPATH_ORG_ID` = `<SignPath Organization UUID>`
    - `SIGNPATH_PROJECT_SLUG` = `voxelhelm`
-   - `SIGNPATH_POLICY_SLUG` = `<e.g. release-signing>`
+   - `SIGNPATH_POLICY_SLUG` = `<outer package signing policy slug>`
+   - `SIGNPATH_APP_POLICY_SLUG` = `<inner VoxelHelm.exe policy slug, if approved>`
+   - `SIGNPATH_SIGN_INNER_EXE` = `true` (only after SignPath Foundation explicitly confirms eligibility for the modified Electron `VoxelHelm.exe`)
+   - `SIGNPATH_EXPECTED_SIGNER_SUBJECT` = `<expected SignPath Foundation certificate subject substring>`
    - `SIGNPATH_ENABLED` = `true` (only set after all above items are verified!)
 
 ## 5. Post-Signing Verification Checklist

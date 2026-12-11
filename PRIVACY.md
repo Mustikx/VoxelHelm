@@ -7,10 +7,11 @@ VoxelHelm is a **local-first, offline-capable** desktop application for managing
 
 ---
 
-## 1. Zero Telemetry & Zero Tracking
+## 1. Zero Telemetry & Default-Offline Behavior
 
 - VoxelHelm collects **no telemetry**, **no analytics**, **no crash reporting**, and **no usage metrics**.
-- VoxelHelm performs **no automatic update checks** and makes **zero background network connections** on startup or while idle.
+- VoxelHelm performs **no automatic update checks** and, under default settings, makes **no background network connections** on startup or while idle.
+- **Optional Integrations:** Integrations that are disabled by default (such as the Discord bridge, scheduled SSH/remote automation, or `playit.gg` tunnel) **may make periodic or persistent network connections after explicit user opt-in and configuration**.
 - All server configurations, worlds, backups, rollback journals, and local logs stay on the user's machine.
 
 ## 2. Optional User-Initiated External Network Requests

@@ -25,9 +25,9 @@ VoxelHelm (formerly MineServer Toolkit) is a free, open-source, local-first Wind
 
 ## Release History
 
-- `v1.0.0` (initial public VoxelHelm release on GitHub)
-- `v1.0.1` (security hardening and CodeQL remediation release)
-- `v1.0.2` (release candidate — integrates Content Center, Sandbox Lab, Remote Web Dashboard with optional TLS, and v1.0.1 compatibility)
+- `v1.0.0` (published on GitHub)
+- `v1.0.1` (published on GitHub — security hardening and CodeQL remediation release)
+- `v1.0.2` (unpublished local release candidate — integrates Content Center, Sandbox Lab, Remote Web Dashboard with optional TLS, and v1.0.1 compatibility)
 
 ## Artifacts to Be Signed
 
@@ -47,6 +47,6 @@ Upstream third-party binaries (Electron/Chromium DLLs, Java runtimes, Minecraft 
 
 ## Explicit Security & Network Feature Disclosure
 
-- **Zero Telemetry:** VoxelHelm collects no telemetry, analytics, or crash reports and makes no background connections.
+- **Zero Telemetry & Default-Offline Behavior:** Under default settings, VoxelHelm collects no telemetry, analytics, or crash reports and makes no background connections. Optional user-enabled integrations (such as the Discord bridge, SSH automation, or `playit.gg`) may make periodic or persistent network requests after explicit opt-in.
 - **OSV.dev Mod Advisory Check (`src/mod-security.js`):** When an authorized user triggers a mod security scan, VoxelHelm reads local `mods/*.jar` `META-INF/maven/*/*/pom.properties` coordinates and queries Google's public `https://api.osv.dev/v1/querybatch` API for known CVE advisories. It is strictly a passive local software-composition advisory check (never a network, port, or host vulnerability scanner, and never exploits or bypasses security controls).
 - **Optional Integrations (Disabled by Default):** Modrinth/CurseForge content APIs, Mojang/PaperMC/Fabric/Forge/NeoForge/Quilt/Adoptium downloads, Discord bot bridge, host-key-pinned OpenSSH, `playit.gg`, Docker, loopback/TLS Remote Web Dashboard, and redacted Ollama/Cloud AI troubleshooting are strictly user-initiated or opt-in (`PRIVACY.md`).
