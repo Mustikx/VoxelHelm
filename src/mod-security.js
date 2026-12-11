@@ -122,7 +122,7 @@ async function responseJson(response, signal) {
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw failure('INVALID_RESPONSE', 'Invalid advisory response'); }
 }
-async function queryOsv(coordinates, fetcher, signal, emit) {
+async function queryOsv(coordinates, fetcher, signal, emit, authorize) {
   const results = coordinates.map(coordinate => ({ ...coordinate, vulnerabilities: [], complete: true }));
   const seen = coordinates.map(() => new Set());
   let pending = coordinates.map((_, index) => ({ index, page: 0, token: null }));
@@ -130,9 +130,13 @@ async function queryOsv(coordinates, fetcher, signal, emit) {
     cancelled(signal);
     const batch = pending.splice(0, 16);
     const queries = batch.map(item => ({ package: { ecosystem: 'Maven', name: coordinates[item.index].name }, version: coordinates[item.index].version, ...(item.token ? { page_token: item.token } : {}) }));
+    await authorize();
+    cancelled(signal);
     const response = await fetcher(ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'VoxelHelm/1.0.1' }, body: JSON.stringify({ queries }), redirect: 'error', credentials: 'omit', signal });
     if (!response.ok) { await response.body?.cancel?.().catch(() => {}); throw failure('ADVISORY_UNAVAILABLE', 'Advisory service unavailable'); }
     const data = await responseJson(response, signal);
+    await authorize();
+    cancelled(signal);
     if (!data || !Array.isArray(data.results) || data.results.length !== batch.length) throw failure('INVALID_RESPONSE', 'Invalid advisory response');
     for (let i = 0; i < batch.length; i++) {
       const row = data.results[i], item = batch[i];
@@ -221,12 +225,18 @@ export function createModSecurityScanner({ resolveServerRoot, resolvePrincipal, 
       if (!result.coordinates.length) return { ...result, advisories: [], networkUsed: false };
       const signal = options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000);
       const emit = (phase, completed, total) => { try { Promise.resolve((options.onProgress || (() => {}))({ serverId: request.serverId, phase, completed, total })).catch(() => {}); } catch {} };
+      const authorize = async () => {
+        let principal;
+        try { principal = await resolvePrincipal(request.principal.id); } catch { throw failure('FORBIDDEN', 'Authorization unavailable'); }
+        if (!principal || principal.id !== request.principal.id) throw failure('FORBIDDEN', 'Authorization unavailable');
+        requirePermission(principal, 'security.read', request.serverId);
+      };
       try {
-        const advisories = await queryOsv(result.coordinates, fetcher, signal, emit);
+        const advisories = await queryOsv(result.coordinates, fetcher, signal, emit, authorize);
         return { ...result, advisories, networkUsed: true };
       } catch (error) {
         if (options.signal?.aborted) throw failure('CANCELLED', 'Security scan cancelled');
-        if (['INVALID_RESPONSE', 'ADVISORY_UNAVAILABLE'].includes(error?.code)) throw error;
+        if (['INVALID_RESPONSE', 'ADVISORY_UNAVAILABLE', 'FORBIDDEN'].includes(error?.code)) throw error;
         throw failure('ADVISORY_UNAVAILABLE', 'Advisory service unavailable');
       }
     },

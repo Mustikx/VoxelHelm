@@ -132,3 +132,15 @@ test('approved scans include identified nested Maven coordinates without sharing
   assert.ok(bodies.flatMap(body=>body.queries).some(query=>query.package.name==='example.group:nested-lib'));
   assert.equal(JSON.stringify(bodies).includes('container.jar'),false);
 });
+
+test('revocation during an advisory query stops further pages and suppresses results', async t => {
+  let calls = 0, revoke;
+  const f = await setup(t, async () => {
+    calls++;
+    revoke();
+    return new Response(JSON.stringify({ results: [{ vulns: [{ id: 'CVE-2021-44228' }], next_page_token: 'page2' }] }), { status: 200 });
+  });
+  revoke = () => f.setPrincipal(denied);
+  await assert.rejects(f.scanner.scan({ ...request, allowNetwork: true }), { code: 'FORBIDDEN' });
+  assert.equal(calls, 1);
+});
