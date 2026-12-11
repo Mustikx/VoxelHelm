@@ -78,3 +78,14 @@ test('stale or malformed process observations are omitted while valid tick data 
     assert.equal(store.capture({principal,serverId:'one',label:'baseline'}).processMeasuredAt,undefined);
   }
 });
+
+test('does not compare a reused process snapshot as a new observation', () => {
+  let now = 100_000;
+  const store = createBenchmarkStore({ clock: () => now, readSample: () => ({ status: 'ready', measuredAt: now, tps1m: 20, medianMspt1m: 10, p95Mspt1m: 20, process: { processCpuPercent: 10, processRssBytes: 100, processMeasuredAt: 100_000 } }) });
+  const before = store.capture({ principal, serverId: 'one', label: 'baseline' });
+  now += 60_000;
+  const after = store.capture({ principal, serverId: 'one', label: 'after' });
+  const result = store.compare({ principal, serverId: 'one', baselineId: before.id, afterId: after.id });
+  assert.equal(result.metrics.processCpuPercent, undefined);
+  assert.ok(result.limitations.includes('TICK_METRICS_ONLY'));
+});

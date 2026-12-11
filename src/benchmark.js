@@ -52,7 +52,7 @@ export function createBenchmarkStore({ readSample, clock = Date.now, initialSamp
       const before = samples.get(baselineId), after = samples.get(afterId);
       if (!before || !after || before.serverId !== serverId || after.serverId !== serverId) fail('NOT_FOUND', 'Benchmark sample not found');
       if (before.label !== 'baseline' || after.label !== 'after' || after.measuredAt - before.measuredAt < 60_000) fail('SAMPLE_ORDER', 'Measurements must be at least one minute apart');
-      const hasProcess = Object.hasOwn(before, 'processMeasuredAt') && Object.hasOwn(after, 'processMeasuredAt');
+      const hasProcess = Object.hasOwn(before, 'processMeasuredAt') && Object.hasOwn(after, 'processMeasuredAt') && after.processMeasuredAt > before.processMeasuredAt;
       return {
         baseline: { ...before }, after: { ...after },
         metrics: { tps1m: delta(before.tps1m, after.tps1m, false), medianMspt1m: delta(before.medianMspt1m, after.medianMspt1m, true), p95Mspt1m: delta(before.p95Mspt1m, after.p95Mspt1m, true), ...(hasProcess ? { processCpuPercent: delta(before.processCpuPercent, after.processCpuPercent, null), processRssBytes: delta(before.processRssBytes, after.processRssBytes, null) } : {}) },
