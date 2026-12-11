@@ -2247,7 +2247,7 @@ export function initApp(options = {}) {
   if (containerRemove) containerRemove.onclick = () => run(async () => {
     const selected = currentFolderPath, info = await api('docker-info');
     if (!info.configured || selected !== currentFolderPath) return;
-    if (!(await askConfirm(t('containerRemoveConfirm'), ${info.containerId}\nSHA-256: , false)) || selected !== currentFolderPath) return;
+    if (!(await askConfirm(t('containerRemoveConfirm'), `${info.containerId}\nSHA-256: ${info.sha256}`, false)) || selected !== currentFolderPath) return;
     await api('docker-remove', { confirmed: true, expectedContainerId: info.containerId, expectedSha256: info.sha256 }); containerReview = null; containerResult.textContent = '';
   }, containerRemove);
   for (const operation of ['status', 'start', 'stop']) {
