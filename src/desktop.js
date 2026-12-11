@@ -8,12 +8,18 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { getProcessUsage } from './metrics.js';
 import { assessServerHealth } from './health.js';
+import { createDesktopHealth } from './desktop-health.js';
+import { createDesktopPluginService } from './desktop-plugin.js';
+import { createDesktopLab } from './desktop-lab.js';
+import { createDesktopDocker } from './desktop-docker.js';
+import { openDesktopMachines } from './desktop-machines.js';
 import { readHardwareMemory, recommendJvmMemory } from './jvm-memory.js';
-import { createBenchmarkStore } from './benchmark.js';
+import { openDurableBenchmark } from './durable-benchmark.js';
 import { createSparkSampler } from './spark.js';
 import { createBackupSchedule } from './scheduler.js';
 import { createDesktopBackupJobs } from './desktop-backup-jobs.js';
 import { createDesktopSecurityJobs } from './desktop-security-jobs.js';
+import { openDesktopAutomation } from './desktop-automation.js';
 import { openCredentialStore } from './credential-store.js';
 import { authorizeDesktopAction, desktopServerId, restrictDesktopResult } from './desktop-access.js';
 import { acquireServerLock } from './server-lock.js';
@@ -165,21 +171,77 @@ function systemUsage() {
 }
 
 const spark = createSparkSampler();
+let pendingHealthUsage = null;
+const desktopHealth = createDesktopHealth({ onTransition: event => {
+  if (event.current.status === 'degraded') return automationReady.then(({ service }) => service?.healthChanged(event.serverId, event.current.status));
+}, sample: async (id, signal) => {
+  const processAtStart = child;
+  let processUsage = null;
+  if (processAtStart?.pid) {
+    if (!pendingHealthUsage) {
+      const measurement = getProcessUsage(processAtStart.pid);
+      pendingHealthUsage = measurement;
+      void measurement.finally(() => { if (pendingHealthUsage === measurement) pendingHealthUsage = null; });
+    }
+    let timer, onAbort;
+    const deadline = new Promise(resolve => {
+      timer = setTimeout(() => resolve(null), 5000);
+      timer.unref();
+      onAbort = () => resolve(null);
+      signal.addEventListener('abort', onAbort, { once: true });
+      if (signal.aborted) onAbort();
+    });
+    try { processUsage = await Promise.race([pendingHealthUsage, deadline]); }
+    finally { clearTimeout(timer); signal.removeEventListener('abort', onAbort); }
+    if (child !== processAtStart || processUsage?.pid !== processAtStart.pid) processUsage = null;
+  }
+  if (desktopServerId(selected) !== id) throw Error('Server selection changed');
+  const state = child ? serverState : serverState === 'crashed' ? 'crashed' : 'stopped';
+  return { state, started, processUsage, tickMetrics: child ? spark.read() : null };
+} });
 const legacyRoot = path.join(os.homedir(), '.mineserver-toolkit');
 const stateRoot = path.join(os.homedir(), '.voxelhelm');
 const migrationReady = migrateLegacyData(legacyRoot, stateRoot).catch(() => ({ migrated: false }));
-const accessReady = migrationReady.then(() => openCredentialStore(path.join(stateRoot, 'access'))).then(store => ({ store }), () => ({ store: null }));
-const benchmarkStore = createBenchmarkStore({
-  readSample() {
-    if (!child || serverState !== 'running') return null;
-    return spark.read();
+let trustedAccessStore = null;
+const accessReady = migrationReady.then(() => openCredentialStore(path.join(stateRoot, 'access'))).then(store => { trustedAccessStore = store; return { store }; }, () => ({ store: null }));
+const pluginService = createDesktopPluginService({ selectedServer: () => selected, resolvePrincipal: id => trustedAccessStore?.resolve(id) || null });
+const dockerService = createDesktopDocker({ selectedServer: () => selected, resolvePrincipal: async id => (await accessReady).store?.resolve(id) || null });
+const makeMachinesReady = () => migrationReady.then(() => openDesktopMachines({ stateDir: path.join(stateRoot, 'machines'), selectedServer: () => selected, resolvePrincipal: async id => (await accessReady).store?.resolve(id) || null })).then(service => ({ service }), () => ({ service: null }));
+let machinesReady = makeMachinesReady();
+const makeLabService = () => createDesktopLab({ stateRoot, selectedServer: () => selected, serverRunning: () => !!child || ['starting', 'running', 'stopping'].includes(serverState), resolvePrincipal: async id => (await accessReady).store?.resolve(id) || null, acquireMutation() {
+  if (mutationInProgress) throw Object.assign(Error('Another server operation is in progress'), { code: 'BUSY' });
+  mutationInProgress = true;
+  return () => { mutationInProgress = false; };
+} });
+let labService = makeLabService();
+const makeAutomationReady = () => migrationReady.then(() => openDesktopAutomation({
+  stateDir: path.join(stateRoot, 'automation'), stateRoot,
+  selectedServer: () => selected,
+  resolvePrincipal: async id => (await accessReady).store?.resolve(id) || null,
+  serverRunning: () => !!child || ['starting', 'running', 'stopping'].includes(serverState),
+  stopManaged: ({ signal, reauthorize }) => apiImpl('stop', {}, { owner: true, reauthorize: async () => {
+    if (signal.aborted) throw Object.assign(Error('Automation cancelled'), { code: 'CANCELLED' });
+    await reauthorize();
+    if (signal.aborted) throw Object.assign(Error('Automation cancelled'), { code: 'CANCELLED' });
+    if (!child || stopping || !['starting', 'running'].includes(serverState)) throw Object.assign(Error('Managed server is not running'), { code: 'SERVER_UNAVAILABLE' });
+  } }),
+  acquireMutation() {
+    if (mutationInProgress) throw Object.assign(Error('Another server operation is in progress'), { code: 'BUSY' });
+    mutationInProgress = true;
+    return () => { mutationInProgress = false; };
   },
-});
+})).then(service => ({ service }), () => ({ service: null }));
+let automationReady = makeAutomationReady();
+const makeBenchmarkReady = () => migrationReady.then(() => openDurableBenchmark({ stateDir: path.join(stateRoot, 'benchmarks'), readSample(serverId) {
+  if (serverId !== desktopServerId(selected) || !child || serverState !== 'running') return null;
+  return spark.read();
+}, resolvePrincipal: async id => id === 'local-owner' ? { id, grants: [{ role: 'administrator', serverId: '*' }] } : (await accessReady).store?.resolve(id) || null })).then(service => ({ service }), () => ({ service: null }));
+let benchmarkReady = makeBenchmarkReady();
 function localBenchmarkIdentity() {
   const serverId = createHash('sha256').update(selected).digest('hex');
   return { serverId, principal: { id: 'local-owner', grants: [{ role: 'administrator', serverId }] } };
 }
-const securityJobs = createDesktopSecurityJobs({ selectedServer: () => selected });
+const securityJobs = createDesktopSecurityJobs({ selectedServer: () => selected, resolvePrincipal: async id => (await accessReady).store?.resolve(id) || null });
 const schedule = createBackupSchedule(path.join(stateRoot, 'schedules'));
 const backupJobs = createDesktopBackupJobs({
   selectedServer: () => selected,
@@ -215,6 +277,8 @@ function appendServerOutput(proc, chunk, onLine) {
     if (onLine) onLine(row);
     if (serverState === 'starting' && /Done \([^)]+\)!|For help, type|Listening on /i.test(row)) {
       serverState = 'running';
+      const runningServer = selected;
+      void automationReady.then(({ service }) => service?.started(runningServer)).catch(() => {});
     }
     spark.consume(row);
   }
@@ -264,8 +328,13 @@ let aiPending = false;
 let interfaceLanguage = 'tr';
 const remoteActions = ['remote-list', 'remote-upload', 'remote-download', 'remote-service'];
 
-async function apiImpl(action, data) {
+async function apiImpl(action, data, access) {
   await migrationReady;
+  if (access && !access.owner) {
+    const current = access.resolvePrincipal();
+    if (!current) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
+    authorizeDesktopAction(current, action, data, selected);
+  }
   if (action === 'language') {
     if (['tr', 'en', 'ru'].includes(data.language)) interfaceLanguage = data.language;
     return { language: interfaceLanguage };
@@ -292,6 +361,7 @@ async function apiImpl(action, data) {
       lastFailureCode = null;
     }
     selected = d;
+    await desktopHealth.select(desktopServerId(d));
     return result;
   }
   if (action === 'choose') return nativeChoose('directory');
@@ -340,8 +410,16 @@ async function apiImpl(action, data) {
     };
   }
   if (action === 'access-context') return { serverId: desktopServerId(selected) };
-  if (action === 'security-scan-status') return securityJobs.status(data.jobId);
-  if (action === 'security-scan-cancel') return securityJobs.cancel(data.jobId);
+  if (action === 'health-history') {
+    const actor = access?.owner ? undefined : access?.resolvePrincipal();
+    if (!access?.owner && !actor) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
+    return desktopHealth.read(actor);
+  }
+  if (['security-scan-status', 'security-scan-cancel'].includes(action)) {
+    const actor = access?.owner ? undefined : access?.resolvePrincipal();
+    if (!access?.owner && !actor) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
+    return action === 'security-scan-status' ? securityJobs.status(data.jobId, actor, desktopServerId(selected)) : securityJobs.cancel(data.jobId, actor, desktopServerId(selected));
+  }
   if (action === 'backup-recovery-status') return backupJobs.status(data.jobId);
   if (action === 'backup-recovery-cancel') return backupJobs.cancel(data.jobId);
   if (action === 'match-hash') return versionByHash(data.hash);
@@ -359,12 +437,81 @@ async function apiImpl(action, data) {
   }
   if (remoteActions.includes(action)) return remoteOperation(action, data);
   if (!selected) throw Error('Select a server folder first');
-  if (action === 'security-scan-start') return securityJobs.start(data);
+  if (['machine-preview', 'machine-enroll', 'machine-list', 'machine-remove', 'machine-manage'].includes(action)) {
+    const { service } = await machinesReady;
+    if (!service) throw Object.assign(Error('Machine service unavailable'), { code: 'MACHINE_UNAVAILABLE' });
+    const actor = access?.owner ? undefined : access?.resolvePrincipal();
+    if (!access?.owner && !actor) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
+    if (action === 'machine-preview') return service.preview(data, actor);
+    if (action === 'machine-enroll') return service.enroll(data, actor);
+    if (action === 'machine-list') return service.list(actor);
+    if (action === 'machine-remove') return service.remove(data, actor);
+    return service.manage(data, actor);
+  }
+  if (['docker-preview', 'docker-enroll', 'docker-info', 'docker-remove', 'docker-manage'].includes(action)) {
+    const actor = access?.owner ? undefined : access?.resolvePrincipal();
+    if (!access?.owner && !actor) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
+    if (action === 'docker-preview') return dockerService.preview(data, actor);
+    if (action === 'docker-enroll') return dockerService.enroll(data, actor);
+    if (action === 'docker-info') return dockerService.info(actor);
+    if (action === 'docker-remove') return dockerService.remove(data, actor);
+    return dockerService.manage(data, actor);
+  }
+  if (['lab-list', 'lab-clone-start', 'lab-repair-start', 'lab-update-start', 'lab-revision-verify', 'lab-candidate-import', 'lab-candidate-options', 'lab-candidate-download', 'lab-job-status', 'lab-job-cancel'].includes(action)) {
+    const actor = access?.owner ? undefined : access?.resolvePrincipal();
+    if (!access?.owner && !actor) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
+    if (action === 'lab-list') return labService.list(actor);
+    if (action === 'lab-clone-start') return labService.start('clone', data, actor);
+    if (action === 'lab-repair-start') return labService.start('repair', data, actor);
+    if (action === 'lab-update-start') return labService.start('update', data, actor);
+    if (action === 'lab-revision-verify') return labService.start('verify', data, actor);
+    if (action === 'lab-candidate-import') return labService.start('import', data, actor);
+    if (action === 'lab-candidate-options') return labService.candidateOptions(data, actor);
+    if (action === 'lab-candidate-download') return labService.start('download', data, actor);
+    if (action === 'lab-job-status') return labService.status(data.jobId, actor);
+    return labService.cancel(data.jobId, actor);
+  }
+  if (['plugin-connect', 'plugin-list', 'plugin-disconnect', 'plugin-dispatch', 'plugin-job-status', 'plugin-job-cancel'].includes(action)) {
+    const actor = access?.owner ? undefined : access?.resolvePrincipal();
+    if (!access?.owner && !actor) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
+    if (action === 'plugin-connect') return pluginService.connect(data, actor);
+    if (action === 'plugin-list') return pluginService.list(actor);
+    if (action === 'plugin-disconnect') return pluginService.disconnect(data.pluginId, actor);
+    if (action === 'plugin-dispatch') return pluginService.start(data, actor);
+    if (action === 'plugin-job-status') return pluginService.status(data.jobId, actor);
+    return pluginService.cancel(data.jobId, actor);
+  }
+  if (['automation-list', 'automation-rule-create', 'automation-rule-remove', 'automation-cancel'].includes(action)) {
+    const { service } = await automationReady;
+    if (!service) throw Object.assign(Error('Automation service unavailable'), { code: 'AUTOMATION_UNAVAILABLE' });
+    const actor = access?.owner ? undefined : access?.resolvePrincipal();
+    if (!access?.owner && !actor) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
+    if (action === 'automation-list') return service.list(actor);
+    if (action === 'automation-rule-create') return service.create(data, actor);
+    if (action === 'automation-rule-remove') return service.remove(data, actor);
+    return service.cancel(data, actor);
+  }
+  if (action === 'security-scan-start') {
+    const actor = access?.owner ? undefined : access?.resolvePrincipal();
+    if (!access?.owner && !actor) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
+    return securityJobs.start(data, actor);
+  }
   if (action === 'backup-retention-preview') return backupJobs.retention(data);
+  if (action === 'backup-retention-apply') return backupJobs.retentionAction('apply', data);
+  if (action === 'backup-retention-quarantine-list') return backupJobs.retentionAction('list', data);
+  if (action === 'backup-retention-quarantine-restore') return backupJobs.retentionAction('restore', data);
+  if (action === 'backup-retention-quarantine-purge') return backupJobs.retentionAction('purge', data);
   if (action === 'backup-recovery-start') return backupJobs.start(data);
   if (action === 'jvm-memory-recommendation') return recommendJvmMemory(data, readHardwareMemory());
-  if (action === 'benchmark-capture') return benchmarkStore.capture({ ...localBenchmarkIdentity(), label: data.label });
-  if (action === 'benchmark-compare') return benchmarkStore.compare({ ...localBenchmarkIdentity(), baselineId: data.baselineId, afterId: data.afterId });
+  if (['benchmark-capture', 'benchmark-list', 'benchmark-compare'].includes(action)) {
+    const { service } = await benchmarkReady;
+    if (!service) throw Object.assign(Error('Benchmark service unavailable'), { code: 'BENCHMARK_UNAVAILABLE' });
+    const identity = access?.owner ? localBenchmarkIdentity() : { serverId: desktopServerId(selected), principal: access?.resolvePrincipal() };
+    if (!identity.principal) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
+    if (action === 'benchmark-capture') return service.capture({ ...identity, label: data.label });
+    if (action === 'benchmark-list') return service.list(identity);
+    return service.compare({ ...identity, baselineId: data.baselineId, afterId: data.afterId });
+  }
   if (action === 'inspect') return inspectServer(selected);
   if (action === 'tuning-preview') return tuningChange(selected, spark.read());
   if (action === 'tuning-apply') {
@@ -558,7 +705,9 @@ async function apiImpl(action, data) {
           }
         }
         append('Server exited: ' + code + ' ' + (signal || '') + '\n');
-        lock.release();
+        const stoppedServer = selected;
+        const lockReleased = lock.release();
+        const managedExit = child === proc;
         if (child === proc) {
           child = null;
           stopping = false;
@@ -578,6 +727,9 @@ async function apiImpl(action, data) {
             serverState = 'stopped';
             lastFailureCode = null;
           }
+        }
+        if (managedExit && wasStopping && !proc._vhRestarting && code === 0 && !signal && !eulaRejected && !portBindFailed) {
+          void lockReleased.then(() => automationReady).then(({ service }) => service?.stopped(stoppedServer)).catch(() => {});
         }
       });
       return warnings.length ? { ok: true, warnings } : { ok: true };
@@ -603,6 +755,7 @@ async function apiImpl(action, data) {
     if (!child || !child.stdin?.writable) throw Error('Server is not running');
     const jar = cleanName(data.jar);
     const previous = child;
+    previous._vhRestarting = true;
     const prevState = serverState === 'starting' ? 'starting' : 'running';
     stopping = true;
     serverState = 'stopping';
@@ -617,6 +770,7 @@ async function apiImpl(action, data) {
       await writeServerCommand(previous, 'stop');
     } catch (err) {
       if (child === previous) {
+        previous._vhRestarting = false;
         stopping = false;
         serverState = prevState;
       }
@@ -635,6 +789,7 @@ async function apiImpl(action, data) {
       ]);
     } catch (err) {
       if (child === previous) {
+        previous._vhRestarting = false;
         stopping = false;
         serverState = prevState;
       }
@@ -674,6 +829,7 @@ async function apiImpl(action, data) {
     return { ok: true };
   }
   if (action === 'stop') {
+    if (access?.reauthorize) await access.reauthorize();
     if (!child) throw Error('Server is not running');
     const proc = child;
     if (data.force === true) {
@@ -756,7 +912,8 @@ async function apiImpl(action, data) {
 
 async function api(action, data, access) {
   if (!access.owner) authorizeDesktopAction(access.principal, action, data, selected);
-  const exclusive = !access.owner || [
+  const labOwnsMutation = ['lab-clone-start', 'lab-repair-start', 'lab-update-start', 'lab-revision-verify', 'lab-job-status', 'lab-job-cancel'].includes(action);
+  const exclusive = (!access.owner && !labOwnsMutation) || [
     'select',
     'start',
     'restart',
@@ -764,6 +921,28 @@ async function api(action, data, access) {
     'backup',
     'restore',
     'backup-retention-preview',
+    'backup-retention-apply',
+    'backup-retention-quarantine-list',
+    'backup-retention-quarantine-restore',
+    'backup-retention-quarantine-purge',
+    'automation-rule-create',
+    'lab-list',
+    'lab-candidate-options',
+    'benchmark-capture',
+    'benchmark-list',
+    'benchmark-compare',
+    'docker-preview',
+    'docker-enroll',
+    'docker-info',
+    'docker-remove',
+    'docker-manage',
+    'machine-preview',
+    'machine-enroll',
+    'machine-list',
+    'machine-remove',
+    'machine-manage',
+    'plugin-connect',
+    'plugin-disconnect',
     'property',
     'property-undo',
     'schedule-save',
@@ -772,12 +951,12 @@ async function api(action, data, access) {
     'repair-apply',
     ...remoteActions,
   ].includes(action);
-  if (!exclusive) return apiImpl(action, data);
+  if (!exclusive) return apiImpl(action, data, access);
   if (mutationInProgress) throw Error('Another server operation is in progress');
   mutationInProgress = true;
   try {
     if (!access.owner) authorizeDesktopAction(access.principal, action, data, selected);
-    const result = await apiImpl(action, data);
+    const result = await apiImpl(action, data, access);
     return access.owner ? result : restrictDesktopResult(action, result);
   } finally {
     mutationInProgress = false;
@@ -801,7 +980,7 @@ export const hasRunningServer = () =>
   !!child || serverState === 'starting' || serverState === 'running' || serverState === 'stopping' || mutationInProgress;
 export const getInterfaceLanguage = () => interfaceLanguage;
 export async function shutdownManagedServer({ timeoutMs = 5000 } = {}) {
-  await Promise.all([backupJobs.shutdown(), securityJobs.shutdown()]);
+  await Promise.all([labService.shutdown(), backupJobs.shutdown(), securityJobs.shutdown(), automationReady.then(({ service }) => service?.shutdown()), machinesReady.then(({ service }) => service?.close()), benchmarkReady.then(({ service }) => service?.close())]);
   clearStopTimer();
   const proc = child;
   if (!proc) {
@@ -847,6 +1026,10 @@ export async function shutdownManagedServer({ timeoutMs = 5000 } = {}) {
       stopping = false;
       serverState = prevState;
     }
+    automationReady = makeAutomationReady();
+    labService = makeLabService();
+    machinesReady = makeMachinesReady();
+    benchmarkReady = makeBenchmarkReady();
     throw Error('Managed server did not exit; stop it before closing VoxelHelm');
   }
   clearInterval(scheduleTimer);
@@ -955,7 +1138,7 @@ export const server = http.createServer(async (req, res) => {
       else if (input.action === 'access-credential-list') result = access.store.list();
       else { await access.store.revoke(input.data?.id); result = { ok: true }; }
     } else {
-      result = await api(input.action, input.data || {}, { owner, principal });
+      result = await api(input.action, input.data || {}, { owner, principal, resolvePrincipal: () => store?.authenticate(headerToken) || null });
     }
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ result }));
@@ -986,7 +1169,7 @@ server.listen(0, '127.0.0.1', () => {
   }
 });
 
-server.once('close', () => { clearInterval(scheduleTimer); void backupJobs.shutdown(); void securityJobs.shutdown(); void accessReady.then(({ store }) => store?.close()).catch(() => {}); });
+server.once('close', () => { clearInterval(scheduleTimer); dockerService.shutdown(); pluginService.shutdown(); void labService.shutdown(); void desktopHealth.shutdown(); void backupJobs.shutdown(); void securityJobs.shutdown(); void benchmarkReady.then(({ service }) => service?.close()).catch(() => {}); void machinesReady.then(({ service }) => service?.close()).catch(() => {}); void automationReady.then(({ service }) => service?.shutdown()).catch(() => {}); void accessReady.then(({ store }) => store?.close()).catch(() => {}); });
 process.on('exit', () => {
   if (activeLock) activeLock.releaseSync();
 });

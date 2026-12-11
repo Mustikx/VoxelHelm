@@ -3,6 +3,7 @@ import { requirePermission } from './authorization.js';
 
 const MAX_SAMPLES = 50;
 const MAX_AGE_MS = 5 * 60_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 function fail(code, message) { throw Object.assign(new Error(message), { code }); }
 function serverIdValid(id) { return typeof id === 'string' && !!id.trim() && id !== '*' && id.length <= 256; }
 function round(value) { const scaled = value * 100; return Number.isFinite(scaled) ? Math.round(scaled) / 100 : null; }
@@ -11,9 +12,13 @@ function delta(before, after, lowerIsBetter) {
 }
 
 /** Captures only measurements returned by the trusted sampler, never request-provided metrics. */
-export function createBenchmarkStore({ readSample, clock = Date.now }) {
-  if (typeof readSample !== 'function' || typeof clock !== 'function') fail('INVALID_ARGUMENT', 'Invalid benchmark dependencies');
+export function createBenchmarkStore({ readSample, clock = Date.now, initialSamples = [] }) {
+  if (typeof readSample !== 'function' || typeof clock !== 'function' || !Array.isArray(initialSamples) || initialSamples.length > MAX_SAMPLES) fail('INVALID_ARGUMENT', 'Invalid benchmark dependencies');
   const samples = new Map();
+  for (const item of initialSamples) {
+    if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).sort().join(',') !== 'capturedAt,id,label,measuredAt,medianMspt1m,p95Mspt1m,serverId,tps1m' || !UUID.test(item.id) || samples.has(item.id) || !serverIdValid(item.serverId) || !['baseline', 'after'].includes(item.label) || !Number.isSafeInteger(item.measuredAt) || item.measuredAt < 0 || !Number.isSafeInteger(item.capturedAt) || item.capturedAt < item.measuredAt || item.capturedAt - item.measuredAt > MAX_AGE_MS || !Number.isFinite(item.tps1m) || item.tps1m < 0 || item.tps1m > 25 || !Number.isFinite(item.medianMspt1m) || item.medianMspt1m < 0 || !Number.isFinite(item.p95Mspt1m) || item.p95Mspt1m < item.medianMspt1m || item.p95Mspt1m > 3_600_000) fail('CORRUPT_STATE', 'Invalid benchmark state');
+    samples.set(item.id, { ...item });
+  }
   return {
     capture(request) {
       if (!request || typeof request !== 'object' || Array.isArray(request)) fail('INVALID_ARGUMENT', 'Invalid benchmark capture');
@@ -49,5 +54,11 @@ export function createBenchmarkStore({ readSample, clock = Date.now }) {
         limitations: ['WORKLOAD_NOT_CONTROLLED', 'TICK_METRICS_ONLY'],
       };
     },
+    list({ principal, serverId }) {
+      if (!serverIdValid(serverId)) fail('INVALID_ARGUMENT', 'Invalid benchmark scope');
+      requirePermission(principal, 'server.read', serverId);
+      return [...samples.values()].filter(item => item.serverId === serverId).map(item => ({ ...item })).sort((a, b) => b.capturedAt - a.capturedAt);
+    },
+    exportTrustedSnapshot() { return [...samples.values()].map(item => ({ ...item })); },
   };
 }

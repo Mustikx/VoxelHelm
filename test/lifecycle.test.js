@@ -3,6 +3,8 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import net from 'node:net';
+import tls from 'node:tls';
+import { X509Certificate } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -487,9 +489,11 @@ test('desktop lifecycle: bad JAVA_HOME, corrupt/dir JAR, duplicate start, busy p
   assert.equal(runningStatus.health.status, 'unknown');
   assert.equal((await call('spark-measure')).status, 200);
   await pollStatus(call, s => s.tickMetrics?.status === 'ready' && Number.isFinite(s.tickMetrics.p95Mspt1m));
+  assert.equal((await call('tuning-preview')).body.result.reason, 'tuningNoPressure');
   const beforeBenchmark = await call('benchmark-capture', { label: 'baseline' });
   const afterBenchmark = await call('benchmark-capture', { label: 'after' });
   assert.equal(beforeBenchmark.body.result.tps1m, 19);
+  assert.equal((await call('benchmark-list')).body.result.length, 2);
   const sameSample = await call('benchmark-compare', { baselineId: beforeBenchmark.body.result.id, afterId: afterBenchmark.body.result.id });
   assert.equal(sameSample.body.code, 'SAMPLE_ORDER');
 
@@ -497,14 +501,31 @@ test('desktop lifecycle: bad JAVA_HOME, corrupt/dir JAR, duplicate start, busy p
   assert.equal(dupStart.status, 400);
   assert.match(dupStart.body.error, /already running/);
 
+  const autoDir = path.join(dir, 'automatic-backups');
+  await fs.mkdir(autoDir);
+  const automatic = await call('automation-rule-create', { confirmed: true, action: 'backup.create', params: { destination: autoDir, managedOnly: true }, trigger: { type: 'event', event: 'server.stopped' } });
+  assert.equal(automatic.status, 200);
   const restartOk = await call('restart', { jar: 'server.jar' });
   assert.equal(restartOk.status, 200);
   await pollStatus(call, (s) => s.running && s.serverState === 'running');
+  assert.deepEqual(await fs.readdir(autoDir), []);
 
   assert.equal((await call('stop')).status, 200);
   const stoppedStatus = await pollStatus(call, (s) => !s.running);
   assert.equal(stoppedStatus.serverState, 'stopped');
   assert.equal(stoppedStatus.health.status, 'stopped');
+  let autoEvent;
+  const autoDeadline = Date.now() + 8000;
+  do {
+    const result = await call('automation-list');
+    autoEvent = result.body.result.events.find(event => event.type === 'backup.created');
+    if (autoEvent) break;
+    await new Promise(resolve => setTimeout(resolve, 30));
+  } while (Date.now() < autoDeadline);
+  assert.ok(autoEvent, 'clean stop should trigger the configured backup');
+  assert.equal((await call('backup-verify', { source: autoEvent.path })).body.result.verified, true);
+  assert.equal((await call('automation-rule-remove', { ruleId: automatic.body.result.id, confirmed: true })).status, 200);
+
   const lockDeadline = Date.now() + 2000;
   while (true) {
     try {
@@ -774,6 +795,17 @@ test('desktop exposes authenticated retention and verified recovery jobs', async
   assert.equal(repeatedJob.status, 'failed');
   assert.equal(repeatedJob.errorCode, 'EEXIST');
   assert.equal(await fs.readFile(path.join(recovered, 'restored', 'world.dat'), 'utf8'), 'recovery data');
+  await backup(source, path.join(backups, 'second'));
+  const reviewed = (await call('backup-retention-preview', { root: backups, policy: { keepLast: 1, daily: 0, weekly: 0, monthly: 0 } })).body.result;
+  assert.equal(reviewed.candidates.length, 1);
+  assert.equal((await call('backup-retention-apply', { ticket: reviewed.ticket })).body.code, 'CONFIRMATION_REQUIRED');
+  const applied = await call('backup-retention-apply', { ticket: reviewed.ticket, confirmed: true });
+  assert.equal(applied.status, 200);
+  const quarantineId = applied.body.result.quarantineId;
+  assert.equal((await call('backup-retention-quarantine-list', { root: backups })).body.result[0].quarantineId, quarantineId);
+  const restoredQuarantine = await call('backup-retention-quarantine-restore', { root: backups, quarantineId, confirmed: true });
+  assert.equal(restoredQuarantine.status, 200);
+  assert.equal(restoredQuarantine.body.result.restored.length, 1);
 });
 
 test('scoped desktop credentials enforce server permissions, expiry boundary and revocation', async t => {
@@ -794,28 +826,247 @@ test('scoped desktop credentials enforce server permissions, expiry boundary and
   };
   const status = await delegated('status');
   assert.equal(status.status, 200);
+  assert.deepEqual((await delegated('benchmark-list')).body.result, []);
+  const healthHistory = await delegated('health-history');
+  assert.equal(healthHistory.status, 200);
+  assert.equal(healthHistory.body.result.running, true);
+  assert.equal(healthHistory.body.result.events[0].current.status, 'stopped');
   assert.equal('selected' in status.body.result, false);
   assert.equal('lines' in status.body.result, false);
   assert.equal('backupSchedule' in status.body.result, false);
   assert.equal((await delegated('stop')).body.code, 'FORBIDDEN');
   assert.equal((await delegated('start', { jar: 'server.jar' })).body.code, 'FORBIDDEN');
   assert.equal((await delegated('backup-list', { root })).body.code, 'FORBIDDEN');
+  assert.equal((await delegated('security-scan-start', { mode: 'osv', allowNetwork: true })).body.code, 'FORBIDDEN');
+  const delegatedScan = await delegated('security-scan-start', { mode: 'inventory' });
+  assert.equal(delegatedScan.status, 200);
+  const scanId = delegatedScan.body.result.jobId;
+  let scan;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    scan = (await delegated('security-scan-status', { jobId: scanId })).body.result;
+    if (scan.status !== 'running') break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.equal(scan.status, 'succeeded');
+  assert.equal((await delegated('security-scan-cancel', { jobId: scanId })).body.code, 'FORBIDDEN');
   assert.equal((await delegated('access-credential-list', {}, { cookie: 'vh_session=' + url.hash.slice(1) })).body.code, 'FORBIDDEN');
   const invalid = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'x-vh-token': 'invalid', cookie: 'vh_session=' + url.hash.slice(1), 'content-type': 'application/json' }, body: JSON.stringify({ action: 'status' }) });
   assert.equal(invalid.status, 403);
   assert.equal((await call('access-credential-list')).body.result.some(item => item.id === id && !('token' in item) && !('tokenHash' in item)), true);
   const scopedAdmin = (await call('access-credential-create', { label: 'config', grants: [{ role: 'administrator', serverId: context.serverId }], ttlSeconds: 120 })).body.result;
+  const backups = path.join(root, 'automation-backups');
+  await fs.mkdir(backups);
+  const approval = await call('automation-rule-create', { confirmed: true, action: 'backup.create', params: { destination: backups, managedOnly: true }, trigger: { type: 'event', event: 'server.stopped' } });
+  assert.equal(approval.status, 200);
+  const adminCall = async (action, data = {}) => {
+    const response = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'x-vh-token': scopedAdmin.token, 'content-type': 'application/json' }, body: JSON.stringify({ action, data }) });
+    return { status: response.status, body: response.status === 403 ? null : await response.json() };
+  };
+  const automation = await adminCall('automation-rule-create', { confirmed: true, action: 'backup.create', params: { destination: backups, managedOnly: true }, trigger: { type: 'event', event: 'server.stopped' } });
+  assert.equal(automation.status, 200);
+  assert.ok((await delegated('automation-list')).body.result.rules.some(rule => rule.id === automation.body.result.id));
+  assert.equal((await delegated('automation-rule-remove', { ruleId: automation.body.result.id, confirmed: true })).body.code, 'FORBIDDEN');
   const configResponse = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'x-vh-token': scopedAdmin.token, 'content-type': 'application/json' }, body: JSON.stringify({ action: 'property', data: { key: 'motd', value: 'After' } }) });
   assert.equal(configResponse.status, 200);
   assert.match(await fs.readFile(path.join(serverA, 'server.properties'), 'utf8'), /motd=After/);
   const forbiddenRead = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'x-vh-token': scopedAdmin.token, 'content-type': 'application/json' }, body: JSON.stringify({ action: 'properties-read' }) });
   assert.equal((await forbiddenRead.json()).code, 'FORBIDDEN');
   await call('access-credential-revoke', { id: scopedAdmin.id });
+  assert.equal((await adminCall('automation-list')).status, 403);
+  assert.equal((await call('automation-rule-remove', { ruleId: automation.body.result.id, confirmed: true })).status, 200);
+  assert.equal((await call('automation-rule-remove', { ruleId: approval.body.result.id, confirmed: true })).status, 200);
 
   assert.equal((await call('select', { path: serverB })).status, 200);
   assert.equal((await delegated('status')).body.code, 'FORBIDDEN');
+  assert.equal((await delegated('health-history')).body.code, 'FORBIDDEN');
   assert.equal((await call('select', { path: serverA })).status, 200);
   assert.equal((await call('access-credential-revoke', { id })).status, 200);
   assert.equal((await delegated('status')).status, 403);
   assert.equal((await call('status')).status, 200);
+});
+
+test('desktop automation stops a managed mock server after its ready event', async t => {
+  const root = await makeTempDir(t, 'vh-auto-stop-');
+  const { javaHome } = await buildMockJavaHome(root);
+  const server = path.join(root, 'server'), home = path.join(root, 'home');
+  await Promise.all([fs.mkdir(server), fs.mkdir(home)]);
+  await fs.writeFile(path.join(server, 'server.jar'), 'mock-jar');
+  await fs.writeFile(path.join(server, 'eula.txt'), 'eula=false\n');
+  const listener = net.createServer();
+  await new Promise((resolve, reject) => listener.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const port = listener.address().port;
+  await new Promise(resolve => listener.close(resolve));
+  await fs.writeFile(path.join(server, 'server.properties'), `server-ip=127.0.0.1\nserver-port=${port}\n`);
+  const { call } = await startDesktop(t, { USERPROFILE: home, HOME: home, JAVA_HOME: javaHome });
+  assert.equal((await call('select', { path: server })).status, 200);
+  const rule = await call('automation-rule-create', { confirmed: true, action: 'server.stop', params: {}, trigger: { type: 'event', event: 'server.started' } });
+  assert.equal(rule.status, 200);
+  assert.equal((await call('start', { jar: 'server.jar' })).status, 200);
+  let stopped = false, completed = false;
+  const deadline = Date.now() + 8000;
+  do {
+    const status = (await call('status')).body.result;
+    const automation = (await call('automation-list')).body.result;
+    stopped = status.serverState === 'stopped';
+    completed = automation.events.some(event => event.ruleId === rule.body.result.id && event.type === 'completed');
+    if (stopped && completed) break;
+    await new Promise(resolve => setTimeout(resolve, 30));
+  } while (Date.now() < deadline);
+  assert.equal(completed, true);
+  assert.equal(stopped, true);
+  assert.equal(await fs.readFile(path.join(server, 'eula.txt'), 'utf8'), 'eula=false\n');
+});
+
+test('desktop connects an explicitly approved pinned plugin and dispatches scoped jobs', async t => {
+  const root = await makeTempDir(t, 'vh-plugin-http-'), serverDir = path.join(root, 'server'), home = path.join(root, 'home');
+  await Promise.all([fs.mkdir(serverDir), fs.mkdir(home)]);
+  const cert = await fs.readFile(new URL('./fixtures/plugin-test-cert.pem', import.meta.url));
+  const key = await fs.readFile(new URL('./fixtures/plugin-test-key.pem', import.meta.url));
+  const peers = new Set();
+  const plugin = tls.createServer({ cert, key }, socket => {
+    peers.add(socket); socket.on('close', () => peers.delete(socket));
+    let buffer = '';
+    socket.on('data', chunk => { buffer += chunk; while (buffer.includes('\n')) { const i = buffer.indexOf('\n'), frame = JSON.parse(buffer.slice(0, i)); buffer = buffer.slice(i + 1); if (frame.type === 'invoke') socket.write(JSON.stringify({ type: 'result', id: frame.id, value: { ok: true } }) + '\n'); } });
+  });
+  await new Promise((resolve, reject) => plugin.once('error', reject).listen(0, '127.0.0.1', resolve));
+  t.after(async () => { for (const socket of peers) socket.destroy(); await new Promise(resolve => plugin.close(resolve)); });
+  const { call, url } = await startDesktop(t, { USERPROFILE: home, HOME: home });
+  assert.equal((await call('select', { path: serverDir })).status, 200);
+  const fingerprint = new X509Certificate(cert).fingerprint256.replaceAll(':', '').toLowerCase();
+  const manifest = { id: 'local-test', commands: [{ name: 'check', permission: 'server.read' }], events: [] };
+  assert.equal((await call('plugin-connect', { port: plugin.address().port, fingerprint, manifest })).body.code, 'INVALID_INPUT');
+  assert.equal((await call('plugin-connect', { port: plugin.address().port, fingerprint, manifest, confirmed: true })).status, 200);
+  const serverId = (await call('access-context')).body.result.serverId;
+  const credential = (await call('access-credential-create', { label: 'plugin-admin', grants: [{ role: 'administrator', serverId }], ttlSeconds: 120 })).body.result;
+  const delegated = async (action, data = {}) => {
+    const response = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'x-vh-token': credential.token, 'content-type': 'application/json' }, body: JSON.stringify({ action, data }) });
+    return response.json();
+  };
+  assert.equal((await delegated('plugin-list')).result[0].pluginId, 'local-test');
+  assert.equal((await delegated('plugin-disconnect', { pluginId: 'local-test' })).code, 'FORBIDDEN');
+  const job = (await delegated('plugin-dispatch', { pluginId: 'local-test', kind: 'command', operation: 'check' })).result;
+  let status;
+  for (let i = 0; i < 100; i++) { status = (await delegated('plugin-job-status', { jobId: job.jobId })).result; if (status.status !== 'running') break; await new Promise(resolve => setTimeout(resolve, 10)); }
+  assert.equal(status.status, 'succeeded');
+  assert.deepEqual(status.result, { ok: true });
+  assert.equal((await call('plugin-disconnect', { pluginId: 'local-test' })).status, 200);
+});
+
+test('scoped desktop lab prepares an isolated clone without executing the server', async t => {
+  const jar = metadata => {
+    const name = Buffer.from('fabric.mod.json'), body = Buffer.from(JSON.stringify(metadata));
+    const local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.alloc(22);
+    local.writeUInt32LE(0x04034b50); local.writeUInt16LE(20,4); local.writeUInt32LE(body.length,18); local.writeUInt32LE(body.length,22); local.writeUInt16LE(name.length,26);
+    central.writeUInt32LE(0x02014b50); central.writeUInt16LE(20,4); central.writeUInt16LE(20,6); central.writeUInt32LE(body.length,20); central.writeUInt32LE(body.length,24); central.writeUInt16LE(name.length,28);
+    end.writeUInt32LE(0x06054b50); end.writeUInt16LE(1,8); end.writeUInt16LE(1,10); end.writeUInt32LE(46+name.length,12); end.writeUInt32LE(30+name.length+body.length,16);
+    return Buffer.concat([local,name,body,central,name,end]);
+  };
+  const root = await makeTempDir(t, 'vh-lab-http-'), serverDir = path.join(root, 'server'), home = path.join(root, 'home');
+  await Promise.all([fs.mkdir(serverDir), fs.mkdir(home)]);
+  await fs.mkdir(path.join(serverDir, 'mods'));
+  await fs.writeFile(path.join(serverDir, 'server.jar'), 'opaque server bytes');
+  await fs.writeFile(path.join(serverDir, 'mods', 'main.jar'), jar({ id: 'main', version: '1.0', depends: { lib: '>=2' } }));
+  const candidate = path.join(root, 'lib.jar');
+  await fs.writeFile(candidate, jar({ id: 'lib', version: '2.1' }));
+  const updateCandidate = path.join(root, 'main-update.jar');
+  await fs.writeFile(updateCandidate, jar({ id: 'main', version: '2.0', depends: { lib: '>=2' } }));
+  await fs.writeFile(path.join(serverDir, 'world.dat'), 'world stays here');
+  const { call, url } = await startDesktop(t, { USERPROFILE: home, HOME: home });
+  assert.equal((await call('select', { path: serverDir })).status, 200);
+  const serverId = (await call('access-context')).body.result.serverId;
+  const credential = (await call('access-credential-create', { label: 'lab-operator', grants: [{ role: 'operator', serverId }], ttlSeconds: 120 })).body.result;
+  const delegated = async (action, data = {}) => {
+    const response = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'x-vh-token': credential.token, 'content-type': 'application/json' }, body: JSON.stringify({ action, data }) });
+    return response.json();
+  };
+  assert.equal((await delegated('lab-candidate-import', { confirmed: true, source: path.join(serverDir, 'server.jar'), candidateName: 'file.jar' })).code, 'FORBIDDEN');
+  assert.equal((await delegated('lab-candidate-options', { projectId: 'Abc12345', minecraft: '1.20.1', allowNetwork: true })).code, 'FORBIDDEN');
+  assert.equal((await call('lab-candidate-options', { projectId: 'Abc12345', minecraft: '1.20.1' })).body.code, 'CONSENT_REQUIRED');
+  const started = await delegated('lab-clone-start', { confirmed: true, serverJar: 'server.jar', cloneName: 'base' });
+  assert.ok(started.result?.jobId, JSON.stringify(started));
+  let job;
+  for (let i = 0; i < 200; i++) { const response = await delegated('lab-job-status', { jobId: started.result.jobId }); job = response.result; if (job?.status !== 'running') break; await new Promise(resolve => setTimeout(resolve, 10)); }
+  assert.equal(job.status, 'succeeded', JSON.stringify(job));
+  assert.deepEqual((await delegated('lab-list')).result.clones, ['base']);
+  const clone = path.join(home, '.voxelhelm', 'lab', serverId, 'clones', 'base');
+  assert.equal(await fs.readFile(path.join(clone, 'server.jar'), 'utf8'), 'opaque server bytes');
+  await assert.rejects(fs.lstat(path.join(clone, 'world.dat')), { code: 'ENOENT' });
+  await assert.rejects(fs.lstat(path.join(clone, 'eula.txt')), { code: 'ENOENT' });
+  const imported = await call('lab-candidate-import', { confirmed: true, source: candidate, candidateName: 'lib.jar' });
+  assert.equal(imported.status, 200);
+  let importStatus;
+  for (let i = 0; i < 200; i++) { importStatus = (await call('lab-job-status', { jobId: imported.body.result.jobId })).body.result; if (importStatus.status !== 'running') break; await new Promise(resolve => setTimeout(resolve, 10)); }
+  assert.equal(importStatus.status, 'succeeded', JSON.stringify(importStatus));
+  const repair = await delegated('lab-repair-start', { confirmed: true, cloneName: 'base', revisionName: 'fixed', candidateName: 'lib.jar', dependency: 'lib' });
+  assert.ok(repair.result?.jobId, JSON.stringify(repair));
+  let repaired;
+  for (let i = 0; i < 200; i++) { repaired = (await delegated('lab-job-status', { jobId: repair.result.jobId })).result; if (repaired.status !== 'running') break; await new Promise(resolve => setTimeout(resolve, 10)); }
+  assert.equal(repaired.status, 'succeeded', JSON.stringify(repaired));
+  assert.equal(repaired.result.findings.some(item => item.kind === 'potential-missing' && item.dependency === 'lib'), false);
+  const verify = await delegated('lab-revision-verify', { confirmed: true, revisionName: 'fixed' });
+  let verified;
+  for (let i = 0; i < 200; i++) { verified = (await delegated('lab-job-status', { jobId: verify.result.jobId })).result; if (verified.status !== 'running') break; await new Promise(resolve => setTimeout(resolve, 10)); }
+  assert.equal(verified.status, 'succeeded', JSON.stringify(verified));
+  assert.equal(verified.result.revisionDigest, repaired.result.revisionDigest);
+  const updateImport = await call('lab-candidate-import', { confirmed: true, source: updateCandidate, candidateName: 'main-update.jar' });
+  let importedUpdate;
+  for (let i = 0; i < 200; i++) { importedUpdate = (await call('lab-job-status', { jobId: updateImport.body.result.jobId })).body.result; if (importedUpdate.status !== 'running') break; await new Promise(resolve => setTimeout(resolve, 10)); }
+  assert.equal(importedUpdate.status, 'succeeded', JSON.stringify(importedUpdate));
+  const update = await delegated('lab-update-start', { confirmed: true, cloneName: 'base', revisionName: 'updated', targetName: 'main.jar', candidateName: 'main-update.jar' });
+  let updated;
+  for (let i = 0; i < 200; i++) { updated = (await delegated('lab-job-status', { jobId: update.result.jobId })).result; if (updated.status !== 'running') break; await new Promise(resolve => setTimeout(resolve, 10)); }
+  assert.equal(updated.status, 'succeeded', JSON.stringify(updated));
+  assert.deepEqual((await delegated('lab-list')).result.revisions, ['fixed', 'updated']);
+  assert.equal(await fs.readFile(path.join(serverDir, 'world.dat'), 'utf8'), 'world stays here');
+});
+
+test('desktop container enrollment requires owner approval and scopes privileged controls', async t => {
+  const root = await makeTempDir(t, 'vh-docker-http-'), serverDir = path.join(root, 'server'), home = path.join(root, 'home');
+  await Promise.all([fs.mkdir(serverDir), fs.mkdir(home)]);
+  const executable = path.join(root, process.platform === 'win32' ? 'docker.exe' : 'docker');
+  await fs.writeFile(executable, 'controlled fixture', { mode: 0o700 });
+  const { call, url } = await startDesktop(t, { USERPROFILE: home, HOME: home });
+  assert.equal((await call('select', { path: serverDir })).status, 200);
+  const preview = await call('docker-preview', { executable });
+  assert.equal(preview.status, 200);
+  const input = { executable, sha256: preview.body.result.sha256, containerId: 'a'.repeat(64) };
+  assert.equal((await call('docker-enroll', input)).body.code, 'INVALID_CONFIG');
+  assert.equal((await call('docker-enroll', { ...input, confirmed: true })).status, 200);
+  const serverId = (await call('access-context')).body.result.serverId;
+  const credential = (await call('access-credential-create', { label: 'container-operator', grants: [{ permission: 'container.manage', effect: 'allow', serverId }], ttlSeconds: 120 })).body.result;
+  const delegated = async (action, data = {}) => {
+    const response = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'x-vh-token': credential.token, 'content-type': 'application/json' }, body: JSON.stringify({ action, data }) });
+    return response.json();
+  };
+  assert.equal((await delegated('docker-info')).result.configured, true);
+  assert.equal((await delegated('docker-enroll', { ...input, confirmed: true })).code, 'FORBIDDEN');
+  assert.equal((await delegated('docker-manage', { operation: 'start' })).code, 'CONFIRMATION_REQUIRED');
+  assert.equal((await call('docker-remove', { confirmed: true })).status, 200);
+});
+
+test('desktop enrolls pinned SSH machine profiles with scoped access', async t => {
+  const root = await makeTempDir(t, 'vh-machine-http-'), serverDir = path.join(root, 'server'), home = path.join(root, 'home');
+  await Promise.all([fs.mkdir(serverDir), fs.mkdir(home)]);
+  const knownHostsFile = path.join(root, 'known_hosts'), identityFile = path.join(root, 'identity');
+  await fs.writeFile(knownHostsFile, 'example.invalid ssh-ed25519 test\n', { mode: 0o600 });
+  await fs.writeFile(identityFile, 'PRIVATE TEST KEY', { mode: 0o600 });
+  const { call, url } = await startDesktop(t, { USERPROFILE: home, HOME: home });
+  assert.equal((await call('select', { path: serverDir })).status, 200);
+  const data = { machineId: 'remote-one', host: 'example.invalid', user: 'minecraft', port: 22, service: 'minecraft.service', knownHostsFile, identityFile };
+  const preview = await call('machine-preview', data);
+  assert.equal(preview.status, 200, JSON.stringify(preview.body));
+  assert.equal((await call('machine-enroll', { ...data, ...preview.body.result })).body.code, 'CONFIRMATION_REQUIRED');
+  assert.equal((await call('machine-enroll', { ...data, ...preview.body.result, confirmed: true })).status, 200);
+  const serverId = (await call('access-context')).body.result.serverId;
+  const credential = (await call('access-credential-create', { label: 'remote', grants: [{ permission: 'remote.manage', effect: 'allow', serverId }], ttlSeconds: 120 })).body.result;
+  const delegated = async (action, value = {}) => {
+    const response = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'x-vh-token': credential.token, 'content-type': 'application/json' }, body: JSON.stringify({ action, data: value }) });
+    return response.json();
+  };
+  const machines = (await delegated('machine-list')).result;
+  assert.equal(machines[0].machineId, 'remote-one');
+  assert.equal('identityFile' in machines[0], false);
+  assert.equal((await delegated('machine-manage', { machineId: 'remote-one', operation: 'start' })).code, 'CONFIRMATION_REQUIRED');
+  assert.equal((await delegated('machine-remove', { machineId: 'remote-one', confirmed: true })).code, 'FORBIDDEN');
+  assert.equal((await call('machine-remove', { machineId: 'remote-one', confirmed: true })).status, 200);
 });

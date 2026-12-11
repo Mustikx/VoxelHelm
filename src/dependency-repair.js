@@ -24,6 +24,18 @@ function overlaps(a, b) {
 }
 function issueKey(item) { return JSON.stringify([item.kind, item.mod, item.dependency, item.range]); }
 const blockingKinds = new Set(['potential-missing', 'version-mismatch', 'potential-breaks', 'potential-conflicts', 'duplicate', 'unreadable', 'environment-version-mismatch']);
+export function hasBlockingRegression(before, after) {
+  const counts = items => {
+    const result = new Map();
+    for (const item of items.filter(item => blockingKinds.has(item.kind))) {
+      const key = issueKey(item);
+      result.set(key, (result.get(key) || 0) + 1);
+    }
+    return result;
+  };
+  const previous = counts(before), updated = counts(after);
+  return [...updated].some(([key, count]) => count > (previous.get(key) || 0));
+}
 async function copyCandidate(source, target, expected, signal) {
   const input = await fs.open(source, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
   let output;
@@ -133,19 +145,11 @@ export function createDependencyRepair({ resolveRoots, resolvePrincipal }) {
       if (!stagedMetas.length || stagedMetas[0].sha512 !== candidateMetas[0]?.sha512) throw failure('SOURCE_CHANGED', 'Candidate changed during copy');
       cancel(signal); emit('verifying');
       const after = await inspectServer(staged.path, { offline: true });
-      const counts = items => {
-        const result = new Map();
-        for (const item of items.filter(item => blockingKinds.has(item.kind))) {
-          const key = issueKey(item);
-          result.set(key, (result.get(key) || 0) + 1);
-        }
-        return result;
-      };
-      const previous = counts(before.findings), updated = counts(after.findings);
       if (after.items.some(item => item.error || (item.meta?.loader === 'fabric' && !['*', 'server', 'client'].includes(item.meta.environment))) ||
           after.findings.some(item => item.kind === 'potential-missing' && item.dependency === dependency) ||
-          [...updated].some(([key, count]) => count > (previous.get(key) || 0))) throw failure('REPAIR_REGRESSION', 'Candidate introduces unresolved metadata findings');
+          hasBlockingRegression(before.findings, after.findings)) throw failure('REPAIR_REGRESSION', 'Candidate introduces unresolved metadata findings');
       const manifest = JSON.parse(await fs.readFile(path.join(staged.path, 'sandbox-manifest.json'), 'utf8'));
+      manifest.repair = { serverId, dependency, candidateName, baseFiles: structuredClone(manifest.files) };
       manifest.files.push({ path: 'mods/' + candidateName, ...(await digestFile(target, signal)) });
       const tempManifest = path.join(staged.path, '.repair-manifest.tmp');
       await fs.writeFile(tempManifest, JSON.stringify(manifest), { flag: 'wx', mode: 0o600, flush: true });

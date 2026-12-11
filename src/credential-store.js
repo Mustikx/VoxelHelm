@@ -75,6 +75,11 @@ export async function openCredentialStore(stateDir, options = {}) {
   let tail = Promise.resolve();
   function ordered(fn) { const result = tail.then(fn); tail = result.catch(() => {}); return result; }
   function open() { if (closed) fail('STORE_CLOSED', 'Credential store is closed'); }
+  function principal(record) {
+    const now = clock();
+    if (!record || !Number.isSafeInteger(now) || now < 0 || now >= record.expiresAt) return null;
+    return { id: record.id, grants: structuredClone(record.grants) };
+  }
   return {
     authenticate(token) {
       open();
@@ -82,10 +87,9 @@ export async function openCredentialStore(stateDir, options = {}) {
       const candidate = createHash('sha256').update(token).digest();
       let match = null;
       for (const item of records) if (timingSafeEqual(candidate, Buffer.from(item.tokenHash, 'hex'))) match = item;
-      const now = clock();
-      if (!match || !Number.isSafeInteger(now) || now < 0 || now >= match.expiresAt) return null;
-      return { id: match.id, grants: structuredClone(match.grants) };
+      return principal(match);
     },
+    resolve(id) { open(); return principal(records.find(item => item.id === id)); },
     list() { open(); return records.map(publicRecord); },
     issue(request = {}) {
       return ordered(async () => {

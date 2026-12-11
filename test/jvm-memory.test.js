@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readHardwareMemory, recommendJvmMemory } from '../src/jvm-memory.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 const MIB = 1024 * 1024;
 const sample = { totalBytes: 12_288*MIB, freeBytes: 8_192*MIB, constrainedBytes: 0, availableBytes: 7_168*MIB, measuredAt: 1234 };
 const input = { expectedPlayers: 10, modCount: 20 };
+const run = promisify(execFile);
 
 test('calculates bounded heap and native overhead from a real-shaped sample', () => {
   const result = recommendJvmMemory(input, sample);
@@ -50,5 +54,17 @@ test('recommendations never exceed calculated headroom across representative sam
       assert.ok(result.maximumHeapMiB <= result.memory.maxHeapBudgetMiB);
       assert.ok(result.memory.maxHeapBudgetMiB <= result.memory.effectiveFreeMiB);
     }
+  }
+});
+
+test('CLI returns advisory JSON and rejects malformed or out-of-range counts', async () => {
+  const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+  const { stdout } = await run(process.execPath, [cli, 'jvm-memory', '10', '20']);
+  const report = JSON.parse(stdout);
+  assert.equal(report.expectedPlayers, 10);
+  assert.equal(report.modCount, 20);
+  assert.ok(['recommended', 'constrained', 'insufficient-headroom'].includes(report.status));
+  for (const value of ['1e2', '-1', '10001']) {
+    await assert.rejects(run(process.execPath, [cli, 'jvm-memory', value, '20']));
   }
 });

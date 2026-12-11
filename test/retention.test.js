@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { backup, BACKUP_MANIFEST_FILE } from '../src/backup.js';
 import { planBackupRetention } from '../src/retention.js';
 
@@ -37,6 +38,27 @@ test('retention keeps recent verified periods and preserves every snapshot', asy
   const afterTampering = await planBackupRetention({ principal, serverId: 'server-1', root: snapshots, policy });
   assert.equal(afterTampering.candidates.some(x => x.name === 'two'), false);
   assert.deepEqual((await fs.readdir(snapshots)).sort(), ['legacy', 'one', 'three', 'two']);
+});
+
+test('server-bound retention excludes foreign and unbound verified backups', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vh-retention-scope-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const a = path.join(root, 'a'), b = path.join(root, 'b'), snapshots = path.join(root, 'snapshots');
+  await Promise.all([fs.mkdir(a), fs.mkdir(b), fs.mkdir(snapshots)]);
+  await fs.writeFile(path.join(a, 'world.dat'), 'a');
+  await fs.writeFile(path.join(b, 'world.dat'), 'b');
+  for (const [source, name] of [[a, 'a-old'], [a, 'a-new'], [a, 'unbound'], [b, 'foreign']]) await backup(source, path.join(snapshots, name));
+  const unboundManifest = path.join(snapshots, 'unbound', BACKUP_MANIFEST_FILE);
+  const old = JSON.parse(await fs.readFile(unboundManifest, 'utf8'));
+  delete old.sourceServerId;
+  await fs.writeFile(unboundManifest, JSON.stringify(old));
+  const id = createHash('sha256').update(await fs.realpath(a)).digest('hex');
+  const actor = { id: 'reader', grants: [{ role: 'viewer', serverId: id }] };
+  const result = await planBackupRetention({ principal: actor, serverId: id, root: snapshots, policy: { keepLast: 1, daily: 0, weekly: 0, monthly: 0 } }, { requireSourceMatch: true });
+  assert.equal(result.keep.length, 1);
+  assert.equal(result.candidates.length, 1);
+  assert.deepEqual(result.excluded.map(item => item.name).sort(), ['foreign', 'unbound']);
+  assert.equal(result.candidates.every(item => item.sourceServerId === id), true);
 });
 
 test('retention rejects invalid policy, access and cancellation', async () => {

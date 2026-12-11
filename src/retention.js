@@ -17,7 +17,7 @@ function checkAbort(signal) {
 }
 
 /** Build a review-only retention plan; no snapshots are deleted or modified. */
-export async function planBackupRetention({ principal, serverId, root, policy }, { signal } = {}) {
+export async function planBackupRetention({ principal, serverId, root, policy }, { signal, requireSourceMatch = false } = {}) {
   requirePermission(principal, 'backup.read', serverId);
   if (typeof root !== 'string' || !path.isAbsolute(root)) throw invalid('Backup root must be absolute');
   if (!policy || typeof policy !== 'object' || Array.isArray(policy)) throw invalid('Retention policy is required');
@@ -29,7 +29,8 @@ export async function planBackupRetention({ principal, serverId, root, policy },
   checkAbort(signal);
   const snapshots = await listBackups(root);
   checkAbort(signal);
-  const verified = snapshots.filter(item => item.verified && Number.isFinite(Date.parse(item.createdAt)))
+  if (typeof requireSourceMatch !== 'boolean') throw invalid('Invalid source matching option');
+  const verified = snapshots.filter(item => item.verified && Number.isFinite(Date.parse(item.createdAt)) && (!requireSourceMatch || item.sourceServerId === serverId))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.name.localeCompare(b.name, 'en'));
   const keep = new Set(verified.slice(0, policy.keepLast).map(item => item.path));
   for (const [kind, limit] of [['daily', policy.daily], ['weekly', policy.weekly], ['monthly', policy.monthly]]) {
@@ -51,5 +52,6 @@ export async function planBackupRetention({ principal, serverId, root, policy },
     keep: verified.filter(item => keep.has(item.path)),
     candidates: verified.filter(item => !keep.has(item.path)),
     unverified: snapshots.filter(item => !item.verified),
+    ...(requireSourceMatch ? { excluded: snapshots.filter(item => item.verified && item.sourceServerId !== serverId) } : {}),
   };
 }

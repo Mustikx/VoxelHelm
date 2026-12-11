@@ -26,6 +26,12 @@ async function connection({ host, user, port, knownHostsFile, identityFile }) {
   return { host, user, target: user+'@'+(isIP(host) === 6 ? '['+host+']' : host), flags };
 }
 
+export async function validateRemoteServiceTarget(data) {
+  if (!data || typeof data !== 'object' || !data.knownHostsFile || !data.identityFile) throw Error('Explicit SSH host keys and identity are required');
+  await connection(data);
+  if (typeof data.service !== 'string' || !/^[a-z0-9][a-z0-9_.@-]{0,100}\.service$/i.test(data.service)) throw Error('Enter a systemd .service unit name');
+}
+
 function remotePath(value) {
   if (typeof value !== 'string' || value.length > 1024 || !/^\/[a-z\d ._/-]*$/i.test(value) ||
       value.split('/').some(part => part === '..' || part === '.')) throw Error('Enter an absolute SFTP path using letters, numbers, spaces, dots, underscores or hyphens');

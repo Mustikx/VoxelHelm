@@ -4,9 +4,33 @@ import { requirePermission } from './authorization.js';
 const scoped = Object.freeze({
   'access-context': ['server.read'],
   'status': ['server.read'],
+  'health-history': ['server.read'],
+  'plugin-list': ['plugin.manage'],
+  'plugin-dispatch': ['plugin.manage'],
+  'plugin-job-status': ['plugin.manage'],
+  'plugin-job-cancel': ['plugin.manage'],
+  'lab-list': ['sandbox.run'],
+  'lab-clone-start': ['sandbox.run'],
+  'lab-repair-start': ['sandbox.run'],
+  'lab-update-start': ['sandbox.run'],
+  'lab-revision-verify': ['sandbox.run'],
+  'lab-job-status': ['sandbox.run'],
+  'lab-job-cancel': ['sandbox.run'],
+  'docker-info': ['container.manage'],
+  'docker-manage': ['container.manage'],
+  'machine-list': ['remote.manage'],
+  'machine-manage': ['remote.manage'],
   'jvm-memory-recommendation': ['server.read'],
   'benchmark-capture': ['server.read'],
   'benchmark-compare': ['server.read'],
+  'benchmark-list': ['server.read'],
+  'automation-list': ['automation.read'],
+  'automation-rule-create': ['automation.manage'],
+  'automation-rule-remove': ['automation.manage', 'automation.read'],
+  'automation-cancel': ['automation.manage'],
+  'security-scan-start': ['security.read'],
+  'security-scan-status': ['security.read'],
+  'security-scan-cancel': ['security.manage'],
   'spark-measure': ['server.configure'],
   'stop': ['server.stop'],
   'property': ['server.configure'],
@@ -22,6 +46,12 @@ export function authorizeDesktopAction(principal, action, data, selected) {
   const serverId = desktopServerId(selected);
   if (!serverId || !Object.hasOwn(scoped, action)) forbidden();
   for (const permission of scoped[action]) requirePermission(principal, permission, serverId);
+  if (action === 'automation-rule-create') {
+    if (data?.action === 'backup.create') requirePermission(principal, 'backup.create', serverId);
+    else if (data?.action === 'server.stop') requirePermission(principal, 'server.stop', serverId);
+    else forbidden();
+  }
+  if (action === 'security-scan-start' && data?.mode === 'osv') requirePermission(principal, 'security.manage', serverId);
   if (action === 'stop' && data?.force === true) requirePermission(principal, 'server.configure', serverId);
   return serverId;
 }

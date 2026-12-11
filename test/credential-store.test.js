@@ -14,6 +14,7 @@ test('issues random credentials once, stores only hashes, persists and revokes',
   const issued=await store.issue({label:'reader',grants:[{role:'viewer',serverId:scope}],ttlSeconds:120});
   assert.match(issued.token,/^vh2_[A-Za-z0-9_-]{43}$/);
   const principal=store.authenticate(issued.token);
+  assert.deepEqual(store.resolve(issued.id),principal);
   assert.equal(authorize(principal,'server.read',scope),true);
   assert.equal(authorize(principal,'server.stop',scope),false);
   const serialized=await fs.readFile(path.join(dir,'credentials.json'),'utf8');
@@ -25,6 +26,7 @@ test('issues random credentials once, stores only hashes, persists and revokes',
   assert.equal(store.authenticate(issued.token).id,issued.id);
   await store.revoke(issued.id);
   assert.equal(store.authenticate(issued.token),null);
+  assert.equal(store.resolve(issued.id),null);
   await store.close();
   store=await openCredentialStore(dir,{clock:()=>now});
   assert.equal(store.authenticate(issued.token),null);
@@ -42,6 +44,7 @@ test('expires credentials and rejects malformed grants and scopes',async t=>{
   const credential=await store.issue({label:'temporary',grants:[{permission:'server.stop',effect:'allow',serverId:scope}],ttlSeconds:60});
   assert.ok(store.authenticate(credential.token)); now+=60_000;
   assert.equal(store.authenticate(credential.token),null);
+  assert.equal(store.resolve(credential.id),null);
   now=NaN;assert.equal(store.authenticate(credential.token),null);
 });
 

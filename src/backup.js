@@ -6,7 +6,7 @@ export const BACKUP_MANIFEST_FILE = '.voxelhelm-manifest.json';
 export const BACKUP_FORMAT_VERSION = 1;
 
 const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
-const STAGING_PREFIXES = ['.vh-incomplete-', '.vh-staging-', '.vh-restore-staging-'];
+const STAGING_PREFIXES = ['.vh-incomplete-', '.vh-staging-', '.vh-restore-staging-', '.vh-retention-'];
 
 function makeError(message, code) {
   const error = Error(message);
@@ -255,6 +255,9 @@ function parseAndValidateManifest(rawText) {
   if (manifest.algorithm !== 'SHA-256') {
     throw Error('Backup manifest is corrupt');
   }
+  if (manifest.sourceServerId !== undefined && (typeof manifest.sourceServerId !== 'string' || !/^[a-f0-9]{64}$/.test(manifest.sourceServerId))) {
+    throw Error('Backup manifest is corrupt');
+  }
   if (typeof manifest.createdAt !== 'string' || Number.isNaN(Date.parse(manifest.createdAt))) {
     throw Error('Backup manifest is corrupt');
   }
@@ -458,6 +461,7 @@ export async function backup(source, destination, options = {}) {
       createdAt: new Date().toISOString(),
       status: 'completed',
       algorithm: 'SHA-256',
+      sourceServerId: createHash('sha256').update(src).digest('hex'),
       directories: [...scan.directories],
       files: stagedFiles,
     };
@@ -589,6 +593,7 @@ export async function listBackups(root) {
         legacy: status.legacy,
         warning: status.warning,
         createdAt: status.manifest?.createdAt ?? null,
+        sourceServerId: status.manifest?.sourceServerId ?? null,
         files: status.files,
       });
     } catch {

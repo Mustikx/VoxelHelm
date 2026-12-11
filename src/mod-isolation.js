@@ -1,7 +1,7 @@
 import { requirePermission } from './authorization.js';
+import { acquireSandboxSlot } from './sandbox-budget.js';
 
 // The trusted runner must map IDs to trusted files and enforce isolation, limits and cleanup.
-let running = false;
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const checkAbort = signal => { if (signal?.aborted) fail('ABORTED', 'Isolation cancelled'); };
 
@@ -18,8 +18,7 @@ export function createModIsolation({ runInVerifiedSandbox, resolvePrincipal } = 
         fail('INVALID_ARGUMENT', 'Provide a server and one to eight unique mod identifiers');
       }
       requirePermission(principal, 'sandbox.run', serverId);
-      if (running) fail('BUSY', 'An isolation run is already active');
-      running = true;
+      const release = acquireSandboxSlot();
       const ids = [...mods], observations = [], total = 2 ** ids.length;
       try {
         checkAbort(signal);
@@ -63,7 +62,7 @@ export function createModIsolation({ runInVerifiedSandbox, resolvePrincipal } = 
         const causeIndex = ids.indexOf(causes[0]);
         if (observations.some((outcome, mask) => outcome === 'fail' && !(mask & (1 << causeIndex)))) return { status: 'inconclusive', reason: 'multiple causes or mod interaction', runs };
         return { status: 'isolated', mod: causes[0], runs, limitations: ['Observed sandbox behavior only; intermittent failures may be missed'] };
-      } finally { running = false; }
+      } finally { release(); }
     },
   };
 }

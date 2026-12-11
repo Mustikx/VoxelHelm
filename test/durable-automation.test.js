@@ -52,7 +52,18 @@ test('revoked owners remain saved but disabled after restart', async t => {
   assert.equal(engine.list(viewer, 'one')[0].disabledReason, 'FORBIDDEN');
   assert.deepEqual(await engine.publish({ serverId: 'one', event: 'server.stopped' }), []);
   assert.equal(f.calls.length, 0);
+  f.setPrincipal(admin);
   await engine.remove(admin, item.id);
+});
+
+test('revoked credentials cannot commit rules using a stale principal', async t => {
+  const f = await fixture(t);
+  const engine = await openDurableAutomation(f.options);
+  t.after(() => engine.shutdown());
+  f.setPrincipal(viewer);
+  await assert.rejects(engine.create(admin, rule), { code: 'FORBIDDEN' });
+  assert.deepEqual(engine.list(admin, 'one'), []);
+  assert.deepEqual(await engine.publish({ serverId: 'one', event: 'server.stopped' }), []);
 });
 
 test('corrupt state is retained, and failed writes cannot activate a rule', async t => {
@@ -83,6 +94,58 @@ test('an interval rule resumes after reopening the state directory', async t => 
   t.after(() => engine.shutdown());
   await Promise.race([ran, new Promise((_, reject) => setTimeout(() => reject(Error('interval did not resume')), 2500))]);
   assert.equal(f.calls.length, 1);
+});
+
+test('an overdue interval is claimed durably and runs once after restart', async t => {
+  const f = await fixture(t); let now = 100_000, calls = 0, notify;
+  const ran = new Promise(resolve => { notify = resolve; });
+  f.options.clock = () => now;
+  f.options.actions.backup.run = async () => { calls++; notify(); };
+  let engine = await openDurableAutomation(f.options);
+  const item = await engine.create(admin, { ...rule, trigger: { type: 'interval', milliseconds: 1000 } });
+  assert.equal(engine.list(admin, 'one')[0].nextDueAt, 101_000);
+  await engine.shutdown();
+  now = 105_000;
+  engine = await openDurableAutomation(f.options);
+  t.after(() => engine.shutdown());
+  let timer;
+  try { await Promise.race([ran, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('overdue rule did not run')), 2000); })]); }
+  finally { clearTimeout(timer); }
+  assert.equal(calls, 1);
+  const state = JSON.parse(await fs.readFile(path.join(f.stateDir, 'automation-rules.json'), 'utf8'));
+  assert.equal(state.rules.find(rule => rule.id === item.id).nextDueAt, 106_000);
+});
+
+test('a claimed interval is not replayed immediately after interruption', async t => {
+  const f = await fixture(t); let now = 100_000, calls = 0, entered;
+  const running = new Promise(resolve => { entered = resolve; });
+  f.options.clock = () => now;
+  f.options.actions.backup.run = ({ signal }) => new Promise(resolve => { calls++; signal.addEventListener('abort', resolve, { once: true }); entered(); });
+  let engine = await openDurableAutomation(f.options);
+  await engine.create(admin, { ...rule, trigger: { type: 'interval', milliseconds: 1000 } });
+  await engine.shutdown(); now = 101_000;
+  engine = await openDurableAutomation(f.options);
+  let timer;
+  try { await Promise.race([running, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('rule did not start')), 2000); })]); }
+  finally { clearTimeout(timer); }
+  await engine.shutdown();
+  const state = JSON.parse(await fs.readFile(path.join(f.stateDir, 'automation-rules.json'), 'utf8'));
+  assert.equal(state.rules[0].nextDueAt, 102_000);
+  engine = await openDurableAutomation(f.options);
+  t.after(() => engine.shutdown());
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(calls, 1);
+});
+
+test('invalid clock failures do not leave staged rules consuming capacity', async t => {
+  const f = await fixture(t); let time = NaN;
+  f.options.clock = () => time;
+  const engine = await openDurableAutomation(f.options);
+  t.after(() => engine.shutdown());
+  for (let i = 0; i < 257; i++) await assert.rejects(engine.create(admin, { ...rule, trigger: { type: 'interval', milliseconds: 1000 } }), { code: 'INVALID_ARGUMENT' });
+  time = 100_000;
+  await engine.create(admin, { ...rule, trigger: { type: 'interval', milliseconds: 1000 } });
+  assert.equal(engine.list(admin, 'one').length, 1);
 });
 
 test('a symlinked lock directory is rejected', async t => {

@@ -52,6 +52,21 @@ test('rule creation and execution enforce permissions and revoked grants', async
   assert.equal(events.at(-1).code, 'FORBIDDEN');
 });
 
+test('an action checkpoint rejects revocation during a running task', async t => {
+  let current = admin;
+  let promoted = false;
+  const { engine, events } = setup(async ({ reauthorize }) => {
+    current = viewer;
+    await reauthorize();
+    promoted = true;
+  }, () => current);
+  t.after(() => engine.shutdown());
+  engine.create(admin, rule);
+  await engine.publish({ serverId: 'one', event: 'server.stopped' });
+  assert.equal(promoted, false);
+  assert.equal(events.at(-1).code, 'FORBIDDEN');
+});
+
 test('overlap is skipped and authorized cancellation reaches running action', async t => {
   let release;
   let started;

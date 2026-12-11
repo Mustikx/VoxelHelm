@@ -45,6 +45,9 @@ test('creates a separate metadata-checked clone revision from a compatible local
   assert.deepEqual((await fs.readdir(path.join(result.path,'mods'))).sort(),['lib.jar','main.jar']);
   const manifest=JSON.parse(await fs.readFile(path.join(result.path,'sandbox-manifest.json'),'utf8'));
   assert.equal(manifest.files.find(x=>x.path==='mods/lib.jar').sha256,createHash('sha256').update(f.candidate).digest('hex'));
+  assert.equal(manifest.repair.serverId,'one');
+  assert.equal(manifest.repair.candidateName,'lib.jar');
+  assert.equal(manifest.repair.baseFiles.some(x=>x.path==='mods/lib.jar'),false);
   const report=await inspectServer(result.path,{offline:true});
   assert.equal(report.findings.some(x=>x.kind==='potential-missing'&&x.dependency==='lib'),false);
   assert.deepEqual(report.environment.evidence,[]);

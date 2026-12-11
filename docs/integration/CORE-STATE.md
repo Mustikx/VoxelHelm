@@ -1,0 +1,12 @@
+# Core integration state
+Branch `dev/v2-core`, checkpoint based on `47339aa`; preserve all changes and do not modify Antigravity. No push, merge, or publish.
+
+Statuses (PARTIAL unless stated otherwise): 1 automation; 2 authorization; 3 lifecycle and health; 4 backup retention and recovery; 5 distributed management; 6 Docker; 7 filesystem isolation; 8 sandbox cloning; 9 mod isolation; 10 dependency repair; 11 boot verification; 12 deployment; 13 performance; 14 benchmarks; 15 updates and rollback; 16 vulnerability scanning; 17 JVM recommendations DONE (host sampling, scoped desktop API and CLI; advisory limits documented); 18 plugin SDK.
+
+Implemented foundations: scoped authorization, durable interval claims, lifecycle and health, confirmed backup retention/recovery, pinned SSH profiles and Docker enrollment, offline clone and Fabric repair, hash-checked approved candidate download, revision integrity, benchmark persistence, hardware-aware tuning, JVM CLI, scoped scans, and pinned TLS plugin sessions. See `core-api.md` for contracts and limitations. Automation execution history persists asynchronously with bounded retention and reported write failures; event delivery is nondurable. Focused automation/history tests: 16 passed. Live SSH, Docker, external plugin peer and actual Minecraft boot remain unverified.
+
+Offline update preparation now creates a separate integrity-checked revision for a same-ID Fabric replacement; desktop `lab-update-start` requires confirmation, scoped permission and a stopped server. It does not execute code or update production. Targeted update/lab/repair tests: 10 passed; scoped HTTP workflow: 1 passed.
+
+Additive repair and single-file replacement deployment exist only as backends with a stopped-server check, production hash checks, scoped authorization, trusted boot receipt, journal, guarded rollback and crash recovery. Replacement and additive focused tests passed (9 total, including recovery); receipts were simulated. No genuine isolated runtime or boot receipt issuer exists, so deployment is not exposed to desktop. Desktop deployment integration, isolated diagnosis, real boot verification and end-to-end updates remain outstanding. Never run untrusted JARs on the host or accept the EULA.
+
+Last full regression before latest changes: 269 tests, 266 passed, 0 failed, 3 skipped (symlink privilege). More recent targeted tests cover deployment, automation and offline update. A local checkpoint commit captures this state. Continue actionable features and final integration; keep this checkpoint compact.

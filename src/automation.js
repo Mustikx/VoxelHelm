@@ -29,8 +29,8 @@ function checkServer(serverId) {
 }
 
 /** Registered actions and principal resolution are trusted integration dependencies. */
-export function createAutomationEngine({ actions, resolvePrincipal, onEvent = () => {} }) {
-  if (!actions || typeof actions !== 'object' || typeof resolvePrincipal !== 'function' || typeof onEvent !== 'function') {
+export function createAutomationEngine({ actions, resolvePrincipal, onEvent = () => {}, onIntervalClaim = async () => {}, onIntervalSettled = async () => {} }) {
+  if (!actions || typeof actions !== 'object' || typeof resolvePrincipal !== 'function' || typeof onEvent !== 'function' || typeof onIntervalClaim !== 'function' || typeof onIntervalSettled !== 'function') {
     fail('INVALID_ARGUMENT', 'Invalid automation dependencies');
   }
   const registry = new Map();
@@ -42,16 +42,35 @@ export function createAutomationEngine({ actions, resolvePrincipal, onEvent = ()
   }
   const rules = new Map();
   const active = new Map();
+  const intervalTasks = new Set();
   let closed = false;
   function emit(event) {
     try { onEvent(Object.freeze(event)); } catch { /* Observers cannot control task execution. */ }
   }
-  function schedule(rule) {
+  function schedule(rule, delay = rule.trigger.milliseconds) {
     if (closed || !rules.has(rule.id) || rule.paused || rule.trigger.type !== 'interval') return;
     rule.timer = setTimeout(() => {
       rule.timer = null;
-      void execute(rule, null).finally(() => schedule(rule));
-    }, rule.trigger.milliseconds);
+      const task = (async () => {
+        let claimed = false, retryDelay;
+        try {
+          await onIntervalClaim({ ruleId: rule.id, serverId: rule.serverId });
+          claimed = true;
+          if (!closed && rules.has(rule.id)) await execute(rule, null);
+        } catch (error) {
+          if (error?.code === 'SCHEDULE_NOT_DUE' && Number.isSafeInteger(error.retryAfter)) retryDelay = Math.max(1, Math.min(rule.trigger.milliseconds, error.retryAfter));
+          if (!closed && rules.has(rule.id)) emit({ type: 'failed', serverId: rule.serverId, ruleId: rule.id, code: typeof error?.code === 'string' && /^[A-Z_]{1,40}$/.test(error.code) ? error.code : 'SCHEDULE_FAILED' });
+        } finally {
+          if (claimed && !closed && rules.has(rule.id)) {
+            try { await onIntervalSettled({ ruleId: rule.id, serverId: rule.serverId }); }
+            catch (error) { if (!closed && rules.has(rule.id)) emit({ type: 'failed', serverId: rule.serverId, ruleId: rule.id, code: typeof error?.code === 'string' && /^[A-Z_]{1,40}$/.test(error.code) ? error.code : 'SCHEDULE_FAILED' }); }
+          }
+          schedule(rule, retryDelay ?? rule.trigger.milliseconds);
+        }
+      })();
+      intervalTasks.add(task);
+      void task.finally(() => intervalTasks.delete(task));
+    }, delay);
     rule.timer.unref();
   }
   async function execute(rule, eventPayload) {
@@ -68,13 +87,17 @@ export function createAutomationEngine({ actions, resolvePrincipal, onEvent = ()
     active.set(runId, { controller, rule, done });
     emit({ type: 'started', serverId: rule.serverId, ruleId: rule.id, runId });
     try {
-      const principal = await resolvePrincipal(rule.ownerId);
-      if (controller.signal.aborted || closed || !rules.has(rule.id)) fail('CANCELLED', 'Cancelled');
-      if (!principal || principal.id !== rule.ownerId) fail('FORBIDDEN', 'Principal unavailable');
-      requirePermission(principal, 'automation.manage', rule.serverId);
       const action = registry.get(rule.action);
-      requirePermission(principal, action.permission, rule.serverId);
-      await action.run({ serverId: rule.serverId, params: jsonValue(rule.params), event: eventPayload === null ? null : jsonValue(eventPayload), signal: controller.signal });
+      const reauthorize = async () => {
+        if (controller.signal.aborted || closed || !rules.has(rule.id)) fail('CANCELLED', 'Cancelled');
+        const principal = await resolvePrincipal(rule.ownerId);
+        if (controller.signal.aborted || closed || !rules.has(rule.id)) fail('CANCELLED', 'Cancelled');
+        if (!principal || principal.id !== rule.ownerId) fail('FORBIDDEN', 'Principal unavailable');
+        requirePermission(principal, 'automation.manage', rule.serverId);
+        requirePermission(principal, action.permission, rule.serverId);
+      };
+      await reauthorize();
+      await action.run({ serverId: rule.serverId, ownerId: rule.ownerId, params: jsonValue(rule.params), event: eventPayload === null ? null : jsonValue(eventPayload), signal: controller.signal, reauthorize });
       emit({ type: controller.signal.aborted ? 'cancelled' : 'completed', serverId: rule.serverId, ruleId: rule.id, runId });
     } catch (error) {
       const code = controller.signal.aborted ? 'CANCELLED' : (typeof error?.code === 'string' && /^[A-Z_]{1,40}$/.test(error.code) ? error.code : 'ACTION_FAILED');
@@ -118,14 +141,15 @@ export function createAutomationEngine({ actions, resolvePrincipal, onEvent = ()
         trigger: { ...rule.trigger }, params: jsonValue(rule.params), running: rule.running, paused: rule.paused,
       }));
     },
-    activate(principal, id) {
+    activate(principal, id, { firstDelayMs } = {}) {
       if (closed) fail('ENGINE_CLOSED', 'Automation engine is closed');
       const rule = rules.get(id);
       if (!rule) fail('NOT_FOUND', 'Rule not found');
       requirePermission(principal, 'automation.manage', rule.serverId);
+      if (firstDelayMs !== undefined && (rule.trigger.type !== 'interval' || !Number.isSafeInteger(firstDelayMs) || firstDelayMs < 0 || firstDelayMs > rule.trigger.milliseconds)) fail('INVALID_ARGUMENT', 'Invalid initial delay');
       if (rule.paused) {
         rule.paused = false;
-        schedule(rule);
+        schedule(rule, firstDelayMs ?? rule.trigger.milliseconds);
       }
     },
     remove(principal, id) {
@@ -156,7 +180,7 @@ export function createAutomationEngine({ actions, resolvePrincipal, onEvent = ()
       rules.clear();
       const running = [...active.values()];
       for (const item of running) item.controller.abort();
-      await Promise.all(running.map(item => item.done));
+      await Promise.all([...running.map(item => item.done), ...intervalTasks]);
     },
   };
 }

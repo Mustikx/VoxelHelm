@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createBackupRecovery } from './backup-recovery.js';
-import { planBackupRetention } from './retention.js';
+import { createRetentionQuarantine } from './retention-quarantine.js';
 
 function fail(code, message) { throw Object.assign(new Error(message), { code }); }
 function identity(selected) {
@@ -10,6 +10,7 @@ function identity(selected) {
 
 /** Adapter for the existing authenticated local desktop session. */
 export function createDesktopBackupJobs({ selectedServer, serverRunning, acquireMutation }) {
+  const retention = createRetentionQuarantine({ resolvePrincipal: async id => id === 'local-owner' ? { id, grants: [{ role: 'administrator', serverId: '*' }] } : null });
   const jobs = new Map();
   let active = null;
   function snapshot(job) {
@@ -24,7 +25,18 @@ export function createDesktopBackupJobs({ selectedServer, serverRunning, acquire
       const selected = selectedServer();
       if (!selected) fail('INVALID_ARGUMENT', 'Select a server folder first');
       const { serverId, principal } = identity(selected);
-      return planBackupRetention({ principal, serverId, root: data.root, policy: data.policy });
+      return retention.preview({ principal, serverId, serverRoot: selected, root: data.root, policy: data.policy });
+    },
+    retentionAction(action, data) {
+      const selected = selectedServer();
+      if (!selected) fail('INVALID_ARGUMENT', 'Select a server folder first');
+      const { serverId, principal } = identity(selected);
+      if (action === 'apply') return retention.apply({ principal, serverId, ticket: data.ticket, confirmed: data.confirmed });
+      const request = { principal, serverId, serverRoot: selected, root: data.root, quarantineId: data.quarantineId, confirmed: data.confirmed };
+      if (action === 'list') return retention.list(request);
+      if (action === 'restore') return retention.restore(request);
+      if (action === 'purge') return retention.purge(request);
+      fail('INVALID_ARGUMENT', 'Invalid retention action');
     },
     start(data) {
       const selected = selectedServer();

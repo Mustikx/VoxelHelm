@@ -8,6 +8,7 @@ import { propertyTransactions } from '../src/transactions.js';
 
 const normal = 'view-distance=12\r\nsimulation-distance=10\n';
 const metrics = {status:'ready', measuredAt:Date.now(), tps1m:17, medianMspt1m:49, p95Mspt1m:62};
+const hardware = { logicalCpus: 8, memoryMiB: 8192 };
 
 test('offers a bounded, evidence-based change and handles insufficient evidence', () => {
   assert.equal(recommendTuning(normal, metrics).proposed, 8);
@@ -21,20 +22,31 @@ test('offers a bounded, evidence-based change and handles insufficient evidence'
   assert.equal(recommendTuning(normal+'unknown=value\\\n', metrics).reason, 'tuningNoSafeChange');
 });
 
+test('uses hardware limits when choosing a conservative adjustment', () => {
+  const mid = { ...metrics, medianMspt1m: 40 };
+  assert.equal(recommendTuning(normal, mid, Date.now(), hardware).key, 'view-distance');
+  const constrainedCpu = recommendTuning(normal, mid, Date.now(), { logicalCpus: 2, memoryMiB: 8192 });
+  assert.equal(constrainedCpu.key, 'simulation-distance');
+  assert.deepEqual(constrainedCpu.hardwareSignals, ['LOW_PARALLELISM']);
+  assert.equal(recommendTuning(normal, metrics, Date.now(), { logicalCpus: 8, memoryMiB: 4096 }).key, 'view-distance');
+  assert.equal(recommendTuning(normal, metrics, Date.now(), { logicalCpus: 0, memoryMiB: 4096 }).reason, 'tuningNeedsHardware');
+});
+
 test('rejects a stale preview, preserves mixed line endings and makes tuning reversible', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mst-tuning-'));
   t.after(() => fs.rm(root,{recursive:true,force:true}));
   const file = path.join(root, 'server.properties');
   const changes = propertyTransactions(path.join(root, 'history'), root);
   await fs.writeFile(file, normal);
-  const preview = await tuningChange(root, metrics);
+  const preview = await tuningChange(root, metrics, { hardware });
   assert.equal(await fs.readFile(file,'utf8'), normal);
   await fs.appendFile(file, '# updated\r\n');
-  await assert.rejects(tuningChange(root,metrics,{approval:preview.ticket,record:changes.record}), /stale/);
+  await assert.rejects(tuningChange(root,metrics,{approval:preview.ticket,record:changes.record,hardware}), /stale/);
   const current = normal+'# updated\r\n';
   assert.equal(await fs.readFile(file,'utf8'),current);
-  const fresh = await tuningChange(root, metrics);
-  await tuningChange(root,metrics,{approval:fresh.ticket,record:changes.record});
+  const fresh = await tuningChange(root, metrics, { hardware });
+  await assert.rejects(tuningChange(root,metrics,{approval:fresh.ticket,record:changes.record,hardware:{logicalCpus:2,memoryMiB:8192}}), /stale/);
+  await tuningChange(root,metrics,{approval:fresh.ticket,record:changes.record,hardware});
   assert.equal(await fs.readFile(file,'utf8'),current.replace('simulation-distance=10','simulation-distance=8'));
   const [entry] = await changes.history();
   await changes.undo(entry.id);

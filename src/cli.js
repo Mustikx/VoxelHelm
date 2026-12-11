@@ -7,6 +7,7 @@ import { acquireServerLock } from './server-lock.js';
 import { readServerConfig, checkAdvisorySessionLock } from './world-lock.js';
 import { diagnosis, technical } from './ui/translation.js';
 import { stripControlChars } from './doctor.js';
+import { readHardwareMemory, recommendJvmMemory } from './jvm-memory.js';
 
 const args = process.argv.slice(2);
 const requested = args[0] === '--lang' ? args.splice(0, 2)[1] : 'en';
@@ -26,6 +27,7 @@ const usage = `VoxelHelm ${version}
   voxelhelm [--lang en|tr|ru] verify-backup <${backupDir}>
   voxelhelm [--lang en|tr|ru] restore <${backupDir}> <${target}> [--allow-unverified]
   voxelhelm [--lang en|tr|ru] modrinth <${query}>
+  voxelhelm [--lang en|tr|ru] jvm-memory <expected-players> <mod-count>
   voxelhelm [--lang en|tr|ru] run <${serverDir}> <${jar}> [${java}]`;
 const diagnosticCodes = {
   'out-of-memory': 'memory',
@@ -74,6 +76,9 @@ try {
     }
   } else if (cmd === 'modrinth' && a.length === 1) {
     result = await searchModrinth(a[0]);
+  } else if (cmd === 'jvm-memory' && a.length === 2) {
+    if (!a.every(item => /^(0|[1-9][0-9]{0,4})$/.test(item))) throw Error('Expected non-negative integer workload counts');
+    result = recommendJvmMemory({ expectedPlayers: Number(a[0]), modCount: Number(a[1]) }, readHardwareMemory());
   } else if (cmd === 'run' && (a.length === 2 || a.length === 3)) {
     const [dir, jarName] = a;
     if (path.basename(jarName) !== jarName || !jarName.toLowerCase().endsWith('.jar')) {
