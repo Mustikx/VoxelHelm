@@ -1,4 +1,4 @@
-const MAX_MODRINTH_BYTES = 2 * 1024 * 1024;
+﻿const MAX_MODRINTH_BYTES = 2 * 1024 * 1024;
 
 export async function readBoundedJson(response, maxBytes = MAX_MODRINTH_BYTES) {
   if (!response.body) return response.json();
@@ -30,7 +30,7 @@ export async function compatibleVersions(project, loader, minecraft, fetcher = f
   url.searchParams.set('loaders', JSON.stringify([loader]));
   url.searchParams.set('game_versions', JSON.stringify([minecraft]));
   const r = await fetcher(url, {
-    headers: { 'User-Agent': 'VoxelHelm/1.0.1' },
+    headers: { 'User-Agent': 'VoxelHelm/1.0.2' },
     redirect: 'error',
     signal: AbortSignal.timeout(10000),
   });
@@ -54,7 +54,7 @@ export async function compatibleVersions(project, loader, minecraft, fetcher = f
 export async function versionByHash(hash, fetcher = fetch) {
   if (typeof hash !== 'string' || !/^[0-9a-f]{128}$/.test(hash)) throw Error('Invalid SHA-512');
   const response = await fetcher('https://api.modrinth.com/v2/version_file/' + hash + '?algorithm=sha512', {
-    headers: { 'User-Agent': 'VoxelHelm/1.0.1' },
+    headers: { 'User-Agent': 'VoxelHelm/1.0.2' },
     redirect: 'error',
     signal: AbortSignal.timeout(10000),
   });

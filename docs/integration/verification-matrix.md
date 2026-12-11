@@ -1,8 +1,9 @@
-# VoxelHelm 2.0 — Consolidated 35-Feature Verification Matrix
+# VoxelHelm 1.0.2 — Consolidated 35-Feature Verification Matrix
 
 Branch: `dev/v2-integration`
 Merged sources: `dev/v2-core` (`b894e4c`, 12 groups), `dev/v2-core-lab` (`85fd9d5`, 6 groups), `dev/v2-experience` (`d892590`, 17 groups)
-Sequential regression suite (`docs/integration/test-evidence-final.txt`): **410 tests: 406 passed, 0 failed, 4 skipped (Windows `SeCreateSymbolicLinkPrivilege` unavailable)**.
+Sequential regression suite (`docs/integration/test-evidence-final.txt`): **414 tests: 410 passed, 0 failed, 4 skipped (Windows `SeCreateSymbolicLinkPrivilege` unavailable)**.
+Packaged EXE smoke tests (`docs/integration/packaged-smoke-evidence.txt`): **Portable CDP + NSIS `/S` install/CDP/uninstall PASS**.
 
 > **Honesty Policy**: Live external services/infrastructure without credentials or local daemons (Docker/Podman/WSL, live SSH peer, live CurseForge API key, live Discord bot token, live `playit` binary, live Cloud AI/Ollama endpoint) are marked **BLOCKED** and never counted as live-verified. Controlled-runner / unit / real-FS / real-HTTPS / real-JVM / real-Chrome evidence are explicitly separated.
 

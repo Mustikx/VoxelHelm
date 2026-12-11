@@ -1,7 +1,7 @@
-# VoxelHelm 2.0 — Independent Audit Remediation & Security Report
+# VoxelHelm 1.0.2 — Independent Audit Remediation & Security Report
 
 Integration Branch: `dev/v2-integration`
-Sequential Regression Evidence: `docs/integration/test-evidence-final.txt` (**410 tests: 406 passed, 0 failed, 4 skipped due to Windows symlink privilege**)
+Sequential Regression Evidence: `docs/integration/test-evidence-final.txt` (**414 tests: 410 passed, 0 failed, 4 skipped due to Windows symlink privilege**)
 
 ## Findings Remediated (A–H)
 

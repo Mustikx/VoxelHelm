@@ -1,4 +1,4 @@
-import { redact } from './doctor.js';
+﻿import { redact } from './doctor.js';
 
 const LANGUAGES = { tr: 'Turkish', en: 'English', ru: 'Russian' };
 
@@ -35,7 +35,7 @@ export async function cloudAiAdvice(
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey.trim()}`,
-      'User-Agent': 'VoxelHelm/2.0.0',
+      'User-Agent': 'VoxelHelm/1.0.2',
     },
     body: JSON.stringify({
       model: String(model || 'gpt-4o-mini').slice(0, 80),

@@ -82,42 +82,43 @@ test('ci.yml uses least-privilege permissions and tests Ubuntu, Windows, macOS o
   assert.deepEqual([...(matrix.node || [])].map(Number).sort((a, b) => a - b), [24, 26]);
 });
 
-test('1.0.1 version parity across package manifests, UI badges, and User-Agent headers', async () => {
+test('1.0.2 version parity across package manifests, UI badges, and User-Agent headers', async () => {
   const pkg = JSON.parse(await readRepoFile('package.json'));
-  assert.equal(pkg.version, '1.0.1');
+  assert.equal(pkg.version, '1.0.2');
 
   const lock = JSON.parse(await readRepoFile('package-lock.json'));
-  assert.equal(lock.version, '1.0.1');
-  assert.equal(lock.packages?.['']?.version, '1.0.1');
+  assert.equal(lock.version, '1.0.2');
+  assert.equal(lock.packages?.['']?.version, '1.0.2');
 
   const html = await readRepoFile('src/ui/index.html');
   assert.match(
     html,
-    /<span class="brand-text">[\s\S]*?<strong>VoxelHelm<\/strong>[\s\S]*?<small>v1\.0\.1<\/small>[\s\S]*?<\/span>/,
-    'Sidebar brand badge must display v1.0.1'
+    /<span class="brand-text">[\s\S]*?<strong>VoxelHelm<\/strong>[\s\S]*?<small>v1\.0\.2<\/small>[\s\S]*?<\/span>/,
+    'Sidebar brand badge must display v1.0.2'
   );
   assert.match(
     html,
-    /data-view="settings"[\s\S]*?<span class="badge subtle">v1\.0\.1<\/span>/,
-    'Settings badge must display v1.0.1'
+    /data-view="settings"[\s\S]*?<span class="badge subtle">v1\.0\.2<\/span>/,
+    'Settings badge must display v1.0.2'
   );
   assert.equal(html.includes('v1.0.0'), false, 'src/ui/index.html must not contain stale v1.0.0');
+  assert.equal(html.includes('v1.0.1'), false, 'src/ui/index.html must not contain stale v1.0.1');
 
   const coreSrc = await readRepoFile('src/core.js');
-  assert.ok(coreSrc.includes('VoxelHelm/1.0.1'), 'src/core.js must use VoxelHelm/1.0.1 User-Agent');
-  assert.equal(coreSrc.includes('VoxelHelm/1.0.0'), false, 'src/core.js must not contain VoxelHelm/1.0.0');
+  assert.ok(coreSrc.includes('VoxelHelm/1.0.2'), 'src/core.js must use VoxelHelm/1.0.2 User-Agent');
+  assert.equal(coreSrc.includes('VoxelHelm/1.0.1'), false, 'src/core.js must not contain VoxelHelm/1.0.1');
 
   const modrinthSrc = await readRepoFile('src/modrinth.js');
-  const modrinthUaMatches = modrinthSrc.match(/VoxelHelm\/1\.0\.1/g) || [];
-  assert.equal(modrinthUaMatches.length, 2, 'src/modrinth.js must use VoxelHelm/1.0.1 in both endpoints');
-  assert.equal(modrinthSrc.includes('VoxelHelm/1.0.0'), false, 'src/modrinth.js must not contain VoxelHelm/1.0.0');
+  const modrinthUaMatches = modrinthSrc.match(/VoxelHelm\/1\.0\.2/g) || [];
+  assert.equal(modrinthUaMatches.length, 2, 'src/modrinth.js must use VoxelHelm/1.0.2 in both endpoints');
+  assert.equal(modrinthSrc.includes('VoxelHelm/1.0.1'), false, 'src/modrinth.js must not contain VoxelHelm/1.0.1');
 
   let coreUserAgent = null;
   await searchModrinth('fabric-api', async (_url, init) => {
     coreUserAgent = init?.headers?.['User-Agent'];
     return { ok: true, status: 200, json: async () => ({ hits: [] }) };
   });
-  assert.match(coreUserAgent ?? '', /^VoxelHelm\/1\.0\.1\b/);
+  assert.match(coreUserAgent ?? '', /^VoxelHelm\/1\.0\.2\b/);
 
   const modrinthUserAgents = [];
   await compatibleVersions('fabric-api', 'fabric', '1.21.1', async (_url, init) => {
@@ -128,5 +129,5 @@ test('1.0.1 version parity across package manifests, UI badges, and User-Agent h
     modrinthUserAgents.push(init?.headers?.['User-Agent']);
     return { ok: false, status: 404 };
   });
-  assert.deepEqual(modrinthUserAgents, ['VoxelHelm/1.0.1', 'VoxelHelm/1.0.1']);
+  assert.deepEqual(modrinthUserAgents, ['VoxelHelm/1.0.2', 'VoxelHelm/1.0.2']);
 });

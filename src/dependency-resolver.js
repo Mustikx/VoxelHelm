@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+﻿import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -195,7 +195,7 @@ export function createDependencyResolver({ resolveRoots, resolvePrincipal, fetch
   async function fetchJson(url, headers = {}, signal) {
     checkAbort(signal);
     const response = await fetcher(url, {
-      headers: { 'User-Agent': 'VoxelHelm/2.0.0', ...headers },
+      headers: { 'User-Agent': 'VoxelHelm/1.0.2', ...headers },
       credentials: 'omit',
       redirect: 'error',
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000),
@@ -479,7 +479,7 @@ export function createDependencyResolver({ resolveRoots, resolvePrincipal, fetch
         if (parsedUrl.protocol !== 'https:' || !ALLOWED_CDN_HOSTS.has(parsedUrl.hostname.toLowerCase())) {
           fail('INVALID_ARGUMENT', 'Candidate download requires trusted HTTPS CDN host');
         }
-        const res = await fetcher(parsedUrl.href, { headers: { 'User-Agent': 'VoxelHelm/2.0.0' }, credentials: 'omit', redirect: 'error', signal });
+        const res = await fetcher(parsedUrl.href, { headers: { 'User-Agent': 'VoxelHelm/1.0.2' }, credentials: 'omit', redirect: 'error', signal });
         if (!res.ok || res.redirected) fail('DOWNLOAD_FAILED', `Download HTTP ${res.status}`);
         const buf = await readBoundedBytes(res, MAX_CANDIDATE_BYTES, signal);
         if (authRes.sha512) {

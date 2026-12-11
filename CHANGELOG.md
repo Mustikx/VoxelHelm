@@ -2,6 +2,23 @@
 
 All notable changes to **VoxelHelm** (formerly MineServer Toolkit) are documented in this file.
 
+## 1.0.2 — 2026-12-11
+
+### Release Integration & Feature Highlights (35 Feature Groups)
+- **Unified Core, Lab & Experience Integration:** Combined all 12 Core hardening/automation groups, all 6 Sandbox Lab groups, and all 17 Experience user-facing groups across 18 management sections in English, Turkish (`tr`), and Russian (`ru`).
+- **Unified Content Store (`src/content-providers.js`, `src/content-manager.js`):** Native Modrinth & CurseForge search, compatibility/dependency resolution, official distribution link handling (`allowModDistribution === false`), authoritative server/session-bound `planId` execution, transactional staging, backup-before-install, and rollback.
+- **Sandbox Lab, Isolation & Verified Deployment (`src/desktop-lab.js`, `src/isolated-runtime.js`, `src/repair-deployment.js`):**
+  - Integrated per-trial isolated subset workspace creation (`prepareSubsetTrialWorkspace`) for failing-mod isolation (`cloneName` & `revisionName` resolution), prospective host disk space (`ENOSPC`) + byte/count quota reservations (`src/sandbox-lab-manager.js`), JAR metadata/range verification (`src/dependency-resolver.js`), and safe mod updates (`src/safe-mod-update.js`).
+  - Enforced exact `BigInt` (`{ bigint: true }`) filesystem stats with lossless decimal string journals (`CORRUPT_STATE` fail-closed on precision-lost legacy numbers), mandatory `backup()` + `verifyBackup()` pre-deployment snapshots, explicit Minecraft EULA acceptance (`EULA_REQUIRED`), immutable `@sha256:` container image references, SHA-256 runtime executable pinning, and accurate post-exit `shutdownVerified` readiness checks (with zero host fallback when Docker/Podman/WSL is unavailable).
+- **Secure Remote Web Dashboard (`src/desktop.js`, `src/experience-api.js`, `src/ui/v2-views.js`):** Disabled by default; blocks plaintext non-loopback HTTP (`TLS_REQUIRED`), requires verified TLS certificates for optional LAN access, supports server-scoped viewer/operator/administrator sessions with TTL expiration, one-time token rotation, immediate revocation (`remote-dashboard-revoke`), and Core `authorizeDesktopAction` enforcement.
+- **Lifecycle, Players, Worlds & Automation:** Added real idle-sleep monitoring & TCP handshake wake proxy (awaiting JVM exit), Velocity/BungeeCord config management, gzipped NBT player & `.mca` chunk inspection, Modrinth/Mojang/PaperMC Fill v3 creation/migration, Java discovery/installer, Discord webhook/polling bridge, scripting workspace, and opt-in secret-redacted AI troubleshooting.
+- **Backward Compatibility (`1.0.1 -> 1.0.2`):** Preserves existing v1.0.1 server directories, worlds, `server.properties`, SHA-256 backup manifests, `.json` rollback histories, `~/.voxelhelm/` preferences, and `~/.mineserver-toolkit` migrations without data loss.
+
+### Version, Windows Packaging & Verification
+- Bumped version consistently to `1.0.2` (`package.json`, `package-lock.json`, `src/ui/index.html`, User-Agent headers, installer/portable metadata).
+- Built **unsigned** Windows x64 binaries: `VoxelHelm-v1.0.2-Setup-x64.exe` (`122,954,626` bytes) and `VoxelHelm-v1.0.2-Portable-x64.exe` (`377,429,375` bytes) with `SHA256SUMS.txt`.
+- Verified full sequential regression suite (`414` tests: `410` passed, `0` failed, `4` skipped on Windows due to missing symlink privilege), live Vanilla 1.16.5 sleep/wake JVM boot, live Mojang/PaperMC Fill v3/Modrinth HTTPS flows, live Chrome TR/EN/RU rendering, and packaged NSIS silent install/launch/uninstall + Portable CDP smoke checks.
+
 ## 1.0.1 — 2026-12-06
 
 ### Security & CodeQL Remediation

@@ -1,6 +1,6 @@
 {
   "name": "voxelhelm",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Local Minecraft Java server management, diagnostics, and verified maintenance",
   "type": "module",
   "bin": {
@@ -38,14 +38,29 @@
     ],
     "win": {
       "icon": "build/icon.ico",
+      "legalTrademarks": "MIT License",
       "target": [
-        "nsis",
-        "portable"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "${productName}-v${version}-Setup-x64.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-v${version}-Portable-x64.${ext}"
     },
     "compression": "store"
   },

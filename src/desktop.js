@@ -539,6 +539,7 @@ async function configureRemoteListener({
   port = 0,
   remoteToken = '',
   ttlSeconds = 3600,
+  role = 'viewer',
   tlsCert = '',
   tlsKey = '',
   tlsCertFile = '',
@@ -553,8 +554,9 @@ async function configureRemoteListener({
   }
   if (!optedIn) {
     activeRemoteConfig = { optedIn: false, allowLan: false, useTls: false, port: 0, host: '127.0.0.1', sessionRecord: null };
-    return { listening: false, optedIn: false, useTls: false, host: '127.0.0.1', port: 0 };
+    return { listening: false, optedIn: false, useTls: false, allowLan: false, host: '127.0.0.1', port: 0, sessionId: null, expiresAt: null, role: null, serverId: null };
   }
+  const safeRole = ['viewer', 'operator', 'administrator'].includes(role) ? role : 'viewer';
 
   let certPem = typeof tlsCert === 'string' && tlsCert.trim() ? tlsCert : '';
   let keyPem = typeof tlsKey === 'string' && tlsKey.trim() ? tlsKey : '';
@@ -580,13 +582,15 @@ async function configureRemoteListener({
   const sessionId = randomBytes(12).toString('hex');
   const sessionRecord = {
     id: sessionId,
+    role: safeRole,
+    serverId: scopedServerId,
     tokenHash: hashTokenHex(remoteToken),
     expiresAt: Date.now() + boundedTtl * 1000,
     revoked: false,
     boundServer: selected || null,
     principal: {
       id: `remote-session-${sessionId}`,
-      grants: [{ role: 'viewer', serverId: scopedServerId }],
+      grants: [{ role: safeRole, serverId: scopedServerId }],
     },
   };
 
@@ -611,10 +615,13 @@ async function configureRemoteListener({
     listening: true,
     optedIn: true,
     useTls,
+    allowLan: Boolean(allowLan),
     host: bindHost,
     port: addr.port,
     sessionId,
     expiresAt: sessionRecord.expiresAt,
+    role: safeRole,
+    serverId: scopedServerId,
   };
 }
 const transactions = () => propertyTransactions(path.join(stateRoot, 'transactions'), selected);
@@ -629,8 +636,14 @@ const experienceRouter = createExperienceRouter({
   getRemoteListenerStatus: () => ({
     listening: Boolean(remoteServer),
     optedIn: activeRemoteConfig.optedIn,
+    useTls: activeRemoteConfig.useTls,
+    allowLan: activeRemoteConfig.allowLan,
     host: activeRemoteConfig.host,
     port: activeRemoteConfig.port,
+    sessionId: activeRemoteConfig.sessionRecord && !activeRemoteConfig.sessionRecord.revoked ? activeRemoteConfig.sessionRecord.id : null,
+    expiresAt: activeRemoteConfig.sessionRecord && !activeRemoteConfig.sessionRecord.revoked ? activeRemoteConfig.sessionRecord.expiresAt : null,
+    role: activeRemoteConfig.sessionRecord && !activeRemoteConfig.sessionRecord.revoked ? activeRemoteConfig.sessionRecord.role : null,
+    serverId: activeRemoteConfig.sessionRecord && !activeRemoteConfig.sessionRecord.revoked ? activeRemoteConfig.sessionRecord.serverId : null,
   }),
   onIdleSleepServer: async () => {
     await stopAndAwaitServerExit();
@@ -1390,6 +1403,7 @@ async function api(action, data, access) {
     'tuning-apply',
     'repair-apply',
     'remote-dashboard-configure',
+    'remote-dashboard-revoke',
     ...remoteActions,
   ].includes(action);
   if (!exclusive) return apiImpl(action, data, access);

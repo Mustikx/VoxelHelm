@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { verifyRevision } from './revision-integrity.js';
+import { inspectServer } from './inspect.js';
 import { redact } from './doctor.js';
 
 const execute = promisify(execFile);
@@ -82,6 +83,112 @@ export async function probeIsolatedRuntime({ runtimePath = '', expectedRuntimeSh
   };
 }
 
+async function copyVerifiedJar(srcPath, dstPath, expectedSize, expectedSha256) {
+  const handle = await fs.open(srcPath, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+  const hash = createHash('sha256');
+  let out;
+  let size = 0;
+  try {
+    out = await fs.open(dstPath, 'wx', 0o600);
+    const buf = Buffer.allocUnsafe(64 * 1024);
+    for (;;) {
+      const { bytesRead } = await handle.read(buf, 0, buf.length, null);
+      if (!bytesRead) break;
+      size += bytesRead;
+      if (size > expectedSize) fail('REVISION_CHANGED', 'Source file grew during copy');
+      hash.update(buf.subarray(0, bytesRead));
+      let offset = 0;
+      while (offset < bytesRead) {
+        const w = await out.write(buf, offset, bytesRead - offset, null);
+        if (!w.bytesWritten) fail('IO_ERROR', 'Trial workspace write failed');
+        offset += w.bytesWritten;
+      }
+    }
+    await out.sync();
+    const digest = hash.digest('hex');
+    if (size !== expectedSize || digest !== expectedSha256) {
+      fail('REVISION_CHANGED', 'Source file hash mismatch during trial copy');
+    }
+  } finally {
+    await out?.close();
+    await handle.close();
+  }
+}
+
+async function prepareSubsetTrialWorkspace({ sourceDir, verified, mods, signal }) {
+  if (!Array.isArray(mods) || mods.length > 256) {
+    fail('INVALID_ARGUMENT', 'Invalid mod subset specification');
+  }
+  for (const m of mods) {
+    if (typeof m !== 'string' || !m || m.length > 256 || /[<>:"/\\|?*\x00-\x1f]/.test(m) || m.includes('..')) {
+      fail('INVALID_ARGUMENT', 'Unsafe mod subset identifier');
+    }
+  }
+  const inspected = await inspectServer(sourceDir, { offline: true });
+  const itemsById = new Map();
+  const itemsByFile = new Map();
+  for (const item of inspected.items || []) {
+    if (!item?.file) continue;
+    itemsByFile.set(item.file.toLowerCase(), item);
+    if (item.meta?.id && !item.meta.nestedIn) {
+      itemsById.set(String(item.meta.id).toLowerCase(), item);
+    }
+  }
+
+  const chosenFiles = new Set();
+  for (const idOrFile of mods) {
+    const key = idOrFile.toLowerCase();
+    const matched = itemsById.get(key) || itemsByFile.get(key);
+    if (!matched) {
+      fail('INVALID_ARGUMENT', `Requested isolation mod "${idOrFile}" not found in artifact inventory`);
+    }
+    chosenFiles.add(matched.file);
+  }
+
+  const trialSrv = await fs.mkdtemp(path.join(os.tmpdir(), 'vh-iso-srv-'));
+  try {
+    await fs.mkdir(path.join(trialSrv, 'mods'), { mode: 0o700 });
+    const manifestFiles = [];
+    const srvEntry = verified.files.find((f) => f.path === verified.serverJar);
+    if (!srvEntry) fail('INVALID_REVISION', 'Server JAR missing from verified source');
+    await copyVerifiedJar(
+      path.join(sourceDir, srvEntry.path),
+      path.join(trialSrv, srvEntry.path),
+      srvEntry.size,
+      srvEntry.sha256
+    );
+    manifestFiles.push(srvEntry);
+
+    for (const modFile of [...chosenFiles].sort()) {
+      const rel = `mods/${modFile}`;
+      const entry = verified.files.find((f) => f.path.toLowerCase() === rel.toLowerCase());
+      if (!entry) fail('INVALID_REVISION', `Mod entry ${rel} missing from verified source manifest`);
+      await copyVerifiedJar(
+        path.join(sourceDir, ...entry.path.split('/')),
+        path.join(trialSrv, ...entry.path.split('/')),
+        entry.size,
+        entry.sha256
+      );
+      manifestFiles.push(entry);
+    }
+
+    await fs.writeFile(
+      path.join(trialSrv, 'sandbox-manifest.json'),
+      JSON.stringify({ version: 1, serverJar: verified.serverJar, files: manifestFiles }),
+      { flag: 'wx', mode: 0o600, flush: true }
+    );
+    const verifiedTrial = await verifyRevision(trialSrv, { signal });
+    return {
+      trialSrv,
+      testedMods: [...mods],
+      testedFiles: verifiedTrial.files.map((f) => f.path),
+    };
+  } catch (err) {
+    await fs.rm(trialSrv, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
+}
+
 /**
  * Hardened isolated container boot runner for untrusted Minecraft revisions.
  * NEVER falls back to running untrusted mods directly on the host.
@@ -92,6 +199,7 @@ export function createContainerBootRunner({
   expectedRuntimeSha256 = '',
   image = DEFAULT_ISOLATED_IMAGE,
   resolveRevisionDir,
+  resolveArtifactDir,
   spawner = spawn,
   runner = execute,
   memoryLimit = '1536m',
@@ -99,13 +207,28 @@ export function createContainerBootRunner({
   pidsLimit = 256,
   timeoutMs = 90_000,
 } = {}) {
-  if (typeof resolveRevisionDir !== 'function') fail('INVALID_ARGUMENT', 'resolveRevisionDir is required');
+  if (typeof resolveRevisionDir !== 'function' && typeof resolveArtifactDir !== 'function') {
+    fail('INVALID_ARGUMENT', 'resolveRevisionDir or resolveArtifactDir is required');
+  }
   if (!SAFE_IMMUTABLE_IMAGE.test(image)) fail('INVALID_ARGUMENT', 'Container image must use an immutable @sha256:<digest> reference');
 
-  return async function runInVerifiedSandbox({ serverId, revisionId, revisionDigest, eulaAccepted, eulaAcceptedBy, eulaAcceptedAt, signal } = {}) {
+  return async function runInVerifiedSandbox({
+    serverId,
+    revisionId,
+    artifactKind = 'revision',
+    revisionDigest,
+    mods,
+    eulaAccepted,
+    eulaAcceptedBy,
+    eulaAcceptedAt,
+    signal,
+  } = {}) {
     if (signal?.aborted) fail('CANCELLED', 'Isolated boot cancelled before start');
     if (eulaAccepted !== true) {
       fail('EULA_REQUIRED', 'Explicit user acceptance of the Minecraft EULA is required before isolated execution');
+    }
+    if (!['revision', 'clone'].includes(artifactKind)) {
+      fail('INVALID_ARGUMENT', 'artifactKind must be revision or clone');
     }
     const recordedEula = {
       accepted: true,
@@ -118,17 +241,25 @@ export function createContainerBootRunner({
       fail(probed.reason === 'RUNTIME_HASH_MISMATCH' ? 'RUNTIME_HASH_MISMATCH' : 'ISOLATED_RUNTIME_UNAVAILABLE', 'No verified container runtime is available; refusing host fallback');
     }
 
-    const revDir = await resolveRevisionDir(serverId, revisionId);
+    const revDir = typeof resolveArtifactDir === 'function'
+      ? await resolveArtifactDir({ serverId, artifactKind, artifactId: revisionId })
+      : await resolveRevisionDir(serverId, revisionId);
     const verified = await verifyRevision(revDir, { signal });
     if (verified.revisionDigest !== revisionDigest) {
       fail('REVISION_CHANGED', 'Revision digest mismatch before isolated boot');
     }
 
+    let trialWorkspace = null;
     const scratchWork = await fs.mkdtemp(path.join(os.tmpdir(), 'vh-boot-work-'));
     const containerName = `vh-boot-${randomUUID().slice(0, 12)}`;
     const env = process.platform === 'win32' && process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {};
 
     try {
+      if (mods !== undefined) {
+        trialWorkspace = await prepareSubsetTrialWorkspace({ sourceDir: revDir, verified, mods, signal });
+      }
+      const mountSrvDir = trialWorkspace ? trialWorkspace.trialSrv : revDir;
+
       await fs.writeFile(path.join(scratchWork, 'eula.txt'), `# Explicit user acceptance by ${recordedEula.acceptedBy} at ${recordedEula.acceptedAt}\neula=true\n`, 'utf8');
       await fs.writeFile(path.join(scratchWork, '.vh-eula-acceptance.json'), JSON.stringify(recordedEula), { mode: 0o600 });
       await fs.writeFile(
@@ -150,7 +281,7 @@ export function createContainerBootRunner({
         `--memory=${memoryLimit}`,
         `--cpus=${cpuLimit}`,
         '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m',
-        '-v', `${revDir}:/srv:ro`,
+        '-v', `${mountSrvDir}:/srv:ro`,
         '-v', `${scratchWork}:/work:rw`,
         '-w', '/work',
         image,
@@ -246,6 +377,8 @@ export function createContainerBootRunner({
           runtimeKind: probed.runtimeKind,
           runtimeSha256: probed.runtimeSha256,
           image,
+          testedMods: trialWorkspace ? trialWorkspace.testedMods : undefined,
+          testedFiles: trialWorkspace ? trialWorkspace.testedFiles : verified.files.map((f) => f.path),
           diagnosticExcerpt: excerpt,
         };
       }
@@ -264,10 +397,15 @@ export function createContainerBootRunner({
         runtimeKind: probed.runtimeKind,
         runtimeSha256: probed.runtimeSha256,
         image,
+        testedMods: trialWorkspace ? trialWorkspace.testedMods : undefined,
+        testedFiles: trialWorkspace ? trialWorkspace.testedFiles : verified.files.map((f) => f.path),
         diagnosticExcerpt: excerpt,
       };
     } finally {
       await fs.rm(scratchWork, { recursive: true, force: true }).catch(() => {});
+      if (trialWorkspace?.trialSrv) {
+        await fs.rm(trialWorkspace.trialSrv, { recursive: true, force: true }).catch(() => {});
+      }
     }
   };
 }

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+﻿import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { inspectServer } from './inspect.js';
@@ -502,7 +502,7 @@ function validateDownloadUrl(rawUrl) {
 async function downloadAndVerify(url, destPath, expectedHashes = {}, { fetcher = fetch, signal } = {}) {
   validateDownloadUrl(url);
   const response = await fetcher(url, {
-    headers: { 'User-Agent': 'VoxelHelm/2.0.0' },
+    headers: { 'User-Agent': 'VoxelHelm/1.0.2' },
     redirect: 'error',
     signal,
   });

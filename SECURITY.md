@@ -1,6 +1,6 @@
 # Security Policy
 
-**Current Version:** `1.0.1`
+**Current Version:** `1.0.2`
 
 ## Reporting a vulnerability
 
@@ -17,7 +17,10 @@ VoxelHelm is a local desktop application with the following explicit security co
 - **Loopback API authentication & payload validation:** Local API listens only on `127.0.0.1`, validates `Host` and `Origin` headers against the active ephemeral port, enforces a 16 KiB request body cap, requires plain non-array JSON object payloads (`action` string and optional plain object `data`), and compares session tokens in constant time (`x-vh-token` or `HttpOnly; SameSite=Strict` session cookie).
 - **No arbitrary shell spawning & Java shim protection:** Minecraft Java processes and Windows OpenSSH (`ssh.exe` / `sftp.exe` resolved under `System32`) execute directly with `shell: false`. `resolveJava()` and `verifyJavaExecutable()` resolve `realpath` and reject `.cmd`/`.bat` shims before probing or launching managed servers.
 - **Symlink & path traversal protections:** Log diagnostics (with linear-time ReDoS-safe secret redaction), JAR archive readers, property editors, `inspectServer(dir)` mod/plugin directory inspection, and SHA-256 verified backups check `lstat` and reject symlinks, Windows junctions, Zip-Slip/oversized entries, and overlapping source/destination trees.
-- **Continuous static & dependency scanning:** Every push and pull request runs GitHub Actions with least-privilege permissions (`permissions: {}` at workflow level) and CodeQL (`github/codeql-action@v4`, `javascript-typescript`), verified at **0 open code-scanning alerts** on `security/v1.0.1`. Production dependencies (`npm audit --omit=dev`) report **0 vulnerabilities**.
+- **Continuous static & dependency scanning:** Every push and pull request runs GitHub Actions with least-privilege permissions (`permissions: {}` at workflow level) and CodeQL (`github/codeql-action@v4`, `javascript-typescript`). See `docs/integration/security-audit-report.md` for VoxelHelm 1.0.2 audit remediation across Findings A–H.
+- **Remote Web Dashboard & Scoped Credentials:** Remote web access is **disabled by default**. Non-loopback binding (`allowLan`) without verified non-symlink TLS certificate/key files is rejected (`TLS_REQUIRED`; HTTPS TLS 1.2+ mandatory outside `127.0.0.1`). Remote sessions carry expiring, server-scoped, immediately revocable bearer tokens evaluated against `authorizeDesktopAction` and strict `Origin` validation (no unauthenticated remote API or cookie-only CSRF).
+- **Content Center, Sandbox Lab & Transactional Deployment Boundaries:** Authoritative installation plans (`planId`) and dependency resolutions (`resolutionId`) are generated and bound server-side to the selected server and authorized session, cryptographically verified by SHA-512/SHA-1, inspected inside temporary ZIP/JAR metadata checks (`verifyDownloadedCandidateJar`) before repair, protected by prospective storage & host disk reservations (`LIMIT_EXCEEDED` / `ENOSPC`), and deployed only with verified pre-deploy backups and lossless `BigInt` (`dev`/`ino`) filesystem identity journals.
+- **Explicit Minecraft EULA & Isolated Execution Boundary:** VoxelHelm **never** accepts the Minecraft EULA automatically (`EULA_REQUIRED`). Untrusted server/mod execution refuses host fallback (`ISOLATED_RUNTIME_UNAVAILABLE`) and requires an approved, SHA-256 pinned container runtime binary plus an immutable `@sha256:` image reference with `--network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=65534:65534`. Where no container daemon exists, isolated boot verification and production isolated deployment remain safely disabled (`BLOCKED`).
 
 ## Explicit unresolved advisories & trust boundaries
 

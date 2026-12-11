@@ -41,6 +41,7 @@ export function createDesktopLab({
   resolvePrincipal,
   getCurseForgeKey = async () => '',
   runtimePolicy = {},
+  labLimits,
   runInVerifiedSandbox: customSandboxRunner = null,
   fetcher = fetch,
 }) {
@@ -98,20 +99,89 @@ export function createDesktopLab({
     if (actualId !== expectedServerId) fail('SERVER_UNAVAILABLE', 'Server selection changed');
     return roots(server, expectedServerId);
   }
-  const labManager = createSandboxLabManager({ resolveRoots: rootsForBoundServer, resolvePrincipal: resolve });
+  const labManager = createSandboxLabManager({ resolveRoots: rootsForBoundServer, resolvePrincipal: resolve, ...(labLimits ? { limits: labLimits } : {}) });
   const depResolver = createDependencyResolver({ resolveRoots: rootsForBoundServer, resolvePrincipal: resolve, fetcher });
+  const resolveArtifactDir = async ({ serverId, artifactKind = 'revision', artifactId }) => {
+    if (!safeName(artifactId)) fail('INVALID_ARGUMENT', 'Invalid artifact name');
+    const dirs = await rootsForBoundServer(serverId);
+    if (artifactKind === 'clone') return path.join(dirs.sandboxRoot, artifactId);
+    if (artifactKind === 'revision') return path.join(dirs.revisionRoot, artifactId);
+    fail('INVALID_ARGUMENT', 'Invalid artifactKind');
+  };
   const makeBootRunner = () => typeof customSandboxRunner === 'function'
     ? customSandboxRunner
     : createContainerBootRunner({
         runtimePath: runtimePolicy.runtimePath || '',
         expectedRuntimeSha256: runtimePolicy.expectedRuntimeSha256 || '',
         image: runtimePolicy.image || DEFAULT_ISOLATED_IMAGE,
-        resolveRevisionDir: async (sid, revId) => {
-          if (!safeName(revId)) fail('INVALID_ARGUMENT', 'Invalid revision name');
-          const dirs = await rootsForBoundServer(sid);
-          return path.join(dirs.revisionRoot, revId);
-        },
+        resolveArtifactDir,
+        resolveRevisionDir: (sid, revId) => resolveArtifactDir({ serverId: sid, artifactKind: 'revision', artifactId: revId }),
       });
+
+  async function measureJarBytes(dir) {
+    let total = 0;
+    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      if (e.isSymbolicLink()) continue;
+      const full = path.join(dir, e.name);
+      if (e.isFile() && e.name.toLowerCase().endsWith('.jar')) {
+        const st = await fs.lstat(full).catch(() => null);
+        if (st && st.isFile()) total += st.size;
+      } else if (e.isDirectory() && e.name === 'mods') {
+        const mods = await fs.readdir(full, { withFileTypes: true }).catch(() => []);
+        for (const m of mods) {
+          if (m.isSymbolicLink() || !m.isFile() || !m.name.toLowerCase().endsWith('.jar')) continue;
+          const mst = await fs.lstat(path.join(full, m.name)).catch(() => null);
+          if (mst && mst.isFile()) total += mst.size;
+        }
+      }
+    }
+    return total;
+  }
+
+  async function estimateOperationBytes(dirs, serverDir, kind, data) {
+    if (kind === 'clone') {
+      const serverJarBytes = safeName(data?.serverJar)
+        ? (await fs.lstat(path.join(serverDir, data.serverJar)).catch(() => null))?.size || 0
+        : 0;
+      let modsBytes = 0;
+      const mods = await fs.readdir(path.join(serverDir, 'mods'), { withFileTypes: true }).catch(() => []);
+      for (const m of mods) {
+        if (!m.isSymbolicLink() && m.isFile() && m.name.toLowerCase().endsWith('.jar')) {
+          modsBytes += (await fs.lstat(path.join(serverDir, 'mods', m.name)).catch(() => null))?.size || 0;
+        }
+      }
+      return serverJarBytes + modsBytes + 4096;
+    }
+    if (kind === 'import') {
+      if (typeof data?.source === 'string' && path.isAbsolute(data.source)) {
+        const st = await fs.lstat(data.source).catch(() => null);
+        if (st?.isFile()) return st.size;
+      }
+      return 64 * 1024 * 1024;
+    }
+    if (kind === 'download') {
+      const n = Number(data?.expectedSize);
+      return Number.isSafeInteger(n) && n > 0 && n <= 64 * 1024 * 1024 ? n : 64 * 1024 * 1024;
+    }
+    const cloneBytes = safeName(data?.cloneName)
+      ? await measureJarBytes(path.join(dirs.sandboxRoot, data.cloneName))
+      : 0;
+    if (kind === 'repair' || kind === 'update') {
+      const candBytes = safeName(data?.candidateName)
+        ? (await fs.lstat(path.join(dirs.candidateRoot, data.candidateName)).catch(() => null))?.size || 0
+        : 0;
+      return cloneBytes + candBytes + 4096;
+    }
+    if (kind === 'resolve-repair' || kind === 'update-stage-verify') {
+      return cloneBytes + 64 * 1024 * 1024;
+    }
+    if (kind === 'isolate') {
+      if (safeName(data?.revisionName)) return (await measureJarBytes(path.join(dirs.revisionRoot, data.revisionName))) + 4096;
+      return cloneBytes + 4096;
+    }
+    return 0;
+  }
   const deployer = createRepairDeployment({
     resolveRoots: rootsForBoundServer,
     resolvePrincipal: resolve,
@@ -324,12 +394,12 @@ export function createDesktopLab({
         try {
           await authorize(actor, ctx.serverId); check(job.controller.signal);
           if (selectedServer() !== ctx.server || serverRunning()) fail('SERVER_UNAVAILABLE', 'Server changed');
+          const dirs = await roots(ctx.server, ctx.serverId);
           const quotaKind = kind === 'clone' ? 'clone' : (kind === 'import' || kind === 'download') ? 'candidate' : ['repair', 'update', 'resolve-repair', 'update-stage-verify'].includes(kind) ? 'revision' : 'temp';
-          const estBytes = ['import', 'download', 'resolve-repair', 'update-stage-verify'].includes(kind) ? 64 * 1024 * 1024 : 0;
-          if (['clone', 'repair', 'update', 'import', 'download', 'resolve-repair', 'update-stage-verify'].includes(kind)) {
+          const estBytes = await estimateOperationBytes(dirs, ctx.server, kind, data);
+          if (['clone', 'repair', 'update', 'import', 'download', 'resolve-repair', 'update-stage-verify', 'isolate'].includes(kind)) {
             reservation = await labManager.reserveQuota({ principal: actor, serverId: ctx.serverId, kind: quotaKind, estimatedBytes: estBytes });
           }
-          const dirs = await roots(ctx.server, ctx.serverId);
           lock = await acquireServerLock(ctx.server, stateRoot);
           check(job.controller.signal);
           const options = { signal: job.controller.signal, onProgress: event => { job.phase = event.phase; job.completed = event.completed ?? 0; job.total = event.total ?? 0; } };
@@ -394,26 +464,35 @@ export function createDesktopLab({
             return { revisionName: data.revisionName, revisionDigest: verifiedRev.revisionDigest, verification, receipt };
           }
           if (kind === 'isolate') {
-            if (!safeName(data.cloneName)) fail('INVALID_ARGUMENT', 'Invalid clone name');
+            const hasClone = Boolean(data.cloneName);
+            const hasRev = Boolean(data.revisionName);
+            if ((hasClone && hasRev) || (!hasClone && !hasRev)) {
+              fail('INVALID_ARGUMENT', 'Provide either cloneName or revisionName for isolation');
+            }
+            const artifactKind = hasRev ? 'revision' : 'clone';
+            const artifactId = hasRev ? data.revisionName : data.cloneName;
+            if (!safeName(artifactId)) fail('INVALID_ARGUMENT', 'Invalid cloneName or revisionName');
             if (data.eulaAccepted !== true) fail('EULA_REQUIRED', 'Explicit user acceptance of the Minecraft EULA is required before isolated execution');
-            const cloneDir = path.join(dirs.sandboxRoot, data.cloneName);
-            const verifiedClone = await verifyRevision(cloneDir, options);
-            const inspected = await inspectServer(cloneDir, { offline: true });
+            const targetDir = path.join(artifactKind === 'clone' ? dirs.sandboxRoot : dirs.revisionRoot, artifactId);
+            const verifiedArtifact = await verifyRevision(targetDir, options);
+            const inspected = await inspectServer(targetDir, { offline: true });
             const graph = extractDependencyGraph(inspected);
             const isoRunner = makeBootRunner();
             const isol = createModIsolation({
               runInVerifiedSandbox: async ({ serverId: sid, mods, signal }) => {
                 const outcome = await isoRunner({
                   serverId: sid,
-                  revisionId: data.cloneName,
-                  revisionDigest: verifiedClone.revisionDigest,
+                  artifactKind,
+                  revisionId: artifactId,
+                  revisionDigest: verifiedArtifact.revisionDigest,
                   eulaAccepted: true,
                   eulaAcceptedBy: actor.id,
                   eulaAcceptedAt: new Date().toISOString(),
                   mods,
                   signal,
                 });
-                return outcome.ready ? 'pass' : 'fail';
+                if (outcome?.status === 'timeout') return 'inconclusive';
+                return outcome?.ready ? 'pass' : 'fail';
               },
               resolvePrincipal: resolve,
             });

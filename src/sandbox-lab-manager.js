@@ -55,7 +55,8 @@ async function measureTreeBytes(dir) {
 export function createSandboxLabManager({
   resolveRoots,
   resolvePrincipal,
-  limits = { maxClones: 16, maxRevisions: 32, maxCandidates: 64, maxTotalBytes: 4 * 1024 * 1024 * 1024 },
+  limits = { maxClones: 16, maxRevisions: 32, maxCandidates: 64, maxTotalBytes: 4 * 1024 * 1024 * 1024, minFreeDiskBytes: 64 * 1024 * 1024 },
+  statfs = fs.statfs,
   clock = Date.now,
 } = {}) {
   if (typeof resolveRoots !== 'function' || typeof resolvePrincipal !== 'function') {
@@ -159,6 +160,17 @@ export function createSandboxLabManager({
       const reserved = reservedSummary(serverId);
       const totalBytes = clones.bytes + revisions.bytes + candidates.bytes;
       const prospectiveBytes = totalBytes + reserved.bytes;
+      let availableDiskBytes = null;
+      if (typeof statfs === 'function') {
+        try {
+          const stfs = await statfs(dirs.sandboxRoot);
+          if (stfs && typeof stfs.bavail === 'number' && typeof stfs.bsize === 'number') {
+            availableDiskBytes = Number(stfs.bavail) * Number(stfs.bsize);
+          } else if (stfs && typeof stfs.bavail === 'bigint' && typeof stfs.bsize === 'bigint') {
+            availableDiskBytes = Number(stfs.bavail * stfs.bsize);
+          }
+        } catch {}
+      }
       return {
         clones: clones.items,
         revisions: revisions.items,
@@ -172,6 +184,7 @@ export function createSandboxLabManager({
           totalBytes,
           reservedBytes: reserved.bytes,
           prospectiveBytes,
+          availableDiskBytes,
           reservedCounts: {
             clones: reserved.clones,
             revisions: reserved.revisions,
@@ -204,6 +217,14 @@ export function createSandboxLabManager({
       const projected = report.usage.prospectiveBytes + estimatedBytes;
       if (report.usage.prospectiveBytes >= limits.maxTotalBytes || projected > limits.maxTotalBytes) {
         fail('LIMIT_EXCEEDED', 'Lab storage quota exceeded');
+      }
+      if (report.usage.availableDiskBytes !== null) {
+        const minHeadroom = Number.isSafeInteger(limits.minFreeDiskBytes) ? limits.minFreeDiskBytes : 0;
+        const required = report.usage.reservedBytes + estimatedBytes;
+        if (report.usage.availableDiskBytes < required ||
+            (minHeadroom > 0 && estimatedBytes > 0 && report.usage.availableDiskBytes - required < minHeadroom)) {
+          fail('ENOSPC', 'Insufficient available host disk space for lab operation');
+        }
       }
       if (kind === 'clone' && report.clones.length + report.usage.reservedCounts.clones >= limits.maxClones) {
         fail('LIMIT_EXCEEDED', 'Maximum number of sandbox clones reached');

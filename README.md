@@ -22,15 +22,19 @@ The interface and CLI support **English**, **Turkish**, and **Russian** with dar
 ## Getting started
 
 ### Download Windows packages
-For Windows x64, download `VoxelHelm Setup 1.0.1.exe` (installer) or `VoxelHelm 1.0.1.exe` (portable) from [GitHub Releases](https://github.com/Mustikx/VoxelHelm/releases) and verify its SHA-256 digest against `SHA256SUMS.txt`. **Windows binaries are currently unsigned.**
+For Windows x64, download `VoxelHelm-v1.0.2-Setup-x64.exe` (installer) or `VoxelHelm-v1.0.2-Portable-x64.exe` (portable) from [GitHub Releases](https://github.com/Mustikx/VoxelHelm/releases) and verify its SHA-256 digest against `SHA256SUMS.txt`. **Windows binaries are currently unsigned.**
 
-### Run from source
-Requires **Node.js 24+** and an installed Java runtime matching your Minecraft server version (set `JAVA_HOME` when using multiple Java installations). VoxelHelm does **not** bundle Java or Minecraft server JARs.
+### Upgrade from v1.0.1
+Upgrading from **v1.0.1** (installer or portable) preserves `~/.voxelhelm/` (schedules, scoped credentials, durable automation/benchmarks/machines, property rollback histories, saved language/preferences) and existing server folders/worlds/backups without overwriting user files; legacy `~/.mineserver-toolkit` migration remains intact.
+
+### Build from source / Package Windows EXEs
+Requires **Node.js 24+** (`npm ci` and Windows x64 `electron-builder`) and a local Java runtime matching your Minecraft server version (set `JAVA_HOME` when using multiple Java installations). VoxelHelm does **not** bundle Java or Minecraft server JARs.
 
 ```powershell
 npm ci
 npm test
 npm run desktop
+npm run dist
 ```
 
 CLI usage (`voxelhelm`, with legacy alias `mst`):
@@ -67,12 +71,12 @@ See [docs/USAGE.md](docs/USAGE.md), [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTI
 
 ## Supported platforms and versions
 
-| Area | Supported in 1.0.1 | Notes |
+| Area | Supported in 1.0.2 | Notes |
 |---|---|---|
-| Desktop OS | Windows x64 (NSIS installer + portable EXE) | Linux/macOS desktop packages are not built or validated for 1.0.1 |
-| Node.js (source/CLI) | Node.js 24+ | Zero runtime native dependencies |
-| Minecraft Server Types | Vanilla, Fabric, Paper (console + inspection); Forge, NeoForge, Quilt, Bukkit/Spigot (partial metadata checks) | Users must supply trusted JARs and accept the Minecraft EULA manually |
-| Languages | Turkish (`tr`), English (`en`), Russian (`ru`) | UI + CLI + structured property help |
+| Desktop OS | Windows x64 (NSIS installer + portable EXE) | Linux/macOS desktop packages are not built or validated for 1.0.2 |
+| System Requirements | Windows 10/11 x64, 4+ GB RAM (8+ GB recommended with MC server), Node.js 24+ (from source), Java 8–21+ per server | Isolated container verification requires separately installed & approved Docker/Podman |
+| Minecraft Server Types | Vanilla, Paper, Purpur, Fabric, Forge, NeoForge, Quilt, Folia, Spigot/Bukkit, Bedrock, Velocity, BungeeCord | Users supply/approve trusted JARs & explicitly accept EULA |
+| Languages | Turkish (`tr`), English (`en`), Russian (`ru`) | UI + CLI + structured property help + 35-feature coverage |
 
 ---
 
@@ -88,7 +92,7 @@ See [docs/USAGE.md](docs/USAGE.md), [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTI
 ## Privacy and limitations
 
 - Zero telemetry, zero analytics, zero automatic background updates, and zero external network calls except user-triggered Modrinth lookups and explicitly configured SSH/local Ollama operations.
-- Windows binaries (`VoxelHelm Setup 1.0.1.exe`, `VoxelHelm 1.0.1.exe`) are **unsigned**; verify checksums against `SHA256SUMS.txt`.
+- Windows binaries (`VoxelHelm-v1.0.2-Setup-x64.exe`, `VoxelHelm-v1.0.2-Portable-x64.exe`) are **unsigned**; Windows SmartScreen may warn until signed. Verify checksums against `SHA256SUMS.txt`.
 - VoxelHelm monitors only the server processes it spawns; external Minecraft processes cannot be detected universally. Always stop external server processes before backing up or restoring worlds; live backups (`session.lock` present) emit an explicit warning and are not guaranteed consistent.
 - CLI `run` and the desktop share a per-server-folder lock. This lock cannot prevent an independently launched Java process from accessing the same world.
 - When an active world `session.lock` is detected, CLI and desktop start requests are rejected. A present but readable lock is only a warning; external processes cannot be detected universally.
@@ -109,7 +113,7 @@ VoxelHelm is independent open-source software licensed under the [MIT License](L
 
 VoxelHelm (eski adıyla MineServer Toolkit), Minecraft Java Edition sunucularını tek bir yerel çalışma alanından yönetmek için geliştirilmiş Windows x64 masaüstü uygulamasıdır. Canlı sunucu konsolu, gerçek CPU/RAM ve `spark` ölçümleri, çevrimdışı günlük doktoru, mod/eklenti analizi, SHA-256 doğrulamalı yedekleme, tür destekli `server.properties` editörü ve isteğe bağlı OpenSSH/Ollama araçlarını birleştirir.
 
-- **Kurulum:** [GitHub Releases](https://github.com/Mustikx/VoxelHelm/releases) sayfasından `VoxelHelm Setup 1.0.1.exe` veya taşınabilir `VoxelHelm 1.0.1.exe` dosyasını indirip `SHA256SUMS.txt` ile doğrulayın. Windows paketleri şu anda **imzasızdır**.
+- **Kurulum ve Yükseltme (`1.0.1 -> 1.0.2`):** `VoxelHelm-v1.0.2-Setup-x64.exe` veya `VoxelHelm-v1.0.2-Portable-x64.exe` paketini `SHA256SUMS.txt` ile doğrulayın. Windows paketleri şu anda **imzasızdır**. v1.0.1'den yükseltmede `~/.voxelhelm` verileri, sunucular, dünyalar ve yedekler korunur.
 - **Doğrulama ve Sınırlar:** `server.properties` yazmaları CLI (`set`), API ve arayüzde ortak tür doğrulamasından geçer. Yedekler `.voxelhelm-manifest.json` SHA-256 bütünlük manifestiyle geçici hazırlama klasöründe oluşturulur ve geri yüklemeden önce doğrulanır; ancak SHA-256 manifest tek başına hem dosyaları hem manifesti değiştirebilen bir saldırgana karşı kriptografik kimlik doğrulaması sağlamaz. Harici sunucu süreçleri evrensel olarak algılanamadığından canlı yedeklerde açık uyarı verilir; eski manifestsiz yedekler için açık onay (`--allow-unverified`) gerekir.
 - **Veri Geçişi:** Önceki `~/.mineserver-toolkit` zamanlama ve ayar geri alma kayıtları ilk açılışta bozulmadan `~/.voxelhelm` dizinine kopyalanır; mevcut kullanıcı dosyaları silinmez.
 - **Belgeler:** [Kullanım Kılavuzu](docs/USAGE.md) · [Sorun Giderme](docs/TROUBLESHOOTING.md) · [Sürüm Notları](RELEASE_NOTES.md) · [Doğrulama Kaydı](RELEASE_READINESS.md) · [Güvenlik](SECURITY.md)

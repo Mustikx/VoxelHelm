@@ -1,34 +1,26 @@
-# GitHub Publication Draft — VoxelHelm 1.0.1
+# GitHub Publication Draft — VoxelHelm 1.0.2
 
-Tag: `v1.0.1`  
-Release title: `VoxelHelm 1.0.1`
+Tag: `v1.0.2` (do not publish or create tag without explicit user approval)  
+Release title: `VoxelHelm 1.0.2`
 
 ## English Release Notes
 
-VoxelHelm 1.0.1 is a security hardening, CodeQL remediation, and cross-platform CI maintenance release for Windows x64 (preserving all VoxelHelm 1.0.0 capabilities).
+VoxelHelm **1.0.2 Stable** combines the full integrated Core, Sandbox Lab, and Experience feature set (35 feature groups across 18 localized views) on Windows x64 with full v1.0.1 backward compatibility.
 
 ### Highlights
-- **CodeQL Remediation (`0` Open Alerts):** Eliminated ReDoS backtracking (`js/redos`) in `src/doctor.js` secret redaction patterns and fixed incomplete sanitization (`js/incomplete-sanitization`) in `src/spark.js`.
-- **Defense-in-Depth Hardening:** Added strict plain-object payload validation on `POST /api`, global `web-contents-created` navigation/popup lockdown and `win.isDestroyed()` guards in Electron, string-type guards in Modrinth compatibility checks, `lstat` symlink checks in `inspectServer(dir)`, and pre-execution `realpath` + `.cmd`/`.bat` shim rejection in `resolveJava()`.
-- **Least-Privilege CI & Cross-Platform Verification:** Enforced `permissions: {}` defaults in GitHub Actions CI & CodeQL (`codeql-action@v4`), verified across `ubuntu-latest`, `windows-latest`, and `macos-latest` on Node.js `24` and `26`, plus live Vanilla 26.3, Fabric 26.3 / `0.20.1`, and Paper 26.3 + Spark runtime validation.
-- **Core Capabilities Preserved:** Live console lifecycle, real CPU/RAM & `spark` telemetry, offline Doctor + log redaction, mod/plugin compatibility inspection, SHA-256 verified backups & schedules, typed `server.properties` editor with rollback, OpenSSH SFTP/systemd, and optional local Ollama (`127.0.0.1:11434`).
+- **35 Integrated Feature Groups:** Unified Modrinth/CurseForge Content Store, one-click Mojang/PaperMC Fill v3/modpack installer & migrator, Sandbox Lab (cloning, offline/online dependency repair, per-trial subset isolation, isolated boot verification gate, mandatory-backup transactional deployment), file/NBT/player/world editors, empty-server idle sleep/wake proxy, durable automation, OSV scans, pinned TLS plugins, SSH profiles, Docker management, and opt-in AI troubleshooting.
+- **Security Hardening:** Lossless `BigInt` Windows deployment journals, explicit Minecraft EULA gate, mandatory verified pre-deploy backups, server-side `planId`/`resolutionId` authority + JAR metadata validation, prospective `statfs` quota enforcement, unified operation locking, and TLS-enforced optional remote management UI with session revocation.
+- **Verification:** `414` sequential tests (`410` pass, `0` fail, `4` Windows symlink privilege skips), live Vanilla MC sleep/wake E2E, live PaperMC/Modrinth HTTPS, live Chrome TR/EN/RU checks, and packaged NSIS + Portable CDP smoke verification.
 
-### Artifacts
-- `VoxelHelm Setup 1.0.1.exe` (`122,833,343` bytes, **unsigned**) — Windows x64 installer. SHA-256: `a769bfbeab6cd64dbe2f3e8c9d96853c9dfccac05ce38b8023cfcdd3cc0f78d3`.
-- `VoxelHelm 1.0.1.exe` (`376,663,406` bytes, **unsigned**) — Windows x64 portable executable. SHA-256: `7e55e5d02fd23a20b79fed00e82eb536d03880f684b1b4110cee089bb973efea`.
-- `VoxelHelm-1.0.1-Source.zip` — Clean source archive excluding dependencies, `.git`, `.verification`, `dist`, and `runtime` (see `SHA256SUMS.txt` for digest).
-- `SHA256SUMS.txt` — SHA-256 verification digests for all artifacts.
+### Artifacts & Checksums (`1.0.2`, Unsigned)
+- `VoxelHelm-v1.0.2-Setup-x64.exe` (`122,954,626` bytes, **unsigned**) — SHA-256: `c8876c08a7412eee6381cf5a4389bd219a6f2e8e1f4bd50c15b8ef7d0d487304`
+- `VoxelHelm-v1.0.2-Portable-x64.exe` (`377,429,375` bytes, **unsigned**) — SHA-256: `695acbf1f5d713eb23cb5236e0eea8f8f2f7feb58c8e2391810e9da3c207f462`
+- `SHA256SUMS.txt` — SHA-256 digests for verification before launch.
 
-Compare downloaded binaries against `SHA256SUMS.txt`. Executables are unsigned. MIT-licensed; not an official Minecraft product and not affiliated with Mojang or Microsoft.
+> Live Docker daemon, remote SSH peer, CurseForge key, Discord token, playit binary, and live AI endpoints remain **BLOCKED** pending external runtime/credentials. Windows executables are **unsigned**. MIT-licensed; not an official Minecraft product.
 
 ---
 
 ## Türkçe Sürüm Notları
 
-VoxelHelm 1.0.1, Windows x64 için güvenlik sertleştirmesi, CodeQL düzeltmeleri ve çoklu platform CI iyileştirmeleri içeren bakım sürümüdür (tüm VoxelHelm 1.0.0 özellikleri korunmuştur).
-
-### Öne Çıkanlar
-- **CodeQL Düzeltmeleri (`0` Açık Uyarı):** `src/doctor.js` gizli veri maskeleme desenlerindeki ReDoS (`js/redos`) riski ve `src/spark.js` eksik temizleme (`js/incomplete-sanitization`) kök nedeninden çözüldü.
-- **Derinlemesine Güvenlik Sertleştirmesi:** `POST /api` düz nesne doğrulaması, Electron `web-contents-created` koruması, Modrinth tür denetimi, `inspectServer(dir)` `lstat` sembolik bağlantı reddi ve `resolveJava()` çalıştırma öncesi `.cmd`/`.bat` engellemesi eklendi.
-- **En Az Ayrıcalıklı CI & Canlı Doğrulama:** GitHub Actions CI ve CodeQL (`v4`) iş akışları Ubuntu, Windows ve macOS üzerinde Node.js `24` ve `26` ile doğrulandı; Vanilla 26.3, Fabric 26.3 ve Paper 26.3 + Spark canlı sunucu testleri geçti.
-- Windows paketleri **imzasızdır**; kullanım öncesi `SHA256SUMS.txt` ile doğrulama yapın.
+**VoxelHelm 1.0.2 Kararlı**, v1.0.1 geriye dönük uyumluluğunu koruyarak tüm 35 Çekirdek, Sandbox Lab ve Deneyim özelliğini Windows x64 üzerinde tek bir yerel uygulamada birleştirir (`TR/EN/RU`). Yürütülebilir dosyalar **imzasızdır**; çalıştırmadan önce `SHA256SUMS.txt` ile SHA-256 doğrulaması yapın. Canlı Docker, harici SSH, CurseForge/Discord anahtarları ve `playit` harici önkoşullar nedeniyle yerel makinede `BLOCKED` durumundadır.

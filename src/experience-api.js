@@ -230,6 +230,15 @@ export function createExperienceRouter({
         listener: getRemoteListenerStatus(),
       };
     }
+    if (action === 'remote-dashboard-revoke') {
+      const listener = await configureRemoteListener({ optedIn: false });
+      const saved = await saveSettings({
+        remoteDashboardOptIn: false,
+        remoteDashboardBind: '127.0.0.1',
+        remoteDashboardToken: '',
+      });
+      return { ...saved, listener, revoked: true };
+    }
     if (action === 'remote-dashboard-configure') {
       const s = await loadSettings();
       const optedIn = Boolean(data.optedIn);
@@ -252,6 +261,7 @@ export function createExperienceRouter({
         port: data.port || 0,
         remoteToken,
         ttlSeconds: data.ttlSeconds,
+        role: data.role,
         tlsCert: data.tlsCert,
         tlsKey: data.tlsKey,
         tlsCertFile: data.tlsCertFile,

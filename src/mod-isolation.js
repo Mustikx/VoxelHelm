@@ -126,7 +126,11 @@ export function createModIsolation({ runInVerifiedSandbox, resolvePrincipal } = 
 
           let outcome;
           try { outcome = await runInVerifiedSandbox({ serverId, mods: [...expanded], signal }); }
-          catch { checkAbort(signal); fail('SANDBOX_FAILED', 'Sandbox run failed'); }
+          catch (err) {
+            checkAbort(signal);
+            if (err?.code === 'ISOLATED_RUNTIME_UNAVAILABLE' || err?.code === 'EULA_REQUIRED' || err?.code === 'RUNTIME_HASH_MISMATCH') throw err;
+            fail('SANDBOX_FAILED', 'Sandbox run failed');
+          }
           checkAbort(signal);
           runs++;
           try { Promise.resolve(onProgress?.({ runs, maxRuns, subset: expanded })).catch(() => {}); } catch {}

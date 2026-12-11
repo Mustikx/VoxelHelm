@@ -890,45 +890,148 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
   // 9. Security, Sandbox, Docker, DevTools
   const secMount = document.getElementById('v2SecurityMount');
   if (secMount) {
-    const cfKeyInput = el('input', { type: 'password', placeholder: 'Optional CurseForge API Key' });
-    const cloudKeyInput = el('input', { type: 'password', placeholder: 'Optional Cloud AI API Key' });
+    const cfKeyInput = el('input', { type: 'password', 'data-placeholder': 'v2SecCfKeyPh', placeholder: t('v2SecCfKeyPh') });
+    const cloudKeyInput = el('input', { type: 'password', 'data-placeholder': 'v2SecCloudKeyPh', placeholder: t('v2SecCloudKeyPh') });
     const cloudOptInCheck = el('input', { type: 'checkbox', id: 'v2CloudOptIn' });
     const remoteOptInCheck = el('input', { type: 'checkbox', id: 'v2RemoteOptIn' });
+    const remoteAllowLanCheck = el('input', { type: 'checkbox', id: 'v2RemoteAllowLan' });
+    const tlsCertInput = el('input', { type: 'text', id: 'v2RemoteTlsCert', 'data-placeholder': 'v2SecRemoteTlsCertPh', placeholder: t('v2SecRemoteTlsCertPh') });
+    const tlsKeyInput = el('input', { type: 'text', id: 'v2RemoteTlsKey', 'data-placeholder': 'v2SecRemoteTlsKeyPh', placeholder: t('v2SecRemoteTlsKeyPh') });
+    const portInput = el('input', { type: 'number', id: 'v2RemotePort', min: '0', max: '65535', value: '0', 'data-placeholder': 'v2SecRemotePortPh', placeholder: t('v2SecRemotePortPh') });
+    const ttlInput = el('input', { type: 'number', id: 'v2RemoteTtl', min: '1', max: '1440', value: '60', 'data-placeholder': 'v2SecRemoteTtlPh', placeholder: t('v2SecRemoteTtlPh') });
+    const roleSelect = el('select', { id: 'v2RemoteRole', 'aria-label': t('v2SecRemoteRoleLabel') }, [
+      el('option', { value: 'viewer', text: 'viewer' }),
+      el('option', { value: 'operator', text: 'operator' }),
+      el('option', { value: 'administrator', text: 'administrator' }),
+    ]);
+    const tokenOutput = el('input', { type: 'text', id: 'v2RemoteTokenOut', readOnly: true, 'data-placeholder': 'v2SecRemoteTokenPh', placeholder: t('v2SecRemoteTokenPh') });
+    const statusBox = el('pre', { id: 'v2RemoteStatusBox', className: 'confirm-detail', text: '' });
+
+    const renderRemoteStatus = (statusObj) => {
+      const l = statusObj?.listener || statusObj || {};
+      const proto = l.useTls ? 'https' : 'http';
+      const url = l.listening ? `${proto}://${l.host}:${l.port}/` : 'disabled';
+      statusBox.textContent = JSON.stringify({
+        listening: Boolean(l.listening),
+        optedIn: Boolean(l.optedIn),
+        connectionUrl: url,
+        useTls: Boolean(l.useTls),
+        allowLan: Boolean(l.allowLan),
+        role: l.role || null,
+        serverId: l.serverId || null,
+        sessionId: l.sessionId || null,
+        expiresAt: l.expiresAt ? new Date(l.expiresAt).toISOString() : null,
+      }, null, 2);
+    };
+
+    const refreshRemoteStatus = async () => {
+      const st = await api('remote-dashboard-status');
+      remoteOptInCheck.checked = Boolean(st?.optedIn);
+      remoteAllowLanCheck.checked = Boolean(st?.listener?.allowLan);
+      renderRemoteStatus(st);
+    };
+
+    const applyRemoteConfig = async ({ rotateToken = false } = {}) => {
+      if (remoteOptInCheck.checked && remoteAllowLanCheck.checked) {
+        if (!(await confirmAction(t('v2SecRemoteAllowLan'), t('v2SecRemoteLanConfirm')))) return;
+      }
+      if (rotateToken && !(await confirmAction(t('v2SecRemoteRotateBtn'), t('v2SecRemoteRotateConfirm')))) return;
+      const patch = {
+        cloudAiOptIn: cloudOptInCheck.checked,
+        remoteDashboardOptIn: remoteOptInCheck.checked,
+      };
+      if (cfKeyInput.value) patch.curseforgeApiKey = cfKeyInput.value;
+      if (cloudKeyInput.value) patch.cloudAiApiKey = cloudKeyInput.value;
+      await api('exp-settings-save', patch);
+      const remoteRes = await api('remote-dashboard-configure', {
+        optedIn: remoteOptInCheck.checked,
+        allowLan: remoteAllowLanCheck.checked,
+        port: Number(portInput.value) || 0,
+        ttlSeconds: Math.max(60, Math.min(86400, (Number(ttlInput.value) || 60) * 60)),
+        role: roleSelect.value || 'viewer',
+        tlsCertFile: tlsCertInput.value.trim(),
+        tlsKeyFile: tlsKeyInput.value.trim(),
+        rotateToken: rotateToken || remoteOptInCheck.checked,
+      });
+      cfKeyInput.value = '';
+      cloudKeyInput.value = '';
+      if (remoteRes?.issuedToken) tokenOutput.value = remoteRes.issuedToken;
+      else if (!remoteOptInCheck.checked) tokenOutput.value = '';
+      renderRemoteStatus(remoteRes);
+      notify(
+        remoteRes?.listener?.listening
+          ? `${remoteRes.listener.useTls ? 'https' : 'http'}://${remoteRes.listener.host}:${remoteRes.listener.port}`
+          : t('v2SecSavedLocal')
+      );
+    };
+
     const saveKeyBtn = el('button', {
       type: 'button',
+      id: 'v2SecuritySaveBtn',
       className: 'primary',
       'data-i': 'v2SecuritySaveBtn',
       text: t('v2SecuritySaveBtn'),
+      onClick: () => run(() => applyRemoteConfig({ rotateToken: false })),
+    });
+    const refreshRemoteBtn = el('button', {
+      type: 'button',
+      id: 'v2RemoteRefreshBtn',
+      'data-i': 'v2SecRemoteRefreshBtn',
+      text: t('v2SecRemoteRefreshBtn'),
+      onClick: () => run(refreshRemoteStatus),
+    });
+    const rotateRemoteBtn = el('button', {
+      type: 'button',
+      id: 'v2RemoteRotateBtn',
+      'data-i': 'v2SecRemoteRotateBtn',
+      text: t('v2SecRemoteRotateBtn'),
+      onClick: () => run(() => applyRemoteConfig({ rotateToken: true })),
+    });
+    const revokeRemoteBtn = el('button', {
+      type: 'button',
+      id: 'v2RemoteRevokeBtn',
+      className: 'danger-outline',
+      'data-i': 'v2SecRemoteRevokeBtn',
+      text: t('v2SecRemoteRevokeBtn'),
       onClick: () =>
         run(async () => {
-          const patch = {
-            cloudAiOptIn: cloudOptInCheck.checked,
-            remoteDashboardOptIn: remoteOptInCheck.checked,
-          };
-          if (cfKeyInput.value) patch.curseforgeApiKey = cfKeyInput.value;
-          if (cloudKeyInput.value) patch.cloudAiApiKey = cloudKeyInput.value;
-          await api('exp-settings-save', patch);
-          const remoteRes = await api('remote-dashboard-configure', { optedIn: remoteOptInCheck.checked, rotateToken: true });
-          cfKeyInput.value = '';
-          cloudKeyInput.value = '';
-          notify(
-            remoteRes?.listener?.listening
-              ? `Remote listener active on ${remoteRes.listener.host}:${remoteRes.listener.port}`
-              : 'Settings saved locally with restricted permissions.'
-          );
+          if (!(await confirmAction(t('v2SecRemoteRevokeBtn'), t('v2SecRemoteRevokeConfirm')))) return;
+          const res = await api('remote-dashboard-revoke', {});
+          remoteOptInCheck.checked = false;
+          remoteAllowLanCheck.checked = false;
+          tokenOutput.value = '';
+          renderRemoteStatus(res);
+          notify(t('v2SecSavedLocal'));
         }),
     });
+
     secMount.replaceChildren(
       el('div', { className: 'section-block' }, [
         el('h2', { 'data-i': 'v2SecurityTitle', text: t('v2SecurityTitle') }),
         el('div', { className: 'path-group' }, [cfKeyInput, cloudKeyInput]),
         el('div', { className: 'path-group' }, [
           cloudOptInCheck,
-          el('label', { for: 'v2CloudOptIn', text: 'Opt-in Cloud AI' }),
+          el('label', { for: 'v2CloudOptIn', 'data-i': 'v2SecCloudOptIn', text: t('v2SecCloudOptIn') }),
           remoteOptInCheck,
-          el('label', { for: 'v2RemoteOptIn', text: 'Opt-in Remote Web Dashboard' }),
-          saveKeyBtn,
+          el('label', { for: 'v2RemoteOptIn', 'data-i': 'v2SecRemoteOptIn', text: t('v2SecRemoteOptIn') }),
         ]),
+        el('div', { className: 'path-group' }, [
+          remoteAllowLanCheck,
+          el('label', { for: 'v2RemoteAllowLan', 'data-i': 'v2SecRemoteAllowLan', text: t('v2SecRemoteAllowLan') }),
+          el('label', { for: 'v2RemoteRole', 'data-i': 'v2SecRemoteRoleLabel', text: t('v2SecRemoteRoleLabel') }),
+          roleSelect,
+          portInput,
+          ttlInput,
+        ]),
+        el('div', { className: 'path-group' }, [tlsCertInput, tlsKeyInput]),
+        el('div', { className: 'path-group' }, [
+          saveKeyBtn,
+          refreshRemoteBtn,
+          rotateRemoteBtn,
+          revokeRemoteBtn,
+        ]),
+        tokenOutput,
+        statusBox,
       ])
     );
   }

@@ -2464,8 +2464,8 @@ export function initApp(options = {}) {
     api,
     run,
     t: (key) => dict[lang]?.[key] || dict.en[key] || key,
-    notify: (msg) => setNotice(msg, false),
-    confirmAction: (title, detail) => confirmDialog(title, detail),
+    notify: (msg) => message(msg, 'info'),
+    confirmAction: (title, detail) => askConfirm(title, detail),
   });
   translate();
   api('language', { language: lang }).catch(() => {});
