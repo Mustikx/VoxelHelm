@@ -8,6 +8,14 @@ import { createDependencyRepair } from './dependency-repair.js';
 import { createModrinthCandidates } from './modrinth-candidates.js';
 import { verifyRevision } from './revision-integrity.js';
 import { createSandboxUpdate } from './sandbox-update.js';
+import { createSandboxLabManager } from './sandbox-lab-manager.js';
+import { createModIsolation } from './mod-isolation.js';
+import { diagnoseDependenciesOffline, extractDependencyGraph, createDependencyResolver } from './dependency-resolver.js';
+import { inspectServer } from './inspect.js';
+import { createBootVerification } from './boot-verification.js';
+import { probeIsolatedRuntime, createContainerBootRunner, createBootReceiptRegistry, DEFAULT_ISOLATED_IMAGE } from './isolated-runtime.js';
+import { createRepairDeployment } from './repair-deployment.js';
+import { createSafeModUpdatePipeline } from './safe-mod-update.js';
 
 const owner = { id: 'local-owner', grants: [{ role: 'administrator', serverId: '*' }] };
 const fail = (code, message) => { throw Object.assign(Error(message), { code }); };
@@ -24,24 +32,35 @@ async function rejectLinks(file) {
   }
 }
 
-/** Offline preparation only; never launches JARs or accepts the Minecraft EULA. */
-export function createDesktopLab({ stateRoot, selectedServer, serverRunning, acquireMutation, resolvePrincipal, fetcher = fetch }) {
+/** Desktop Lab coordinator wiring Sandbox, Isolation, Dependency Repair, Boot Verification, Deployment, and Safe Updates. */
+export function createDesktopLab({
+  stateRoot,
+  selectedServer,
+  serverRunning,
+  acquireMutation,
+  resolvePrincipal,
+  getCurseForgeKey = async () => '',
+  runtimePolicy = {},
+  runInVerifiedSandbox: customSandboxRunner = null,
+  fetcher = fetch,
+}) {
   if (!path.isAbsolute(stateRoot) || typeof selectedServer !== 'function' || typeof serverRunning !== 'function' || typeof acquireMutation !== 'function' || typeof resolvePrincipal !== 'function') fail('INVALID_ARGUMENT', 'Invalid lab dependencies');
   const jobs = new Map();
   const modrinth = createModrinthCandidates({ fetcher });
+  const receiptRegistry = createBootReceiptRegistry();
   let active = null, closed = false;
   const resolve = async id => id === owner.id ? owner : resolvePrincipal(id);
-  async function authorize(actor, serverId) {
+  async function authorize(actor, serverId, permission = 'sandbox.run') {
     let current; try { current = await resolve(actor.id); } catch { fail('FORBIDDEN', 'Authorization unavailable'); }
     if (!current || current.id !== actor.id) fail('FORBIDDEN', 'Authorization unavailable');
-    requirePermission(current, 'sandbox.run', serverId);
+    requirePermission(current, permission, serverId);
   }
-  function current(actor = owner) {
+  function current(actor = owner, permission = 'sandbox.run') {
     if (closed) fail('LAB_UNAVAILABLE', 'Lab is closed');
     const server = selectedServer();
     if (!server) fail('SERVER_UNAVAILABLE', 'Select a server first');
     const serverId = createHash('sha256').update(server).digest('hex');
-    requirePermission(actor, 'sandbox.run', serverId);
+    requirePermission(actor, permission, serverId);
     return { actor, server, serverId };
   }
   async function roots(server, serverId) {
@@ -49,13 +68,64 @@ export function createDesktopLab({ stateRoot, selectedServer, serverRunning, acq
     if (!rootStat.isDirectory() || rootStat.isSymbolicLink() || (process.platform !== 'win32' && (rootStat.mode & 0o077))) fail('INVALID_ARGUMENT', 'Invalid private state root');
     const state = await fs.realpath(stateRoot), serverReal = await fs.realpath(server), base = path.join(state, 'lab', serverId);
     if (overlap(serverReal, base)) fail('INVALID_ARGUMENT', 'Lab must be separate from the server');
-    for (const dir of [path.join(state, 'lab'), base, path.join(base, 'clones'), path.join(base, 'revisions'), path.join(base, 'candidates')]) {
+    for (const dir of [
+      path.join(state, 'lab'),
+      base,
+      path.join(base, 'clones'),
+      path.join(base, 'revisions'),
+      path.join(base, 'candidates'),
+      path.join(base, 'backups'),
+      path.join(base, 'deploy-state'),
+    ]) {
       await fs.mkdir(dir, { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
       const st = await fs.lstat(dir);
       if (!st.isDirectory() || st.isSymbolicLink() || (process.platform !== 'win32' && (st.mode & 0o077))) fail('INVALID_ARGUMENT', 'Lab directory must be private and real');
     }
-    return { productionRoot: serverReal, sandboxRoot: path.join(base, 'clones'), revisionRoot: path.join(base, 'revisions'), candidateRoot: path.join(base, 'candidates') };
+    return {
+      productionRoot: serverReal,
+      serverRoot: serverReal,
+      sandboxRoot: path.join(base, 'clones'),
+      revisionRoot: path.join(base, 'revisions'),
+      candidateRoot: path.join(base, 'candidates'),
+      backupRoot: path.join(base, 'backups'),
+      stateRoot: path.join(base, 'deploy-state'),
+    };
   }
+  async function rootsForBoundServer(expectedServerId) {
+    const server = selectedServer();
+    if (!server) fail('SERVER_UNAVAILABLE', 'Select a server first');
+    const actualId = createHash('sha256').update(server).digest('hex');
+    if (actualId !== expectedServerId) fail('SERVER_UNAVAILABLE', 'Server selection changed');
+    return roots(server, expectedServerId);
+  }
+  const labManager = createSandboxLabManager({ resolveRoots: rootsForBoundServer, resolvePrincipal: resolve });
+  const depResolver = createDependencyResolver({ resolveRoots: rootsForBoundServer, resolvePrincipal: resolve, fetcher });
+  const makeBootRunner = () => typeof customSandboxRunner === 'function'
+    ? customSandboxRunner
+    : createContainerBootRunner({
+        runtimePath: runtimePolicy.runtimePath || '',
+        expectedRuntimeSha256: runtimePolicy.expectedRuntimeSha256 || '',
+        image: runtimePolicy.image || DEFAULT_ISOLATED_IMAGE,
+        resolveRevisionDir: async (sid, revId) => {
+          if (!safeName(revId)) fail('INVALID_ARGUMENT', 'Invalid revision name');
+          const dirs = await rootsForBoundServer(sid);
+          return path.join(dirs.revisionRoot, revId);
+        },
+      });
+  const deployer = createRepairDeployment({
+    resolveRoots: rootsForBoundServer,
+    resolvePrincipal: resolve,
+    resolveVerification: receiptRegistry.resolveVerification,
+    serverStopped: async () => !serverRunning(),
+  });
+  const updatePipeline = createSafeModUpdatePipeline({
+    resolveRoots: rootsForBoundServer,
+    resolvePrincipal: resolve,
+    runInVerifiedSandbox: makeBootRunner(),
+    serverStopped: async () => !serverRunning(),
+    fetcher,
+    receiptRegistry,
+  });
   function snapshot(job) { return { jobId: job.id, kind: job.kind, status: job.status, phase: job.phase, completed: job.completed, total: job.total, result: structuredClone(job.result), errorCode: job.errorCode }; }
   function lookup(id, serverId) { const job = jobs.get(id); if (!job || job.serverId !== serverId) fail('NOT_FOUND', 'Lab job not found'); return job; }
   async function importCandidate(data, dirs, signal, actor, serverId) {
@@ -106,10 +176,141 @@ export function createDesktopLab({ stateRoot, selectedServer, serverRunning, acq
       if (selectedServer() !== ctx.server) fail('SERVER_UNAVAILABLE', 'Server changed');
       return result;
     },
+    async usage(actor = owner) {
+      const ctx = current(actor);
+      return labManager.inspectLabUsage({ principal: actor, serverId: ctx.serverId });
+    },
+    async cleanup(data, actor = owner) {
+      const ctx = current(actor);
+      if (serverRunning()) fail('SERVER_RUNNING', 'Stop the managed server before cleaning lab artifacts');
+      const release = acquireMutation();
+      let lock;
+      try {
+        lock = await acquireServerLock(ctx.server, stateRoot);
+        return await labManager.cleanupArtifact({ principal: actor, serverId: ctx.serverId, kind: data?.kind, name: data?.name, confirmed: data?.confirmed === true });
+      } finally {
+        try { await lock?.release(); } finally { release(); }
+      }
+    },
+    async recoverStale(data, actor = owner) {
+      const ctx = current(actor);
+      if (serverRunning()) fail('SERVER_RUNNING', 'Stop the managed server before recovering stale lab artifacts');
+      const release = acquireMutation();
+      let lock;
+      try {
+        lock = await acquireServerLock(ctx.server, stateRoot);
+        return await labManager.recoverStaleLabArtifacts({ principal: actor, serverId: ctx.serverId, maxAgeMs: data?.maxAgeMs, confirmed: data?.confirmed === true });
+      } finally {
+        try { await lock?.release(); } finally { release(); }
+      }
+    },
+    async runtimeStatus(actor = owner) {
+      const ctx = current(actor);
+      await authorize(actor, ctx.serverId);
+      const probed = await probeIsolatedRuntime({
+        runtimePath: runtimePolicy.runtimePath || '',
+        expectedRuntimeSha256: runtimePolicy.expectedRuntimeSha256 || '',
+      });
+      return {
+        ...probed,
+        image: runtimePolicy.image || DEFAULT_ISOLATED_IMAGE,
+        status: probed.available ? 'ready' : 'BLOCKED',
+      };
+    },
+    async diagnoseDeps(data, actor = owner) {
+      const ctx = current(actor);
+      await authorize(actor, ctx.serverId);
+      if (!safeName(data?.cloneName)) fail('INVALID_ARGUMENT', 'Invalid cloneName');
+      const dirs = await roots(ctx.server, ctx.serverId);
+      return diagnoseDependenciesOffline(path.join(dirs.sandboxRoot, data.cloneName));
+    },
+    async resolveDeps(data, actor = owner) {
+      const ctx = current(actor);
+      if (actor.id !== owner.id && !data?.allowNetwork) fail('CONSENT_REQUIRED', 'Confirm network access');
+      const cfKey = typeof getCurseForgeKey === 'function' ? await getCurseForgeKey() : '';
+      return depResolver.analyzeAndResolve({
+        principal: actor,
+        serverId: ctx.serverId,
+        cloneName: data?.cloneName,
+        minecraft: data?.minecraft || '',
+        allowNetwork: data?.allowNetwork === true,
+        providers: Array.isArray(data?.providers) && data.providers.length ? data.providers : ['modrinth'],
+        curseforgeApiKey: cfKey,
+      });
+    },
+    async updateCheck(data, actor = owner) {
+      const ctx = current(actor);
+      return updatePipeline.checkCompatibleUpdates({
+        principal: actor,
+        serverId: ctx.serverId,
+        cloneName: data?.cloneName,
+        minecraft: data?.minecraft || '',
+        allowNetwork: data?.allowNetwork === true,
+      });
+    },
+    async deployList(actor = owner) {
+      const ctx = current(actor, 'repair.deploy');
+      return deployer.list({ principal: actor, serverId: ctx.serverId });
+    },
+    async deployPreview(data, actor = owner) {
+      const ctx = current(actor, 'repair.deploy');
+      return deployer.preview({
+        principal: actor,
+        serverId: ctx.serverId,
+        revisionName: data?.revisionName,
+        verificationId: data?.verificationId,
+      });
+    },
+    async deployApply(data, actor = owner) {
+      const ctx = current(actor, 'repair.deploy');
+      if (serverRunning()) fail('SERVER_RUNNING', 'Stop the managed server before deployment');
+      const release = acquireMutation();
+      try {
+        return await deployer.apply({
+          principal: actor,
+          serverId: ctx.serverId,
+          ticket: data?.ticket,
+          confirmed: data?.confirmed === true,
+        });
+      } finally {
+        release();
+      }
+    },
+    async deployRollback(data, actor = owner) {
+      const ctx = current(actor, 'repair.deploy');
+      if (serverRunning()) fail('SERVER_RUNNING', 'Stop the managed server before deployment rollback');
+      const release = acquireMutation();
+      try {
+        return await deployer.rollback({
+          principal: actor,
+          serverId: ctx.serverId,
+          transactionId: data?.transactionId,
+          confirmed: data?.confirmed === true,
+        });
+      } finally {
+        release();
+      }
+    },
+    async deployRecover(data, actor = owner) {
+      const ctx = current(actor, 'repair.deploy');
+      if (serverRunning()) fail('SERVER_RUNNING', 'Stop the managed server before deployment recovery');
+      const release = acquireMutation();
+      try {
+        return await deployer.recover({
+          principal: actor,
+          serverId: ctx.serverId,
+          transactionId: data?.transactionId,
+          confirmed: data?.confirmed === true,
+        });
+      } finally {
+        release();
+      }
+    },
     start(kind, data, actor = owner) {
       const ctx = current(actor);
-      if (!['clone', 'repair', 'update', 'import', 'download', 'verify'].includes(kind) || !data || data.confirmed !== true) fail('INVALID_ARGUMENT', 'Confirm the lab operation');
-      if (['import', 'download'].includes(kind) && actor.id !== owner.id) fail('FORBIDDEN', 'Only the local owner may add candidates');
+      const supported = ['clone', 'repair', 'update', 'import', 'download', 'verify', 'resolve-repair', 'isolate', 'boot-verify', 'update-stage-verify'];
+      if (!supported.includes(kind) || !data || data.confirmed !== true) fail('INVALID_ARGUMENT', 'Confirm the lab operation');
+      if (['import', 'download', 'resolve-repair', 'update-stage-verify'].includes(kind) && actor.id !== owner.id) fail('FORBIDDEN', 'Only the local owner may download or import candidates');
       try { data = structuredClone(data); } catch { fail('INVALID_ARGUMENT', 'Invalid lab operation'); }
       if (serverRunning()) fail('SERVER_RUNNING', 'Stop the managed server before lab operations');
       if (active) fail('LAB_BUSY', 'A lab job is already running');
@@ -119,9 +320,15 @@ export function createDesktopLab({ stateRoot, selectedServer, serverRunning, acq
       jobs.set(job.id, job); active = job;
       job.settled = (async () => {
         let lock;
+        let reservation = null;
         try {
           await authorize(actor, ctx.serverId); check(job.controller.signal);
           if (selectedServer() !== ctx.server || serverRunning()) fail('SERVER_UNAVAILABLE', 'Server changed');
+          const quotaKind = kind === 'clone' ? 'clone' : (kind === 'import' || kind === 'download') ? 'candidate' : ['repair', 'update', 'resolve-repair', 'update-stage-verify'].includes(kind) ? 'revision' : 'temp';
+          const estBytes = ['import', 'download', 'resolve-repair', 'update-stage-verify'].includes(kind) ? 64 * 1024 * 1024 : 0;
+          if (['clone', 'repair', 'update', 'import', 'download', 'resolve-repair', 'update-stage-verify'].includes(kind)) {
+            reservation = await labManager.reserveQuota({ principal: actor, serverId: ctx.serverId, kind: quotaKind, estimatedBytes: estBytes });
+          }
           const dirs = await roots(ctx.server, ctx.serverId);
           lock = await acquireServerLock(ctx.server, stateRoot);
           check(job.controller.signal);
@@ -144,12 +351,112 @@ export function createDesktopLab({ stateRoot, selectedServer, serverRunning, acq
             const result = await update({ principal: actor, serverId: ctx.serverId, cloneName: data.cloneName, revisionName: data.revisionName, targetName: data.targetName, candidateName: data.candidateName }, options);
             return { ...result, findings: result.findings.slice(0, 200), findingsTruncated: result.findings.length > 200 };
           }
+          if (kind === 'resolve-repair') {
+            const result = await depResolver.downloadAndRepairRevision({
+              principal: actor,
+              serverId: ctx.serverId,
+              cloneName: data.cloneName,
+              revisionName: data.revisionName,
+              resolutionId: data.resolutionId,
+              allowNetwork: data.allowNetwork === true,
+              confirmed: true,
+              ...options,
+            });
+            const verified = await verifyRevision(result.path, options);
+            return { operationId: result.operationId, revisionName: data.revisionName, revisionDigest: verified.revisionDigest, dependency: result.dependency, candidate: result.candidate, findings: result.findings.slice(0, 200) };
+          }
+          if (kind === 'boot-verify') {
+            if (!safeName(data.revisionName)) fail('INVALID_ARGUMENT', 'Invalid revision name');
+            if (data.eulaAccepted !== true) fail('EULA_REQUIRED', 'Explicit user acceptance of the Minecraft EULA is required before isolated boot execution');
+            const revDir = path.join(dirs.revisionRoot, data.revisionName);
+            const verifiedRev = await verifyRevision(revDir, options);
+            const bootVerifier = createBootVerification({ runInVerifiedSandbox: makeBootRunner(), resolvePrincipal: resolve });
+            const verification = await bootVerifier.verify({
+              principal: actor,
+              serverId: ctx.serverId,
+              revisionId: data.revisionName,
+              revisionDigest: verifiedRev.revisionDigest,
+              eulaAccepted: data.eulaAccepted === true,
+              eulaAcceptedBy: actor.id,
+              eulaAcceptedAt: new Date().toISOString(),
+              timeoutMs: Number(data.timeoutMs) || 60_000,
+              signal: job.controller.signal,
+              onProgress: ev => { job.phase = ev.phase; },
+            });
+            const receipt = verification.status === 'verified'
+              ? receiptRegistry.issue({
+                  serverId: ctx.serverId,
+                  revisionName: data.revisionName,
+                  revisionDigest: verifiedRev.revisionDigest,
+                  verificationResult: verification,
+                })
+              : null;
+            return { revisionName: data.revisionName, revisionDigest: verifiedRev.revisionDigest, verification, receipt };
+          }
+          if (kind === 'isolate') {
+            if (!safeName(data.cloneName)) fail('INVALID_ARGUMENT', 'Invalid clone name');
+            if (data.eulaAccepted !== true) fail('EULA_REQUIRED', 'Explicit user acceptance of the Minecraft EULA is required before isolated execution');
+            const cloneDir = path.join(dirs.sandboxRoot, data.cloneName);
+            const verifiedClone = await verifyRevision(cloneDir, options);
+            const inspected = await inspectServer(cloneDir, { offline: true });
+            const graph = extractDependencyGraph(inspected);
+            const isoRunner = makeBootRunner();
+            const isol = createModIsolation({
+              runInVerifiedSandbox: async ({ serverId: sid, mods, signal }) => {
+                const outcome = await isoRunner({
+                  serverId: sid,
+                  revisionId: data.cloneName,
+                  revisionDigest: verifiedClone.revisionDigest,
+                  eulaAccepted: true,
+                  eulaAcceptedBy: actor.id,
+                  eulaAcceptedAt: new Date().toISOString(),
+                  mods,
+                  signal,
+                });
+                return outcome.ready ? 'pass' : 'fail';
+              },
+              resolvePrincipal: resolve,
+            });
+            return await isol.isolateWithDependencies({
+              principal: actor,
+              serverId: ctx.serverId,
+              mods: graph.mods,
+              dependencies: graph.dependencies,
+              maxRuns: Number(data.maxRuns) || 32,
+              signal: job.controller.signal,
+              onProgress: p => { job.phase = 'isolating'; job.completed = p.runs; job.total = p.totalRuns; },
+            });
+          }
+          if (kind === 'update-stage-verify') {
+            if (data.eulaAccepted !== true) fail('EULA_REQUIRED', 'Explicit user acceptance of the Minecraft EULA is required before isolated boot execution');
+            return await updatePipeline.stageAndVerifyUpdate({
+              principal: actor,
+              serverId: ctx.serverId,
+              cloneName: data.cloneName,
+              revisionName: data.revisionName,
+              targetName: data.targetName,
+              minecraft: data.minecraft || '',
+              updateId: data.updateId,
+              updateCandidate: data.updateCandidate,
+              allowNetwork: data.allowNetwork === true,
+              confirmed: true,
+              eulaAccepted: data.eulaAccepted === true,
+              eulaAcceptedBy: actor.id,
+              eulaAcceptedAt: new Date().toISOString(),
+              timeoutMs: Number(data.timeoutMs) || 60_000,
+              signal: job.controller.signal,
+              onProgress: ev => { job.phase = ev.phase; },
+            });
+          }
           const repair = createDependencyRepair({ resolveRoots: async () => dirs, resolvePrincipal: resolve });
           const result = await repair({ principal: actor, serverId: ctx.serverId, cloneName: data.cloneName, revisionName: data.revisionName, candidateName: data.candidateName, dependency: data.dependency }, options);
           const verified = await verifyRevision(result.path, options);
           await authorize(actor, ctx.serverId); check(job.controller.signal);
           return { operationId: result.operationId, revisionName: data.revisionName, revisionDigest: verified.revisionDigest, dependency: result.dependency, candidate: result.candidate, findings: result.findings.slice(0, 200), findingsTruncated: result.findings.length > 200 };
-        } finally { try { await lock?.release(); } finally { release(); } }
+        } finally {
+          reservation?.release();
+          try { await lock?.release(); } finally { release(); }
+        }
       })().then(result => { job.result = result; job.status = 'succeeded'; job.phase = 'completed'; }, error => { job.errorCode = typeof error?.code === 'string' && /^[A-Z_]{1,40}$/.test(error.code) ? error.code : 'LAB_FAILED'; job.status = job.errorCode === 'CANCELLED' ? 'cancelled' : 'failed'; job.phase = job.status; }).finally(() => { if (active === job) active = null; });
       return snapshot(job);
     },

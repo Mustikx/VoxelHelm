@@ -223,11 +223,26 @@ const pluginService = createDesktopPluginService({ selectedServer: () => selecte
 const dockerService = createDesktopDocker({ selectedServer: () => selected, resolvePrincipal: async id => (await accessReady).store?.resolve(id) || null });
 const makeMachinesReady = () => migrationReady.then(() => openDesktopMachines({ stateDir: path.join(stateRoot, 'machines'), selectedServer: () => selected, resolvePrincipal: async id => (await accessReady).store?.resolve(id) || null })).then(service => ({ service }), () => ({ service: null }));
 let machinesReady = makeMachinesReady();
-const makeLabService = () => createDesktopLab({ stateRoot, selectedServer: () => selected, serverRunning: () => !!child || ['starting', 'running', 'stopping'].includes(serverState), resolvePrincipal: async id => (await accessReady).store?.resolve(id) || null, acquireMutation() {
+const acquireDesktopMutation = () => {
   if (mutationInProgress) throw Object.assign(Error('Another server operation is in progress'), { code: 'BUSY' });
   mutationInProgress = true;
   return () => { mutationInProgress = false; };
-} });
+};
+const readSavedCurseForgeKey = async () => {
+  try {
+    const raw = JSON.parse(await fs.readFile(path.join(stateRoot, 'experience-settings.json'), 'utf8'));
+    if (typeof raw?.curseforgeApiKey === 'string' && raw.curseforgeApiKey.trim()) return raw.curseforgeApiKey.trim();
+  } catch {}
+  return process.env.VOXELHELM_CURSEFORGE_API_KEY || '';
+};
+const makeLabService = () => createDesktopLab({
+  stateRoot,
+  selectedServer: () => selected,
+  serverRunning: () => !!child || ['starting', 'running', 'stopping'].includes(serverState),
+  resolvePrincipal: async id => (await accessReady).store?.resolve(id) || null,
+  getCurseForgeKey: readSavedCurseForgeKey,
+  acquireMutation: acquireDesktopMutation,
+});
 let labService = makeLabService();
 const makeAutomationReady = () => migrationReady.then(() => openDesktopAutomation({
   stateDir: path.join(stateRoot, 'automation'), stateRoot,
@@ -608,6 +623,7 @@ const experienceRouter = createExperienceRouter({
   getSelected: () => selected,
   getChild: () => child,
   getSessionId: () => token,
+  acquireMutation: acquireDesktopMutation,
   sendServerCommand: (cmd) => writeServerCommand(child, cmd),
   configureRemoteListener,
   getRemoteListenerStatus: () => ({
@@ -837,10 +853,33 @@ async function apiImpl(action, data, access) {
     if (action === 'docker-remove') return dockerService.remove(data, actor);
     return dockerService.manage(data, actor);
   }
-  if (['lab-list', 'lab-clone-start', 'lab-repair-start', 'lab-update-start', 'lab-revision-verify', 'lab-candidate-import', 'lab-candidate-options', 'lab-candidate-download', 'lab-job-status', 'lab-job-cancel'].includes(action)) {
+  if ([
+    'lab-list', 'lab-usage', 'lab-cleanup', 'lab-recover-stale',
+    'lab-runtime-status', 'lab-diagnose-deps', 'lab-resolve-deps', 'lab-resolve-repair-start',
+    'lab-isolate-start', 'lab-boot-verify-start', 'lab-update-check', 'lab-update-stage-verify-start',
+    'lab-deploy-list', 'lab-deploy-preview', 'lab-deploy-apply', 'lab-deploy-rollback', 'lab-deploy-recover',
+    'lab-clone-start', 'lab-repair-start', 'lab-update-start', 'lab-revision-verify',
+    'lab-candidate-import', 'lab-candidate-options', 'lab-candidate-download', 'lab-job-status', 'lab-job-cancel',
+  ].includes(action)) {
     const actor = access?.owner ? undefined : access?.resolvePrincipal();
     if (!access?.owner && !actor) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
     if (action === 'lab-list') return labService.list(actor);
+    if (action === 'lab-usage') return labService.usage(actor);
+    if (action === 'lab-cleanup') return labService.cleanup(data, actor);
+    if (action === 'lab-recover-stale') return labService.recoverStale(data, actor);
+    if (action === 'lab-runtime-status') return labService.runtimeStatus(actor);
+    if (action === 'lab-diagnose-deps') return labService.diagnoseDeps(data, actor);
+    if (action === 'lab-resolve-deps') return labService.resolveDeps(data, actor);
+    if (action === 'lab-resolve-repair-start') return labService.start('resolve-repair', data, actor);
+    if (action === 'lab-isolate-start') return labService.start('isolate', data, actor);
+    if (action === 'lab-boot-verify-start') return labService.start('boot-verify', data, actor);
+    if (action === 'lab-update-check') return labService.updateCheck(data, actor);
+    if (action === 'lab-update-stage-verify-start') return labService.start('update-stage-verify', data, actor);
+    if (action === 'lab-deploy-list') return labService.deployList(actor);
+    if (action === 'lab-deploy-preview') return labService.deployPreview(data, actor);
+    if (action === 'lab-deploy-apply') return labService.deployApply(data, actor);
+    if (action === 'lab-deploy-rollback') return labService.deployRollback(data, actor);
+    if (action === 'lab-deploy-recover') return labService.deployRecover(data, actor);
     if (action === 'lab-clone-start') return labService.start('clone', data, actor);
     if (action === 'lab-repair-start') return labService.start('repair', data, actor);
     if (action === 'lab-update-start') return labService.start('update', data, actor);
@@ -1298,8 +1337,16 @@ async function apiImpl(action, data, access) {
 
 async function api(action, data, access) {
   if (!access.owner) authorizeDesktopAction(access.principal, action, data, selected);
-  const labOwnsMutation = ['lab-clone-start', 'lab-repair-start', 'lab-update-start', 'lab-revision-verify', 'lab-job-status', 'lab-job-cancel'].includes(action);
-  const exclusive = (!access.owner && !labOwnsMutation) || [
+  const selfManagedMutation = [
+    'lab-clone-start', 'lab-repair-start', 'lab-update-start', 'lab-revision-verify',
+    'lab-candidate-import', 'lab-candidate-download',
+    'lab-cleanup', 'lab-recover-stale', 'lab-resolve-repair-start',
+    'lab-isolate-start', 'lab-boot-verify-start', 'lab-update-stage-verify-start',
+    'lab-deploy-apply', 'lab-deploy-rollback', 'lab-deploy-recover',
+    'lab-job-status', 'lab-job-cancel',
+    'content-execute', 'content-toggle', 'content-remove', 'modpack-install', 'server-migrate', 'worlds-region-delete',
+  ].includes(action);
+  const exclusive = (!access.owner && !selfManagedMutation) || [
     'select',
     'start',
     'restart',
@@ -1314,6 +1361,12 @@ async function api(action, data, access) {
     'automation-rule-create',
     'automation-rule-resume',
     'lab-list',
+    'lab-usage',
+    'lab-diagnose-deps',
+    'lab-resolve-deps',
+    'lab-update-check',
+    'lab-deploy-list',
+    'lab-deploy-preview',
     'lab-candidate-options',
     'benchmark-capture',
     'benchmark-list',
@@ -1336,6 +1389,7 @@ async function api(action, data, access) {
     'schedule-disable',
     'tuning-apply',
     'repair-apply',
+    'remote-dashboard-configure',
     ...remoteActions,
   ].includes(action);
   if (!exclusive) return apiImpl(action, data, access);

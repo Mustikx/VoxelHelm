@@ -43,12 +43,19 @@ export function createSafeModUpdatePipeline({
   const modrinth = createModrinthCandidates({ fetcher });
   const bootVerifier = createBootVerification({ runInVerifiedSandbox, resolvePrincipal });
   const deployer = createRepairDeployment({
-    resolveRoots,
+    resolveRoots: async (serverId) => {
+      const r = await resolveRoots(serverId);
+      return {
+        ...r,
+        serverRoot: r?.serverRoot || r?.productionRoot,
+      };
+    },
     resolvePrincipal,
     resolveVerification: receiptRegistry.resolveVerification,
     serverStopped,
     clock,
   });
+  const pendingUpdates = new Map();
 
   return {
     async checkCompatibleUpdates({ principal, serverId, cloneName, minecraft, allowNetwork = false, signal } = {}) {
@@ -93,7 +100,9 @@ export function createSafeModUpdatePipeline({
           }
         }
         if (matched) {
-          updates.push({
+          const updateId = randomUUID();
+          const entry = {
+            updateId,
             targetName: item.file,
             modId: meta.id,
             currentVersion: meta.version,
@@ -103,7 +112,15 @@ export function createSafeModUpdatePipeline({
             versionNumber: matched.ver.versionNumber,
             minecraft,
             file: matched.primaryFile,
+          };
+          while (pendingUpdates.size >= 256) pendingUpdates.delete(pendingUpdates.keys().next().value);
+          pendingUpdates.set(updateId, {
+            ...entry,
+            serverId,
+            cloneName,
+            createdAt: clock(),
           });
+          updates.push(entry);
         }
       }
 
@@ -122,9 +139,13 @@ export function createSafeModUpdatePipeline({
       revisionName,
       targetName,
       minecraft,
+      updateId,
       updateCandidate,
       allowNetwork = false,
       confirmed = false,
+      eulaAccepted,
+      eulaAcceptedBy,
+      eulaAcceptedAt,
       timeoutMs = 60_000,
       signal,
       onProgress = () => {},
@@ -135,21 +156,29 @@ export function createSafeModUpdatePipeline({
       if (!safeName(cloneName) || !safeName(revisionName)) {
         fail('INVALID_ARGUMENT', 'Invalid cloneName or revisionName');
       }
-      if (!updateCandidate?.projectId || !updateCandidate?.versionId || !updateCandidate?.file?.sha512) {
+      const resolvedId = typeof updateId === 'string' && updateId ? updateId : typeof updateCandidate?.updateId === 'string' ? updateCandidate.updateId : '';
+      const authUpdate = resolvedId ? pendingUpdates.get(resolvedId) : null;
+      const effectiveCandidate = authUpdate || updateCandidate;
+      if (authUpdate && (authUpdate.serverId !== serverId || authUpdate.cloneName !== cloneName)) {
+        fail('FORBIDDEN', 'Update candidate is bound to a different server or clone');
+      }
+      if (!effectiveCandidate?.projectId || !effectiveCandidate?.versionId || !effectiveCandidate?.file?.sha512) {
         fail('INVALID_ARGUMENT', 'Valid updateCandidate metadata and SHA-512 hash required');
       }
+      const effectiveTarget = authUpdate ? authUpdate.targetName : targetName;
+      const effectiveMinecraft = authUpdate ? authUpdate.minecraft : minecraft;
       requirePermission(principal, 'sandbox.run', serverId);
 
       const roots = await resolveRoots(serverId);
       const candidateRoot = await fs.realpath(roots.candidateRoot);
-      const candidateName = `update-${updateCandidate.projectId}-${randomUUID().slice(0, 8)}.jar`;
+      const candidateName = `update-${effectiveCandidate.projectId}-${randomUUID().slice(0, 8)}.jar`;
 
       await modrinth.download(
         {
-          projectId: updateCandidate.projectId,
-          versionId: updateCandidate.versionId,
-          minecraft,
-          expectedSha512: updateCandidate.file.sha512,
+          projectId: effectiveCandidate.projectId,
+          versionId: effectiveCandidate.versionId,
+          minecraft: effectiveMinecraft,
+          expectedSha512: effectiveCandidate.file.sha512,
           candidateName,
           allowNetwork: true,
           confirmed: true,
@@ -173,7 +202,7 @@ export function createSafeModUpdatePipeline({
           serverId,
           cloneName,
           revisionName,
-          targetName,
+          targetName: effectiveTarget,
           candidateName,
         },
         { signal, onProgress }
@@ -184,6 +213,9 @@ export function createSafeModUpdatePipeline({
         serverId,
         revisionId: revisionName,
         revisionDigest: prepared.revisionDigest,
+        eulaAccepted,
+        eulaAcceptedBy: eulaAcceptedBy || principal.id,
+        eulaAcceptedAt,
         timeoutMs,
         signal,
         onProgress,

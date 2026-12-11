@@ -1,6 +1,6 @@
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
-import { promises as fs } from 'node:fs';
+import { promises as fs, constants } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -9,9 +9,33 @@ import { redact } from './doctor.js';
 
 const execute = promisify(execFile);
 const fail = (code, message) => { throw Object.assign(Error(message), { code }); };
-const SAFE_IMAGE = /^[a-z0-9][a-z0-9._\/-]{1,120}:[a-zA-Z0-9._-]{1,64}$/;
+const SAFE_IMMUTABLE_IMAGE = /^[a-z0-9][a-z0-9._\/-]{1,120}(?::[a-zA-Z0-9._-]{1,64})?@sha256:[a-f0-9]{64}$/;
+export const DEFAULT_ISOLATED_IMAGE = 'eclipse-temurin:21-jre-alpine@sha256:20f48e2112a6c7b5c9f3f87ef9703c8f882124b698ad830c025f6d6c31f92a11';
 
-export async function probeIsolatedRuntime({ runtimePath = '', runner = execute } = {}) {
+async function hashExecutable(filePath) {
+  const st = await fs.lstat(filePath);
+  if (st.isSymbolicLink() || !st.isFile() || st.size === 0 || st.size > 512 * 1024 * 1024) {
+    fail('INVALID_CONFIG', 'Runtime executable must be a regular non-symlink binary');
+  }
+  const handle = await fs.open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+  try {
+    const hash = createHash('sha256');
+    const buf = Buffer.allocUnsafe(64 * 1024);
+    for (;;) {
+      const { bytesRead } = await handle.read(buf, 0, buf.length, null);
+      if (!bytesRead) break;
+      hash.update(buf.subarray(0, bytesRead));
+    }
+    return hash.digest('hex');
+  } finally {
+    await handle.close();
+  }
+}
+
+export async function probeIsolatedRuntime({ runtimePath = '', expectedRuntimeSha256 = '', runner = execute } = {}) {
+  if (expectedRuntimeSha256 && !/^[a-f0-9]{64}$/.test(expectedRuntimeSha256)) {
+    fail('INVALID_ARGUMENT', 'expectedRuntimeSha256 must be a lowercase 64-char hex SHA-256 digest');
+  }
   const candidates = runtimePath
     ? [runtimePath]
     : process.platform === 'win32'
@@ -21,8 +45,16 @@ export async function probeIsolatedRuntime({ runtimePath = '', runner = execute 
   for (const candidate of candidates) {
     if (!path.isAbsolute(candidate) || /\.(?:cmd|bat)$/i.test(candidate)) continue;
     try {
-      const st = await fs.lstat(candidate);
-      if (st.isSymbolicLink() || !st.isFile()) continue;
+      const runtimeSha256 = await hashExecutable(candidate);
+      if (expectedRuntimeSha256 && runtimeSha256 !== expectedRuntimeSha256) {
+        return {
+          available: false,
+          runtimeKind: null,
+          runtimePath: candidate,
+          runtimeSha256,
+          reason: 'RUNTIME_HASH_MISMATCH',
+        };
+      }
       const env = process.platform === 'win32' && process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {};
       const { stdout } = await runner(candidate, ['version', '--format', '{{.Client.Version}}'], {
         shell: false,
@@ -34,6 +66,7 @@ export async function probeIsolatedRuntime({ runtimePath = '', runner = execute 
         available: true,
         runtimeKind: path.basename(candidate).toLowerCase().includes('podman') ? 'podman' : 'docker',
         runtimePath: candidate,
+        runtimeSha256,
         version: String(stdout || '').trim(),
       };
     } catch {
@@ -44,6 +77,7 @@ export async function probeIsolatedRuntime({ runtimePath = '', runner = execute 
     available: false,
     runtimeKind: null,
     runtimePath: null,
+    runtimeSha256: null,
     reason: 'ISOLATED_RUNTIME_UNAVAILABLE',
   };
 }
@@ -51,25 +85,37 @@ export async function probeIsolatedRuntime({ runtimePath = '', runner = execute 
 /**
  * Hardened isolated container boot runner for untrusted Minecraft revisions.
  * NEVER falls back to running untrusted mods directly on the host.
+ * Requires explicit recorded EULA acceptance and immutable digest-pinned images.
  */
 export function createContainerBootRunner({
   runtimePath,
-  image = 'eclipse-temurin:21-jre-alpine',
+  expectedRuntimeSha256 = '',
+  image = DEFAULT_ISOLATED_IMAGE,
   resolveRevisionDir,
   spawner = spawn,
   runner = execute,
   memoryLimit = '1536m',
   cpuLimit = '2',
   pidsLimit = 256,
+  timeoutMs = 90_000,
 } = {}) {
   if (typeof resolveRevisionDir !== 'function') fail('INVALID_ARGUMENT', 'resolveRevisionDir is required');
-  if (!SAFE_IMAGE.test(image)) fail('INVALID_ARGUMENT', 'Invalid container image tag');
+  if (!SAFE_IMMUTABLE_IMAGE.test(image)) fail('INVALID_ARGUMENT', 'Container image must use an immutable @sha256:<digest> reference');
 
-  return async function runInVerifiedSandbox({ serverId, revisionId, revisionDigest, signal } = {}) {
+  return async function runInVerifiedSandbox({ serverId, revisionId, revisionDigest, eulaAccepted, eulaAcceptedBy, eulaAcceptedAt, signal } = {}) {
     if (signal?.aborted) fail('CANCELLED', 'Isolated boot cancelled before start');
-    const probed = await probeIsolatedRuntime({ runtimePath, runner });
+    if (eulaAccepted !== true) {
+      fail('EULA_REQUIRED', 'Explicit user acceptance of the Minecraft EULA is required before isolated execution');
+    }
+    const recordedEula = {
+      accepted: true,
+      acceptedBy: typeof eulaAcceptedBy === 'string' && eulaAcceptedBy.trim() ? eulaAcceptedBy.trim().slice(0, 128) : 'explicit-user',
+      acceptedAt: typeof eulaAcceptedAt === 'string' && !Number.isNaN(Date.parse(eulaAcceptedAt)) ? eulaAcceptedAt : new Date().toISOString(),
+    };
+
+    const probed = await probeIsolatedRuntime({ runtimePath, expectedRuntimeSha256, runner });
     if (!probed.available) {
-      fail('ISOLATED_RUNTIME_UNAVAILABLE', 'No verified container runtime is available; refusing host fallback');
+      fail(probed.reason === 'RUNTIME_HASH_MISMATCH' ? 'RUNTIME_HASH_MISMATCH' : 'ISOLATED_RUNTIME_UNAVAILABLE', 'No verified container runtime is available; refusing host fallback');
     }
 
     const revDir = await resolveRevisionDir(serverId, revisionId);
@@ -83,7 +129,8 @@ export function createContainerBootRunner({
     const env = process.platform === 'win32' && process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {};
 
     try {
-      await fs.writeFile(path.join(scratchWork, 'eula.txt'), 'eula=true\n', 'utf8');
+      await fs.writeFile(path.join(scratchWork, 'eula.txt'), `# Explicit user acceptance by ${recordedEula.acceptedBy} at ${recordedEula.acceptedAt}\neula=true\n`, 'utf8');
+      await fs.writeFile(path.join(scratchWork, '.vh-eula-acceptance.json'), JSON.stringify(recordedEula), { mode: 0o600 });
       await fs.writeFile(
         path.join(scratchWork, 'server.properties'),
         'online-mode=false\nlevel-type=flat\nview-distance=2\nspawn-npcs=false\nspawn-animals=false\n',
@@ -98,6 +145,7 @@ export function createContainerBootRunner({
         '--read-only',
         '--cap-drop=ALL',
         '--security-opt=no-new-privileges',
+        '--user=65534:65534',
         `--pids-limit=${pidsLimit}`,
         `--memory=${memoryLimit}`,
         `--cpus=${cpuLimit}`,
@@ -109,10 +157,13 @@ export function createContainerBootRunner({
         'java', '-Xms256M', '-Xmx1024M', '-jar', `/srv/${verified.serverJar}`, 'nogui',
       ];
 
-      let ready = false;
+      let readyWhileAlive = false;
       let excerpt = '';
       let exited = false;
       let exitCode = null;
+      let exitSignal = null;
+      let timedOut = false;
+      let aborted = false;
 
       await new Promise((resolve, reject) => {
         const proc = spawner(probed.runtimePath, args, {
@@ -122,17 +173,28 @@ export function createContainerBootRunner({
           env,
         });
 
-        const onAbort = () => {
+        const cleanupContainer = () => {
           runner(probed.runtimePath, ['rm', '-f', containerName], { shell: false, timeout: 5000, windowsHide: true, env }).catch(() => {});
           try { proc.kill('SIGKILL'); } catch {}
+        };
+
+        const runTimer = setTimeout(() => {
+          timedOut = true;
+          cleanupContainer();
+        }, timeoutMs);
+        runTimer.unref?.();
+
+        const onAbort = () => {
+          aborted = true;
+          cleanupContainer();
         };
         signal?.addEventListener('abort', onAbort, { once: true });
 
         const onChunk = (buf) => {
           const text = redact(buf.toString('utf8'));
           excerpt = (excerpt + text).slice(-8192);
-          if (!ready && /Done \([^)]+\)!|For help, type|Listening on /i.test(excerpt)) {
-            ready = true;
+          if (!exited && !readyWhileAlive && /Done \([^)]+\)!|For help, type|Listening on /i.test(excerpt)) {
+            readyWhileAlive = true;
             try { proc.stdin?.write('stop\n'); } catch {}
             setTimeout(() => {
               if (!exited) {
@@ -145,35 +207,63 @@ export function createContainerBootRunner({
         proc.stdout?.on('data', onChunk);
         proc.stderr?.on('data', onChunk);
         proc.once('error', (err) => {
+          clearTimeout(runTimer);
           signal?.removeEventListener('abort', onAbort);
+          cleanupContainer();
           reject(err);
         });
-        proc.once('exit', (code) => {
+        proc.once('exit', (code, sig) => {
+          clearTimeout(runTimer);
           exited = true;
           exitCode = code;
+          exitSignal = sig || null;
           signal?.removeEventListener('abort', onAbort);
           resolve();
         });
       });
 
-      if (ready) {
+      const postVerify = await verifyRevision(revDir, { signal }).catch(() => null);
+      if (!postVerify || postVerify.revisionDigest !== revisionDigest) {
+        fail('REVISION_CHANGED', 'Revision digest drifted during isolated boot');
+      }
+
+      if (aborted) fail('CANCELLED', 'Isolated boot cancelled');
+
+      const shutdownVerified = Boolean(readyWhileAlive && !timedOut && exitCode === 0 && !exitSignal);
+      if (shutdownVerified) {
         return {
           status: 'ready',
           ready: true,
-          processRunning: true,
-          revisionDigest: verified.revisionDigest,
+          processRunning: !exited,
+          exited,
+          shutdownVerified: true,
+          exitCode: 0,
+          isolated: true,
+          eulaRecorded: true,
+          eulaAcceptedBy: recordedEula.acceptedBy,
+          eulaAcceptedAt: recordedEula.acceptedAt,
+          revisionDigest: postVerify.revisionDigest,
           runtimeKind: probed.runtimeKind,
+          runtimeSha256: probed.runtimeSha256,
+          image,
           diagnosticExcerpt: excerpt,
         };
       }
 
       return {
-        status: 'crashed',
+        status: timedOut ? 'timeout' : 'crashed',
         ready: false,
-        processRunning: false,
+        processRunning: !exited,
+        exited,
+        shutdownVerified: false,
         exitCode,
-        revisionDigest: verified.revisionDigest,
+        exitSignal,
+        isolated: true,
+        eulaRecorded: true,
+        revisionDigest: postVerify.revisionDigest,
         runtimeKind: probed.runtimeKind,
+        runtimeSha256: probed.runtimeSha256,
+        image,
         diagnosticExcerpt: excerpt,
       };
     } finally {
@@ -206,7 +296,12 @@ export function createBootReceiptRegistry({ secret = randomBytes(32), ttlMs = 15
 
   return {
     issue({ serverId, revisionName, revisionDigest, verificationResult, runtimeKind = 'container' } = {}) {
-      if (!verificationResult || verificationResult.status !== 'verified' || verificationResult.revisionDigest !== revisionDigest) {
+      if (
+        !verificationResult ||
+        verificationResult.status !== 'verified' ||
+        verificationResult.revisionDigest !== revisionDigest ||
+        verificationResult.isolated === false
+      ) {
         fail('VERIFICATION_REQUIRED', 'Cannot issue boot receipt without verified isolated boot result');
       }
       const now = clock();

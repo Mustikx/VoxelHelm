@@ -41,7 +41,7 @@ test('createContainerBootRunner refuses host fallback, enforces hardened contain
     resolveRevisionDir: async () => revDir,
   });
   await assert.rejects(
-    () => unavailRunner({ serverId: 'srv-boot', revisionId: 'rev-1', revisionDigest: verified.revisionDigest }),
+    () => unavailRunner({ serverId: 'srv-boot', revisionId: 'rev-1', revisionDigest: verified.revisionDigest, eulaAccepted: true, eulaAcceptedBy: operator.id }),
     { code: 'ISOLATED_RUNTIME_UNAVAILABLE' }
   );
 
@@ -72,11 +72,23 @@ test('createContainerBootRunner refuses host fallback, enforces hardened contain
     resolvePrincipal: async () => operator,
   });
 
+  await assert.rejects(
+    () => bv.verify({
+      principal: operator,
+      serverId: 'srv-boot',
+      revisionId: 'rev-1',
+      revisionDigest: verified.revisionDigest,
+    }),
+    { code: 'EULA_REQUIRED' }
+  );
+
   const res = await bv.verify({
     principal: operator,
     serverId: 'srv-boot',
     revisionId: 'rev-1',
     revisionDigest: verified.revisionDigest,
+    eulaAccepted: true,
+    eulaAcceptedBy: operator.id,
   });
 
   assert.equal(res.status, 'verified');
@@ -133,6 +145,8 @@ test('createContainerBootRunner refuses host fallback, enforces hardened contain
     serverId: 'srv-boot',
     revisionId: 'rev-1',
     revisionDigest: verified.revisionDigest,
+    eulaAccepted: true,
+    eulaAcceptedBy: operator.id,
   });
   assert.equal(crashed.status, 'inconclusive');
 });

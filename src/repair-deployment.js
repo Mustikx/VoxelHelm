@@ -10,8 +10,18 @@ const fail = (code, message) => { throw Object.assign(Error(message), { code });
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const hashPattern = /^[a-f0-9]{64}$/;
 const safeName = name => typeof name === 'string' && name.length > 0 && name.length <= 180 && name !== '.' && name !== '..' && !/[<>:"/\\|?*\x00-\x1f]/.test(name) && !/[. ]$/.test(name) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name);
-const same = (a, b) => a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+const same = (a, b) => a.dev === b.dev && a.ino === b.ino && a.size === b.size && (a.mtimeNs ?? BigInt(Math.round(a.mtimeMs))) === (b.mtimeNs ?? BigInt(Math.round(b.mtimeMs))) && (a.ctimeNs ?? BigInt(Math.round(a.ctimeMs))) === (b.ctimeNs ?? BigInt(Math.round(b.ctimeMs)));
 const inside = (a, b) => { const rel = path.relative(a, b); return !rel || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep)); };
+const lstatBig = file => fs.lstat(file, { bigint: true });
+const DECIMAL_ID = /^(?:0|[1-9][0-9]*)$/;
+function parseExactIdentity(value) {
+  if (typeof value === 'string' && DECIMAL_ID.test(value)) return BigInt(value);
+  if (typeof value === 'number') {
+    if (Number.isSafeInteger(value) && value >= 0) return BigInt(value);
+    fail('CORRUPT_STATE', 'Legacy deployment journal contains rounded non-exact filesystem identity');
+  }
+  fail('CORRUPT_STATE', 'Invalid deployment journal');
+}
 async function directory(value) {
   if (typeof value !== 'string' || !path.isAbsolute(value)) fail('INVALID_ARGUMENT', 'Invalid configured directory');
   const st = await fs.lstat(value);
@@ -19,23 +29,24 @@ async function directory(value) {
   return fs.realpath(value);
 }
 async function hashFile(file, max = 256 * 1024 * 1024) {
-  const stat = await fs.lstat(file);
-  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > max) fail('SOURCE_CHANGED', 'Expected a bounded regular file');
+  const stat = await lstatBig(file);
+  const maxBig = BigInt(max);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > maxBig) fail('SOURCE_CHANGED', 'Expected a bounded regular file');
   const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
   try {
-    if (!same(stat, await handle.stat())) fail('SOURCE_CHANGED', 'File changed');
+    if (!same(stat, await handle.stat({ bigint: true }))) fail('SOURCE_CHANGED', 'File changed');
     const hash = createHash('sha256'), buffer = Buffer.allocUnsafe(64 * 1024); let size = 0;
-    for (;;) { const { bytesRead } = await handle.read(buffer, 0, buffer.length, null); if (!bytesRead) break; size += bytesRead; if (size > stat.size || size > max) fail('SOURCE_CHANGED', 'File changed'); hash.update(buffer.subarray(0, bytesRead)); }
-    if (size !== stat.size || !same(stat, await handle.stat()) || !same(stat, await fs.lstat(file))) fail('SOURCE_CHANGED', 'File changed');
+    for (;;) { const { bytesRead } = await handle.read(buffer, 0, buffer.length, null); if (!bytesRead) break; size += bytesRead; if (BigInt(size) > stat.size || size > max) fail('SOURCE_CHANGED', 'File changed'); hash.update(buffer.subarray(0, bytesRead)); }
+    if (BigInt(size) !== stat.size || !same(stat, await handle.stat({ bigint: true })) || !same(stat, await lstatBig(file))) fail('SOURCE_CHANGED', 'File changed');
     return { size, sha256: hash.digest('hex') };
   } finally { await handle.close(); }
 }
 async function copyCandidate(source, target, expected, signal, onCreated) {
-  const before = await fs.lstat(source);
-  if (!before.isFile() || before.isSymbolicLink() || before.size !== expected.size) fail('SOURCE_CHANGED', 'Candidate changed');
+  const before = await lstatBig(source);
+  if (!before.isFile() || before.isSymbolicLink() || before.size !== BigInt(expected.size)) fail('SOURCE_CHANGED', 'Candidate changed');
   const input = await fs.open(source, constants.O_RDONLY | (constants.O_NOFOLLOW || 0)); let output;
   try {
-    if (!same(before, await input.stat())) fail('SOURCE_CHANGED', 'Candidate changed');
+    if (!same(before, await input.stat({ bigint: true }))) fail('SOURCE_CHANGED', 'Candidate changed');
     output = await fs.open(target, 'wx', 0o600);
     onCreated();
     const hash = createHash('sha256'), buffer = Buffer.allocUnsafe(64 * 1024); let size = 0;
@@ -47,7 +58,7 @@ async function copyCandidate(source, target, expected, signal, onCreated) {
       let offset = 0; while (offset < bytesRead) { const result = await output.write(buffer, offset, bytesRead - offset, null); if (!result.bytesWritten) fail('DEPLOY_FAILED', 'Candidate copy failed'); offset += result.bytesWritten; }
     }
     await output.sync();
-    if (size !== expected.size || hash.digest('hex') !== expected.sha256 || !same(before, await input.stat()) || !same(before, await fs.lstat(source))) fail('SOURCE_CHANGED', 'Candidate changed');
+    if (size !== expected.size || hash.digest('hex') !== expected.sha256 || !same(before, await input.stat({ bigint: true })) || !same(before, await lstatBig(source))) fail('SOURCE_CHANGED', 'Candidate changed');
   } finally { await output?.close(); await input.close(); }
 }
 
@@ -64,10 +75,10 @@ export function createRepairDeployment({ resolveRoots, resolvePrincipal, resolve
   async function roots(serverId) {
     const value = await resolveRoots(serverId), server = await directory(value?.serverRoot), revisions = await directory(value?.revisionRoot), state = await directory(value?.stateRoot);
     if (inside(server, revisions) || inside(revisions, server) || inside(server, state) || inside(state, server)) fail('INVALID_ARGUMENT', 'Deployment roots overlap production');
-    let backupRoot = null;
-    if (value?.backupRoot) {
-      backupRoot = await directory(value.backupRoot);
-      if (inside(server, backupRoot) || inside(backupRoot, server)) fail('INVALID_ARGUMENT', 'Backup root overlaps production');
+    if (typeof value?.backupRoot !== 'string' || !path.isAbsolute(value.backupRoot)) fail('INVALID_ARGUMENT', 'Mandatory verified backupRoot is required for deployment');
+    const backupRoot = await directory(value.backupRoot);
+    if (inside(server, backupRoot) || inside(backupRoot, server) || inside(revisions, backupRoot) || inside(backupRoot, revisions) || inside(state, backupRoot) || inside(backupRoot, state)) {
+      fail('INVALID_ARGUMENT', 'Backup root must be separate from production, revisions, and deployment state');
     }
     const stateStat = await fs.lstat(state);
     if (process.platform !== 'win32' && (stateStat.mode & 0o077)) fail('INVALID_ARGUMENT', 'Deployment state root must be private');
@@ -126,30 +137,40 @@ export function createRepairDeployment({ resolveRoots, resolvePrincipal, resolve
   }
   async function readJournal(dirs, id, serverId) {
     if (!idPattern.test(id)) fail('INVALID_ARGUMENT', 'Invalid transaction ID');
-    const file = path.join(dirs.journals, id + '.json'), st = await fs.lstat(file);
-    if (!st.isFile() || st.isSymbolicLink() || st.size > 16 * 1024) fail('CORRUPT_STATE', 'Invalid deployment journal');
+    const file = path.join(dirs.journals, id + '.json'), st = await lstatBig(file);
+    if (!st.isFile() || st.isSymbolicLink() || st.size > 16384n) fail('CORRUPT_STATE', 'Invalid deployment journal');
     let data; try { data = JSON.parse(await fs.readFile(file, 'utf8')); } catch { fail('CORRUPT_STATE', 'Invalid deployment journal'); }
-    const validFileId = v => typeof v === 'number' && Number.isInteger(v) && v >= 0;
-    if (!data || data.version !== 1 || data.id !== id || data.serverId !== serverId || !['prepared', 'committed', 'rolledback'].includes(data.status) || !safeName(data.candidateName) || !data.candidateName.toLowerCase().endsWith('.jar') || data.tempName !== '.vh-deploy-' + id + '.tmp' || !hashPattern.test(data.sha256) || !hashPattern.test(data.revisionDigest) || !Number.isSafeInteger(data.size) || data.size < 0 || data.size > 64 * 1024 * 1024 || data.status === 'committed' && (!validFileId(data.dev) || !validFileId(data.ino))) fail('CORRUPT_STATE', 'Invalid deployment journal');
+    if (!data || data.version !== 1 || data.id !== id || data.serverId !== serverId || !['prepared', 'committed', 'rolledback'].includes(data.status) || !safeName(data.candidateName) || !data.candidateName.toLowerCase().endsWith('.jar') || data.tempName !== '.vh-deploy-' + id + '.tmp' || !hashPattern.test(data.sha256) || !hashPattern.test(data.revisionDigest) || !Number.isSafeInteger(data.size) || data.size < 0 || data.size > 64 * 1024 * 1024) fail('CORRUPT_STATE', 'Invalid deployment journal');
+    if (data.status === 'committed') {
+      data.dev = parseExactIdentity(data.dev);
+      data.ino = parseExactIdentity(data.ino);
+    }
     data.operation ??= 'add';
-    if (!['add', 'replace'].includes(data.operation) || (data.operation === 'replace' && (data.oldName !== '.vh-deploy-' + id + '.old' || !hashPattern.test(data.oldSha256) || !Number.isSafeInteger(data.oldSize) || data.oldSize < 0 || data.oldSize > 64 * 1024 * 1024 || ![data.oldDev, data.oldIno, data.newDev, data.newIno].every(validFileId)))) fail('CORRUPT_STATE', 'Invalid deployment journal');
+    if (!['add', 'replace'].includes(data.operation)) fail('CORRUPT_STATE', 'Invalid deployment journal');
+    if (data.operation === 'replace') {
+      if (data.oldName !== '.vh-deploy-' + id + '.old' || !hashPattern.test(data.oldSha256) || !Number.isSafeInteger(data.oldSize) || data.oldSize < 0 || data.oldSize > 64 * 1024 * 1024) fail('CORRUPT_STATE', 'Invalid deployment journal');
+      data.oldDev = parseExactIdentity(data.oldDev);
+      data.oldIno = parseExactIdentity(data.oldIno);
+      data.newDev = parseExactIdentity(data.newDev);
+      data.newIno = parseExactIdentity(data.newIno);
+    }
     return data;
   }
-  async function statOrNull(file) { try { return await fs.lstat(file); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } }
+  async function statOrNull(file) { try { return await lstatBig(file); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } }
   async function matches(file, dev, ino, size, sha256) {
     const st = await statOrNull(file);
-    if (!st || !st.isFile() || st.isSymbolicLink() || st.dev !== dev || st.ino !== ino) return false;
+    if (!st || !st.isFile() || st.isSymbolicLink() || st.dev !== BigInt(dev) || st.ino !== BigInt(ino)) return false;
     const digest = await hashFile(file, 64 * 1024 * 1024);
-    return digest.size === size && digest.sha256 === sha256 && same(st, await fs.lstat(file));
+    return digest.size === size && digest.sha256 === sha256 && same(st, await lstatBig(file));
   }
   async function replaceApply({ dirs, principal, serverId, saved, artifact, signal, id, temp, tempName, backupSnapshot = null }) {
     const target = path.join(dirs.mods, artifact.candidateName), oldName = '.vh-deploy-' + id + '.old', backup = path.join(dirs.mods, oldName);
     let owned = false, journal = false;
     try {
       await copyCandidate(path.join(artifact.root, 'mods', artifact.candidateName), temp, artifact.candidate, signal, () => { owned = true; });
-      const old = await fs.lstat(target), staged = await fs.lstat(temp);
+      const old = await lstatBig(target), staged = await lstatBig(temp);
       if (!old.isFile() || old.isSymbolicLink() || !staged.isFile() || staged.isSymbolicLink()) fail('PRODUCTION_CHANGED', 'Production file changed');
-      let record = { version: 1, id, serverId, operation: 'replace', status: 'prepared', candidateName: artifact.candidateName, sha256: artifact.candidate.sha256, size: artifact.candidate.size, tempName, oldName, oldSha256: artifact.original.sha256, oldSize: artifact.original.size, oldDev: old.dev, oldIno: old.ino, newDev: staged.dev, newIno: staged.ino, revisionDigest: artifact.revisionDigest };
+      let record = { version: 1, id, serverId, operation: 'replace', status: 'prepared', candidateName: artifact.candidateName, sha256: artifact.candidate.sha256, size: artifact.candidate.size, tempName, oldName, oldSha256: artifact.original.sha256, oldSize: artifact.original.size, oldDev: old.dev.toString(10), oldIno: old.ino.toString(10), newDev: staged.dev.toString(10), newIno: staged.ino.toString(10), revisionDigest: artifact.revisionDigest, backupSnapshot };
       await writeJournal(dirs, record, true, () => { journal = true; });
       if (signal?.aborted) fail('CANCELLED', 'Deployment cancelled');
       await authorize(principal, serverId); await stopped(serverId); await receipt(serverId, saved.revisionName, artifact.revisionDigest, saved.verificationId); await productionMatches(dirs, artifact);
@@ -161,7 +182,7 @@ export function createRepairDeployment({ resolveRoots, resolvePrincipal, resolve
       if (!await matches(target, old.dev, old.ino, record.oldSize, record.oldSha256) || !await matches(backup, old.dev, old.ino, record.oldSize, record.oldSha256) || !await matches(temp, staged.dev, staged.ino, record.size, record.sha256)) fail('PRODUCTION_CHANGED', 'Deployment files changed');
       if (signal?.aborted) fail('CANCELLED', 'Deployment cancelled');
       await fs.rename(temp, target); owned = false;
-      record = { ...record, status: 'committed', dev: staged.dev, ino: staged.ino };
+      record = { ...record, status: 'committed', dev: staged.dev.toString(10), ino: staged.ino.toString(10) };
       await writeJournal(dirs, record);
       return { transactionId: id, candidateName: artifact.candidateName, revisionDigest: artifact.revisionDigest, cleanupWarning: false, backupSnapshot };
     } catch (error) {
@@ -169,6 +190,13 @@ export function createRepairDeployment({ resolveRoots, resolvePrincipal, resolve
       if (owned) { try { await fs.unlink(temp); } catch (cleanup) { if (cleanup.code !== 'ENOENT') fail('RECOVERY_REQUIRED', 'Staged file requires inspection: ' + id); } }
       throw error;
     }
+  }
+  function serializeJournal(record) {
+    const out = { ...record };
+    for (const k of ['dev', 'ino', 'oldDev', 'oldIno', 'newDev', 'newIno']) {
+      if (typeof out[k] === 'bigint') out[k] = out[k].toString(10);
+    }
+    return out;
   }
   async function replaceRecover({ dirs, principal, serverId, record }) {
     const target = path.join(dirs.mods, record.candidateName), temp = path.join(dirs.mods, record.tempName), backup = path.join(dirs.mods, record.oldName);
@@ -179,7 +207,7 @@ export function createRepairDeployment({ resolveRoots, resolvePrincipal, resolve
     if (record.status === 'committed') {
       if (!oldBackup && await oldMatch(target) && !tempStat) {
         await authorize(principal, serverId); await stopped(serverId);
-        await writeJournal(dirs, { ...record, status: 'rolledback' });
+        await writeJournal(dirs, serializeJournal({ ...record, status: 'rolledback' }));
         return { transactionId: record.id, status: 'rolledback' };
       }
       if (!oldBackup || !await newMatch(target)) fail('RECOVERY_REQUIRED', 'Committed replacement changed');
@@ -192,7 +220,7 @@ export function createRepairDeployment({ resolveRoots, resolvePrincipal, resolve
     if (targetNew) await fs.rename(backup, target);
     else if (oldBackup) await fs.unlink(backup);
     if (tempStat) await fs.unlink(temp);
-    await writeJournal(dirs, { ...record, status: 'rolledback' });
+    await writeJournal(dirs, serializeJournal({ ...record, status: 'rolledback' }));
     return { transactionId: record.id, status: 'rolledback' };
   }
   async function stopped(serverId) { if (await serverStopped(serverId) !== true) fail('SERVER_RUNNING', 'Stop the managed server before deployment'); }
@@ -236,31 +264,33 @@ export function createRepairDeployment({ resolveRoots, resolvePrincipal, resolve
         if (artifact.revisionDigest !== saved.revisionDigest || artifact.candidateName !== saved.candidateName || artifact.operation !== saved.operation) fail('REVISION_CHANGED', 'Revision changed');
         await receipt(serverId, saved.revisionName, artifact.revisionDigest, saved.verificationId);
         await productionMatches(dirs, artifact);
-        let backupSnapshot = null;
-        if (dirs.backupRoot) {
-          backupSnapshot = `pre-deploy-${id}`;
-          const backupDest = path.join(dirs.backupRoot, backupSnapshot);
+        const backupSnapshot = `pre-deploy-${id}`;
+        const backupDest = path.join(dirs.backupRoot, backupSnapshot);
+        try {
           await createServerBackup(dirs.server, backupDest);
           const verifiedBackup = await verifyBackup(backupDest);
           if (!verifiedBackup?.verified) fail('BACKUP_FAILED', 'Pre-deployment backup verification failed');
+        } catch (err) {
+          if (err?.code === 'BACKUP_FAILED') throw err;
+          throw Object.assign(Error('Pre-deployment backup failed: ' + err.message), { code: 'BACKUP_FAILED' });
         }
         if (artifact.operation === 'replace') return await replaceApply({ dirs, principal, serverId, saved, artifact, signal, id, temp, tempName, backupSnapshot });
         await copyCandidate(path.join(artifact.root, 'mods', artifact.candidateName), temp, artifact.candidate, signal, () => { tempOwned = true; });
-        record = { version: 1, id, serverId, status: 'prepared', candidateName: artifact.candidateName, sha256: artifact.candidate.sha256, size: artifact.candidate.size, tempName, revisionDigest: artifact.revisionDigest };
+        record = { version: 1, id, serverId, status: 'prepared', candidateName: artifact.candidateName, sha256: artifact.candidate.sha256, size: artifact.candidate.size, tempName, revisionDigest: artifact.revisionDigest, backupSnapshot };
         await writeJournal(dirs, record, true, () => { journalCreated = true; });
         if (signal?.aborted) fail('CANCELLED', 'Deployment cancelled');
         await authorize(principal, serverId); await stopped(serverId); await receipt(serverId, saved.revisionName, artifact.revisionDigest, saved.verificationId);
         if ((await verifyRevision(artifact.root, { signal })).revisionDigest !== artifact.revisionDigest) fail('REVISION_CHANGED', 'Revision changed');
         await productionMatches(dirs, artifact);
         await fs.link(temp, path.join(dirs.mods, artifact.candidateName)); linked = true;
-        const stat = await fs.lstat(path.join(dirs.mods, artifact.candidateName));
-        record = { ...record, status: 'committed', dev: stat.dev, ino: stat.ino };
+        const stat = await lstatBig(path.join(dirs.mods, artifact.candidateName));
+        record = { ...record, status: 'committed', dev: stat.dev.toString(10), ino: stat.ino.toString(10) };
         await writeJournal(dirs, record);
         let cleanupWarning = false; try { await fs.unlink(temp); } catch { cleanupWarning = true; }
         return { transactionId: id, candidateName: artifact.candidateName, revisionDigest: artifact.revisionDigest, cleanupWarning, backupSnapshot };
       } catch (error) {
         if (linked) {
-          try { const a = await fs.lstat(temp), b = await fs.lstat(path.join(dirs.mods, saved.candidateName)); if (!same(a, b)) fail('RECOVERY_REQUIRED', 'Deployment requires inspection'); await fs.unlink(path.join(dirs.mods, saved.candidateName)); }
+          try { const a = await lstatBig(temp), b = await lstatBig(path.join(dirs.mods, saved.candidateName)); if (!same(a, b)) fail('RECOVERY_REQUIRED', 'Deployment requires inspection'); await fs.unlink(path.join(dirs.mods, saved.candidateName)); }
           catch { fail('RECOVERY_REQUIRED', 'Deployment requires inspection: ' + id); }
         }
         if (tempOwned) { try { await fs.unlink(temp); } catch (cleanup) { if (cleanup.code !== 'ENOENT') fail('RECOVERY_REQUIRED', 'Deployment cleanup requires inspection: ' + id); } }
@@ -282,17 +312,17 @@ export function createRepairDeployment({ resolveRoots, resolvePrincipal, resolve
           await authorize(principal, serverId); await stopped(serverId);
           if (!await matches(target, record.newDev, record.newIno, record.size, record.sha256) || !await matches(backup, record.oldDev, record.oldIno, record.oldSize, record.oldSha256)) fail('PRODUCTION_CHANGED', 'Replacement or rollback file changed');
           await fs.rename(backup, target);
-          try { await writeJournal(dirs, { ...record, status: 'rolledback' }); } catch { fail('RECOVERY_REQUIRED', 'Rollback completed but its journal needs inspection: ' + transactionId); }
+          try { await writeJournal(dirs, serializeJournal({ ...record, status: 'rolledback' })); } catch { fail('RECOVERY_REQUIRED', 'Rollback completed but its journal needs inspection: ' + transactionId); }
           return { transactionId, rolledBack: true };
         }
-        const stat = await fs.lstat(target);
+        const stat = await lstatBig(target);
         if (!stat.isFile() || stat.isSymbolicLink() || stat.dev !== record.dev || stat.ino !== record.ino) fail('PRODUCTION_CHANGED', 'Deployed file changed');
         const actual = await hashFile(target, 64 * 1024 * 1024);
         if (actual.size !== record.size || actual.sha256 !== record.sha256) fail('PRODUCTION_CHANGED', 'Deployed file changed');
         await authorize(principal, serverId); await stopped(serverId);
-        if (!same(stat, await fs.lstat(target))) fail('PRODUCTION_CHANGED', 'Deployed file changed');
+        if (!same(stat, await lstatBig(target))) fail('PRODUCTION_CHANGED', 'Deployed file changed');
         await fs.unlink(target);
-        try { await writeJournal(dirs, { ...record, status: 'rolledback' }); }
+        try { await writeJournal(dirs, serializeJournal({ ...record, status: 'rolledback' })); }
         catch { fail('RECOVERY_REQUIRED', 'Rollback completed but its journal needs inspection: ' + transactionId); }
         return { transactionId, rolledBack: true };
       } finally { await lock.release(); }
@@ -306,8 +336,8 @@ export function createRepairDeployment({ resolveRoots, resolvePrincipal, resolve
         if (record.status === 'rolledback') return { transactionId, status: 'rolledback' };
         if (record.operation === 'replace') return await replaceRecover({ dirs, principal, serverId, record });
         const temp = path.join(dirs.mods, record.tempName), target = path.join(dirs.mods, record.candidateName);
-        const statOrNull = async file => { try { return await fs.lstat(file); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
-        const tempStat = await statOrNull(temp), targetStat = await statOrNull(target);
+        const statOrNullBig = async file => { try { return await lstatBig(file); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
+        const tempStat = await statOrNullBig(temp), targetStat = await statOrNullBig(target);
         if (record.status === 'committed') {
           if (!targetStat || !targetStat.isFile() || targetStat.isSymbolicLink() || targetStat.dev !== record.dev || targetStat.ino !== record.ino) fail('RECOVERY_REQUIRED', 'Committed deployment changed');
           if (tempStat) {
@@ -326,7 +356,7 @@ export function createRepairDeployment({ resolveRoots, resolvePrincipal, resolve
           if (targetStat) await fs.unlink(target);
           await fs.unlink(temp);
         }
-        await writeJournal(dirs, { ...record, status: 'rolledback' });
+        await writeJournal(dirs, serializeJournal({ ...record, status: 'rolledback' }));
         return { transactionId, status: 'rolledback' };
       } finally { await lock.release(); }
     },

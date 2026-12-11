@@ -19,8 +19,8 @@ function jar(metadata) {
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vh-deploy-test-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const serverRoot=path.join(root,'server'), sandboxRoot=path.join(root,'sandbox'), revisionRoot=path.join(root,'revisions'), candidateRoot=path.join(root,'candidates'), stateRoot=path.join(root,'state');
-  await Promise.all([serverRoot,sandboxRoot,revisionRoot,candidateRoot,stateRoot].map(dir=>fs.mkdir(dir,{mode:0o700})));
+  const serverRoot=path.join(root,'server'), sandboxRoot=path.join(root,'sandbox'), revisionRoot=path.join(root,'revisions'), candidateRoot=path.join(root,'candidates'), stateRoot=path.join(root,'state'), backupRoot=path.join(root,'backups');
+  await Promise.all([serverRoot,sandboxRoot,revisionRoot,candidateRoot,stateRoot,backupRoot].map(dir=>fs.mkdir(dir,{mode:0o700})));
   await fs.mkdir(path.join(serverRoot,'mods'));
   await fs.writeFile(path.join(serverRoot,'server.jar'),'server');
   await fs.writeFile(path.join(serverRoot,'world.dat'),'untouched');
@@ -31,8 +31,8 @@ async function fixture(t) {
   const resolvePrincipal=async()=>++checks>=revokeAt?null:current;
   await createSandboxCloneService({resolveRoots:async()=>({serverRoot,sandboxRoot}),resolvePrincipal})({principal,serverId:'one',serverJar:'server.jar',cloneName:'base'});
   await createDependencyRepair({resolveRoots:async()=>({productionRoot:serverRoot,sandboxRoot,revisionRoot,candidateRoot}),resolvePrincipal})({principal,serverId:'one',cloneName:'base',revisionName:'fixed',candidateName:'lib.jar',dependency:'lib'});
-  const service=createRepairDeployment({resolveRoots:async()=>({serverRoot,revisionRoot,stateRoot}),resolvePrincipal,serverStopped:async()=>!running,clock:()=>1000,resolveVerification:async query=>trusted?{...query,status:'verified',isolated:true,expiresAt:100_000}:null});
-  return {service,principal,serverRoot,revisionRoot,stateRoot,candidate,setTrusted:value=>{trusted=value;},setRunning:value=>{running=value;},revokeAfter:value=>{checks=0;revokeAt=value;}};
+  const service=createRepairDeployment({resolveRoots:async()=>({serverRoot,revisionRoot,stateRoot,backupRoot}),resolvePrincipal,serverStopped:async()=>!running,clock:()=>1000,resolveVerification:async query=>trusted?{...query,status:'verified',isolated:true,expiresAt:100_000}:null});
+  return {service,principal,serverRoot,revisionRoot,stateRoot,backupRoot,candidate,setTrusted:value=>{trusted=value;},setRunning:value=>{running=value;},revokeAfter:value=>{checks=0;revokeAt=value;}};
 }
 const request = principal => ({principal,serverId:'one',revisionName:'fixed',verificationId:'fixture-receipt'});
 const journalDir = stateRoot => path.join(stateRoot,'deployments',createHash('sha256').update('one').digest('hex'));

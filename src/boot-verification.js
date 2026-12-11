@@ -7,7 +7,7 @@ const failure = (code, message) => Object.assign(new Error(message), { code });
 export function createBootVerification({ runInVerifiedSandbox, resolvePrincipal } = {}) {
   if (typeof runInVerifiedSandbox !== 'function' || typeof resolvePrincipal !== 'function') throw failure('INVALID_ARGUMENT', 'Trusted sandbox runner and principal resolver required');
   return {
-    async verify({ principal, serverId, revisionId, revisionDigest, timeoutMs = 60_000, signal, onProgress } = {}) {
+    async verify({ principal, serverId, revisionId, revisionDigest, timeoutMs = 60_000, eulaAccepted, eulaAcceptedBy, eulaAcceptedAt, signal, onProgress } = {}) {
       if (typeof serverId !== 'string' || !serverId.trim() || serverId.trim() === '*' || serverId.length > 256 || /[\x00-\x1f\x7f]/.test(serverId) ||
           typeof revisionId !== 'string' || revisionId.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._-]*(?![\s\S])/.test(revisionId) || revisionId.includes('..') ||
           typeof revisionDigest !== 'string' || !/^[a-f0-9]{64}(?![\s\S])/.test(revisionDigest) ||
@@ -44,16 +44,38 @@ export function createBootVerification({ runInVerifiedSandbox, resolvePrincipal 
           emit('starting');
           check();
           let result;
-          try { result = await runInVerifiedSandbox({ serverId, revisionId, revisionDigest, signal: controller.signal }); }
-          catch { check(); throw failure('SANDBOX_FAILED', 'Sandbox verification failed'); }
+          try {
+            result = await runInVerifiedSandbox({
+              serverId,
+              revisionId,
+              revisionDigest,
+              eulaAccepted,
+              eulaAcceptedBy,
+              eulaAcceptedAt,
+              signal: controller.signal,
+            });
+          } catch (err) {
+            check();
+            if (err?.code === 'EULA_REQUIRED' || err?.code === 'ISOLATED_RUNTIME_UNAVAILABLE' || err?.code === 'RUNTIME_HASH_MISMATCH') throw err;
+            throw failure('SANDBOX_FAILED', 'Sandbox verification failed');
+          }
           check();
           emit('checking');
           check();
           await authorize();
-          if (!result || result.revisionDigest !== revisionDigest || result.status !== 'ready' || result.ready !== true || result.processRunning !== true) {
+          const verifiedLifecycle = result?.processRunning === true || (result?.processRunning === false && result?.shutdownVerified === true && result?.exitCode === 0);
+          if (!result || result.revisionDigest !== revisionDigest || result.status !== 'ready' || result.ready !== true || !verifiedLifecycle) {
             return { status: 'inconclusive', reason: 'readiness or revision not verified', revisionDigest };
           }
-          return { status: 'verified', revisionDigest, limitations: ['Sandbox boot observation only'] };
+          return {
+            status: 'verified',
+            revisionDigest,
+            isolated: result.isolated !== false,
+            eulaRecorded: Boolean(result.eulaRecorded ?? eulaAccepted),
+            runtimeSha256: result.runtimeSha256 || null,
+            image: result.image || null,
+            limitations: ['Sandbox boot observation only'],
+          };
         } finally { release(); }
       })();
       try { return await Promise.race([work, stopped]); }

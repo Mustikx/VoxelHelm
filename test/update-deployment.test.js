@@ -39,8 +39,9 @@ const request = principal => ({principal,serverId:'one',cloneName:'base',revisio
 async function deploymentFixture(t) {
   const f = await fixture(t), result = await f.update(request(f.principal));
   const stateRoot = path.join(path.dirname(f.productionRoot), 'state'); await fs.mkdir(stateRoot, { mode: 0o700 });
+  const backupRoot = path.join(path.dirname(f.productionRoot), 'backups'); await fs.mkdir(backupRoot, { mode: 0o700 });
   let valid = true;
-  const api = createRepairDeployment({ resolveRoots: async () => ({serverRoot:f.productionRoot,revisionRoot:f.revisionRoot,stateRoot}), resolvePrincipal:async()=>f.principal, serverStopped:async()=>true, resolveVerification:async()=>valid ? ({status:'verified',isolated:true,serverId:'one',revisionName:'updated',revisionDigest:result.revisionDigest,verificationId:'receipt',expiresAt:Date.now()+60000}) : null });
+  const api = createRepairDeployment({ resolveRoots: async () => ({serverRoot:f.productionRoot,revisionRoot:f.revisionRoot,stateRoot,backupRoot}), resolvePrincipal:async()=>f.principal, serverStopped:async()=>true, resolveVerification:async()=>valid ? ({status:'verified',isolated:true,serverId:'one',revisionName:'updated',revisionDigest:result.revisionDigest,verificationId:'receipt',expiresAt:Date.now()+60000}) : null });
   const preview = () => api.preview({principal:f.principal,serverId:'one',revisionName:'updated',verificationId:'receipt'});
   return {...f,api,preview,invalidate:()=>{valid=false;}};
 }

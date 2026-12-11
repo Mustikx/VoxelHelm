@@ -58,6 +58,7 @@ import { listWorlds, inspectWorldRegions, deleteWorldRegion } from './world-mana
 import { createAutomationWorkspace } from './scripting-tools.js';
 import { cloudAiAdvice } from './ai-cloud.js';
 import { checkDockerAvailability, writeDockerCompose } from './docker-manager.js';
+import { withServerOperationLock } from './operation-lock.js';
 
 const PLAN_TTL_MS = 15 * 60 * 1000;
 const MAX_STORED_PLANS = 100;
@@ -67,6 +68,7 @@ export function createExperienceRouter({
   getSelected,
   getChild,
   getSessionId = () => 'default-session',
+  acquireMutation = () => () => {},
   configureRemoteListener = async () => ({ listening: false }),
   getRemoteListenerStatus = () => ({ listening: false, optedIn: false, host: '127.0.0.1', port: 0 }),
   onWakeServer,
@@ -249,6 +251,11 @@ export function createExperienceRouter({
         allowLan: Boolean(data.allowLan),
         port: data.port || 0,
         remoteToken,
+        ttlSeconds: data.ttlSeconds,
+        tlsCert: data.tlsCert,
+        tlsKey: data.tlsKey,
+        tlsCertFile: data.tlsCertFile,
+        tlsKeyFile: data.tlsKeyFile,
       });
       const saved = await saveSettings(patch);
       return { ...saved, listener, issuedToken };
@@ -323,11 +330,18 @@ export function createExperienceRouter({
     if (action === 'modpack-install') {
       if (running) throw Error('Stop the managed server before installing a modpack');
       const apiKey = await getCurseForgeKey(data);
-      return installModpack(data.archivePath, data.targetDir, {
-        curseforgeApiKey: apiKey,
-        installLoader: data.installLoader !== false,
-        serverRunning: running,
-      });
+      const release = acquireMutation();
+      try {
+        return await withServerOperationLock(data.targetDir || selected || stateRoot, 'modpack-install', () =>
+          installModpack(data.archivePath, data.targetDir, {
+            curseforgeApiKey: apiKey,
+            installLoader: data.installLoader !== false,
+            serverRunning: running,
+          })
+        );
+      } finally {
+        release();
+      }
     }
     if (action === 'docker-status') {
       return checkDockerAvailability();
@@ -450,6 +464,7 @@ export function createExperienceRouter({
       }
       storedPlans.delete(planId); // single-use plan
 
+      const release = acquireMutation();
       const opId = randomUUID();
       const controller = new AbortController();
       const op = {
@@ -481,15 +496,28 @@ export function createExperienceRouter({
         .catch((err) => {
           op.status = controller.signal.aborted ? 'cancelled' : 'failed';
           op.error = err.message;
+        })
+        .finally(() => {
+          release();
         });
       return { opId };
     }
     if (action === 'content-installed') return listInstalledContent(selected);
     if (action === 'content-toggle') {
-      return toggleContentEnabled(selected, data.contentType, data.filename, data.enabled, { serverRunning: running });
+      const release = acquireMutation();
+      try {
+        return await toggleContentEnabled(selected, data.contentType, data.filename, data.enabled, { serverRunning: running });
+      } finally {
+        release();
+      }
     }
     if (action === 'content-remove') {
-      return removeContent(selected, data.contentType, data.filename, { confirmed: data.confirmed === true, serverRunning: running });
+      const release = acquireMutation();
+      try {
+        return await removeContent(selected, data.contentType, data.filename, { confirmed: data.confirmed === true, serverRunning: running });
+      } finally {
+        release();
+      }
     }
     if (action === 'content-pin') return pinContent(selected, data.filename, data.pinned);
     if (action === 'content-identify') return identifyManualContentByHash(selected, data.contentType, data.filename);
@@ -500,7 +528,16 @@ export function createExperienceRouter({
 
     if (action === 'java-get-server') return { javaPath: await getServerJavaPreference(selected) };
     if (action === 'java-set-server') return setServerJavaPreference(selected, data.javaPath ?? null);
-    if (action === 'server-migrate') return migrateServerVersion(selected, { ...data, serverRunning: running });
+    if (action === 'server-migrate') {
+      const release = acquireMutation();
+      try {
+        return await withServerOperationLock(selected, 'server-migrate', () =>
+          migrateServerVersion(selected, { ...data, serverRunning: running })
+        );
+      } finally {
+        release();
+      }
+    }
     if (action === 'docker-compose-write') return writeDockerCompose(selected, data);
 
     if (action === 'files-list') return listDirectory(selected, data.path || '');
@@ -520,10 +557,17 @@ export function createExperienceRouter({
     if (action === 'worlds-list') return listWorlds(selected);
     if (action === 'worlds-regions') return inspectWorldRegions(selected, data.worldFolder, data.dimension || 'overworld');
     if (action === 'worlds-region-delete') {
-      return deleteWorldRegion(selected, data.worldFolder, data.dimension || 'overworld', data.regionFile, {
-        confirmed: data.confirmed === true,
-        serverRunning: running,
-      });
+      const release = acquireMutation();
+      try {
+        return await withServerOperationLock(selected, 'worlds-region-delete', () =>
+          deleteWorldRegion(selected, data.worldFolder, data.dimension || 'overworld', data.regionFile, {
+            confirmed: data.confirmed === true,
+            serverRunning: running,
+          })
+        );
+      } finally {
+        release();
+      }
     }
 
     return undefined;

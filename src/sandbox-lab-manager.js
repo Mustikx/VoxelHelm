@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { requirePermission } from './authorization.js';
@@ -76,6 +77,25 @@ export function createSandboxLabManager({
     requirePermission(current, permission, serverId);
   }
 
+  const activeReservations = new Map();
+  function pruneReservations() {
+    const now = clock();
+    for (const [id, rec] of activeReservations.entries()) {
+      if (rec.expiresAt <= now) activeReservations.delete(id);
+    }
+  }
+  function reservedSummary(serverId) {
+    pruneReservations();
+    let bytes = 0, clones = 0, revisions = 0, candidates = 0;
+    for (const rec of activeReservations.values()) {
+      if (rec.serverId !== serverId) continue;
+      bytes += rec.estimatedBytes;
+      if (rec.kind === 'clone') clones++;
+      else if (rec.kind === 'revision') revisions++;
+      else if (rec.kind === 'candidate') candidates++;
+    }
+    return { bytes, clones, revisions, candidates };
+  }
   async function verifiedRoots(serverId) {
     const r = await resolveRoots(serverId);
     const productionRoot = await realDir(r?.productionRoot);
@@ -107,7 +127,13 @@ export function createSandboxLabManager({
           const full = path.join(rootDir, entry.name);
           if (entry.name.startsWith('.vh-')) {
             const st = await fs.lstat(full);
-            stale.push({ name: entry.name, isDir: entry.isDirectory(), mtimeMs: st.mtimeMs });
+            let artifactBytes = st.size;
+            if (entry.isDirectory()) {
+              const m = await measureTreeBytes(full).catch(() => ({ bytes: 0 }));
+              artifactBytes = m.bytes;
+            }
+            bytes += artifactBytes;
+            stale.push({ name: entry.name, isDir: entry.isDirectory(), bytes: artifactBytes, mtimeMs: st.mtimeMs });
             continue;
           }
           if (!safeName(entry.name)) continue;
@@ -130,7 +156,9 @@ export function createSandboxLabManager({
         scanRoot(dirs.candidateRoot, false),
       ]);
 
+      const reserved = reservedSummary(serverId);
       const totalBytes = clones.bytes + revisions.bytes + candidates.bytes;
+      const prospectiveBytes = totalBytes + reserved.bytes;
       return {
         clones: clones.items,
         revisions: revisions.items,
@@ -142,12 +170,19 @@ export function createSandboxLabManager({
         },
         usage: {
           totalBytes,
+          reservedBytes: reserved.bytes,
+          prospectiveBytes,
+          reservedCounts: {
+            clones: reserved.clones,
+            revisions: reserved.revisions,
+            candidates: reserved.candidates,
+          },
           maxTotalBytes: limits.maxTotalBytes,
           withinQuota:
-            totalBytes <= limits.maxTotalBytes &&
-            clones.items.length <= limits.maxClones &&
-            revisions.items.length <= limits.maxRevisions &&
-            candidates.items.length <= limits.maxCandidates,
+            prospectiveBytes <= limits.maxTotalBytes &&
+            clones.items.length + reserved.clones <= limits.maxClones &&
+            revisions.items.length + reserved.revisions <= limits.maxRevisions &&
+            candidates.items.length + reserved.candidates <= limits.maxCandidates,
         },
       };
     },
@@ -163,21 +198,43 @@ export function createSandboxLabManager({
       return { revisionName, ...verified };
     },
 
-    async assertQuotaAvailable({ principal, serverId, kind } = {}) {
+    async assertQuotaAvailable({ principal, serverId, kind, estimatedBytes = 0 } = {}) {
+      if (!Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0) fail('INVALID_ARGUMENT', 'Invalid estimatedBytes');
       const report = await this.inspectLabUsage({ principal, serverId });
-      if (report.usage.totalBytes >= limits.maxTotalBytes) {
+      const projected = report.usage.prospectiveBytes + estimatedBytes;
+      if (report.usage.prospectiveBytes >= limits.maxTotalBytes || projected > limits.maxTotalBytes) {
         fail('LIMIT_EXCEEDED', 'Lab storage quota exceeded');
       }
-      if (kind === 'clone' && report.clones.length >= limits.maxClones) {
+      if (kind === 'clone' && report.clones.length + report.usage.reservedCounts.clones >= limits.maxClones) {
         fail('LIMIT_EXCEEDED', 'Maximum number of sandbox clones reached');
       }
-      if (kind === 'revision' && report.revisions.length >= limits.maxRevisions) {
+      if (kind === 'revision' && report.revisions.length + report.usage.reservedCounts.revisions >= limits.maxRevisions) {
         fail('LIMIT_EXCEEDED', 'Maximum number of sandbox revisions reached');
       }
-      if (kind === 'candidate' && report.candidates.length >= limits.maxCandidates) {
+      if (kind === 'candidate' && report.candidates.length + report.usage.reservedCounts.candidates >= limits.maxCandidates) {
         fail('LIMIT_EXCEEDED', 'Maximum number of cached candidates reached');
       }
       return report.usage;
+    },
+
+    async reserveQuota({ principal, serverId, kind = 'temp', estimatedBytes = 0, ttlMs = 15 * 60 * 1000 } = {}) {
+      if (!['clone', 'revision', 'candidate', 'temp'].includes(kind) || !Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || !Number.isSafeInteger(ttlMs) || ttlMs < 1000) {
+        fail('INVALID_ARGUMENT', 'Invalid quota reservation request');
+      }
+      await this.assertQuotaAvailable({ principal, serverId, kind, estimatedBytes });
+      const reservationId = randomUUID();
+      activeReservations.set(reservationId, {
+        serverId,
+        kind,
+        estimatedBytes,
+        expiresAt: clock() + ttlMs,
+      });
+      return {
+        reservationId,
+        kind,
+        estimatedBytes,
+        release: () => { activeReservations.delete(reservationId); },
+      };
     },
 
     async cleanupArtifact({ principal, serverId, kind, name, confirmed = false } = {}) {
@@ -216,11 +273,11 @@ export function createSandboxLabManager({
         const entries = await fs.readdir(rootDir, { withFileTypes: true });
         for (const entry of entries) {
           if (entry.isSymbolicLink()) continue;
+          if (entry.name.startsWith('.vh-deploy-') || entry.name.endsWith('.old')) continue; // Preserve recovery & backup data
           if (!/^\.vh-(?:clone|repair|update|download|import)-(?:stage-|manifest\.tmp|\d|[a-f0-9-]+\.(?:lock|tmp)$)/.test(entry.name) &&
               !entry.name.startsWith('.vh-clone-stage-') &&
               !entry.name.startsWith('.vh-repair-stage-') &&
-              !entry.name.startsWith('.vh-update-stage-') &&
-              !entry.name.endsWith('.lock')) {
+              !entry.name.startsWith('.vh-update-stage-')) {
             continue;
           }
           if (!entry.name.startsWith('.vh-')) continue;

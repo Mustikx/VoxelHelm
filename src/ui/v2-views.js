@@ -935,6 +935,251 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
 
   const sandboxMount = document.getElementById('v2SandboxMount');
   if (sandboxMount) {
+    const runtimeBanner = el('div', { className: 'muted', text: '' });
+    const quotaBanner = el('div', { className: 'muted', text: '' });
+    const labOutput = el('pre', { className: 'confirm-detail', text: '' });
+    const resContainer = el('div', { className: 'v2-list' });
+
+    const jarInput = el('input', { type: 'text', value: 'server.jar', 'data-placeholder': 'v2LabServerJarPh', placeholder: t('v2LabServerJarPh') });
+    const cloneInput = el('input', { type: 'text', value: 'clone-1', 'data-placeholder': 'v2LabCloneNamePh', placeholder: t('v2LabCloneNamePh') });
+    const revInput = el('input', { type: 'text', value: 'rev-1', 'data-placeholder': 'v2LabRevNamePh', placeholder: t('v2LabRevNamePh') });
+    const mcVerInput = el('input', { type: 'text', value: '1.21.4', 'data-placeholder': 'v2LabMcVerPh', placeholder: t('v2LabMcVerPh') });
+    const verifInput = el('input', { type: 'text', 'data-placeholder': 'v2LabVerifIdPh', placeholder: t('v2LabVerifIdPh') });
+    const txInput = el('input', { type: 'text', 'data-placeholder': 'v2LabTxIdPh', placeholder: t('v2LabTxIdPh') });
+    const targetModInput = el('input', { type: 'text', 'data-placeholder': 'v2LabTargetModPh', placeholder: t('v2LabTargetModPh') });
+
+    const netOptCheck = el('input', { type: 'checkbox', id: 'v2LabNetOptIn' });
+    const netOptLabel = el('label', { for: 'v2LabNetOptIn', 'data-i': 'v2LabNetworkOptIn', text: t('v2LabNetworkOptIn') });
+    const eulaCheck = el('input', { type: 'checkbox', id: 'v2LabEulaCheck' });
+    const eulaLabel = el('label', { for: 'v2LabEulaCheck', 'data-i': 'v2LabEulaLabel', text: t('v2LabEulaLabel') });
+
+    const pollLabJob = async (job) => {
+      if (!job?.jobId) return job;
+      let cur = job;
+      for (let i = 0; i < 60 && cur.status === 'running'; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+        cur = await api('lab-job-status', { jobId: cur.jobId });
+      }
+      if (cur.status !== 'succeeded') throw Error(cur.errorCode || `Lab job ${cur.status}`);
+      return cur.result;
+    };
+
+    const refreshLab = async () => {
+      const [rt, usage, lists, deps] = await Promise.all([
+        api('lab-runtime-status').catch((e) => ({ available: false, reason: e.message })),
+        api('lab-usage').catch(() => null),
+        api('lab-list').catch(() => ({ clones: [], revisions: [], candidates: [] })),
+        api('lab-deploy-list').catch(() => []),
+      ]);
+      runtimeBanner.textContent = rt?.available
+        ? `${t('v2LabRuntimeReady')}: ${rt.runtimeKind} (${rt.image})`
+        : `${t('v2LabRuntimeBlocked')} [${rt?.reason || 'BLOCKED'}]`;
+      if (usage?.usage) {
+        const mb = Math.round((usage.usage.prospectiveBytes || 0) / (1024 * 1024));
+        const maxMb = Math.round((usage.usage.maxTotalBytes || 0) / (1024 * 1024));
+        quotaBanner.textContent = `Clones: ${lists.clones.length} | Revisions: ${lists.revisions.length} | Candidates: ${lists.candidates.length} | Quota: ${mb}/${maxMb} MiB`;
+      }
+      labOutput.textContent = JSON.stringify({ runtime: rt, lists, deployments: deps }, null, 2);
+    };
+
+    const refreshBtn = el('button', { type: 'button', 'data-i': 'v2LabRefreshBtn', text: t('v2LabRefreshBtn'), onClick: () => run(refreshLab) });
+    const createCloneBtn = el('button', {
+      type: 'button',
+      className: 'primary',
+      'data-i': 'v2LabCreateCloneBtn',
+      text: t('v2LabCreateCloneBtn'),
+      onClick: () => run(async () => {
+        if (!(await confirmAction(t('v2LabCreateCloneBtn'), cloneInput.value))) return;
+        const job = await api('lab-clone-start', { serverJar: jarInput.value, cloneName: cloneInput.value, confirmed: true });
+        const result = await pollLabJob(job);
+        labOutput.textContent = JSON.stringify(result, null, 2);
+        await refreshLab();
+      }),
+    });
+    const cleanupBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabCleanupCloneBtn',
+      text: t('v2LabCleanupCloneBtn'),
+      onClick: () => run(async () => {
+        if (!(await confirmAction(t('v2LabCleanupCloneBtn'), cloneInput.value))) return;
+        const res = await api('lab-cleanup', { kind: 'clone', name: cloneInput.value, confirmed: true });
+        labOutput.textContent = JSON.stringify(res, null, 2);
+        await refreshLab();
+      }),
+    });
+    const recoverStaleBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabRecoverStaleBtn',
+      text: t('v2LabRecoverStaleBtn'),
+      onClick: () => run(async () => {
+        if (!(await confirmAction(t('v2LabRecoverStaleBtn'), ''))) return;
+        const res = await api('lab-recover-stale', { confirmed: true });
+        labOutput.textContent = JSON.stringify(res, null, 2);
+        await refreshLab();
+      }),
+    });
+    const diagnoseBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabDiagnoseBtn',
+      text: t('v2LabDiagnoseBtn'),
+      onClick: () => run(async () => {
+        const res = await api('lab-diagnose-deps', { cloneName: cloneInput.value });
+        labOutput.textContent = JSON.stringify(res, null, 2);
+      }),
+    });
+    const resolveBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabResolveBtn',
+      text: t('v2LabResolveBtn'),
+      onClick: () => run(async () => {
+        const res = await api('lab-resolve-deps', {
+          cloneName: cloneInput.value,
+          minecraft: mcVerInput.value,
+          allowNetwork: netOptCheck.checked,
+          providers: ['modrinth', 'curseforge'],
+        });
+        labOutput.textContent = JSON.stringify(res, null, 2);
+        resContainer.replaceChildren(...(res.resolutions || []).map((item) => {
+          const row = el('div', { className: 'v2-card' }, [
+            el('strong', { text: `${item.dependency} — ${item.status} (${item.provider || '-'})` }),
+          ]);
+          if (item.status === 'resolved' && item.resolutionId) {
+            row.appendChild(el('button', {
+              type: 'button',
+              className: 'primary',
+              text: `Repair -> ${revInput.value}`,
+              onClick: () => run(async () => {
+                if (!(await confirmAction(t('v2LabResolveBtn'), `${item.dependency} -> ${revInput.value}`))) return;
+                const job = await api('lab-resolve-repair-start', {
+                  cloneName: cloneInput.value,
+                  revisionName: revInput.value,
+                  resolutionId: item.resolutionId,
+                  allowNetwork: true,
+                  confirmed: true,
+                });
+                const rep = await pollLabJob(job);
+                labOutput.textContent = JSON.stringify(rep, null, 2);
+              }),
+            }));
+          } else if (item.manualDownloadUrl) {
+            row.appendChild(el('span', { className: 'muted', text: ` Manual URL: ${item.manualDownloadUrl}` }));
+          }
+          return row;
+        }));
+      }),
+    });
+    const isolateBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabIsolateBtn',
+      text: t('v2LabIsolateBtn'),
+      onClick: () => run(async () => {
+        if (!eulaCheck.checked) throw Error(t('v2LabEulaRequiredErr'));
+        if (!(await confirmAction(t('v2LabIsolateBtn'), cloneInput.value))) return;
+        const job = await api('lab-isolate-start', { cloneName: cloneInput.value, eulaAccepted: true, confirmed: true });
+        labOutput.textContent = JSON.stringify(await pollLabJob(job), null, 2);
+      }),
+    });
+    const verifyRevBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabVerifyRevBtn',
+      text: t('v2LabVerifyRevBtn'),
+      onClick: () => run(async () => {
+        if (!(await confirmAction(t('v2LabVerifyRevBtn'), revInput.value))) return;
+        const job = await api('lab-revision-verify', { revisionName: revInput.value, confirmed: true });
+        labOutput.textContent = JSON.stringify(await pollLabJob(job), null, 2);
+      }),
+    });
+    const bootVerifyBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabBootVerifyBtn',
+      text: t('v2LabBootVerifyBtn'),
+      onClick: () => run(async () => {
+        if (!eulaCheck.checked) throw Error(t('v2LabEulaRequiredErr'));
+        if (!(await confirmAction(t('v2LabBootVerifyBtn'), revInput.value))) return;
+        const job = await api('lab-boot-verify-start', { revisionName: revInput.value, eulaAccepted: true, confirmed: true });
+        const result = await pollLabJob(job);
+        if (result?.receipt?.verificationId) verifInput.value = result.receipt.verificationId;
+        labOutput.textContent = JSON.stringify(result, null, 2);
+      }),
+    });
+    const checkUpdatesBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabUpdateCheckBtn',
+      text: t('v2LabUpdateCheckBtn'),
+      onClick: () => run(async () => {
+        const res = await api('lab-update-check', { cloneName: cloneInput.value, minecraft: mcVerInput.value, allowNetwork: netOptCheck.checked });
+        labOutput.textContent = JSON.stringify(res, null, 2);
+        resContainer.replaceChildren(...(res.updates || []).map((u) =>
+          el('div', { className: 'v2-card' }, [
+            el('strong', { text: `${u.targetName} -> ${u.versionNumber}` }),
+            el('button', {
+              type: 'button',
+              className: 'primary',
+              text: `Stage & Verify -> ${revInput.value}`,
+              onClick: () => run(async () => {
+                if (!eulaCheck.checked) throw Error(t('v2LabEulaRequiredErr'));
+                if (!(await confirmAction(t('v2LabUpdateCheckBtn'), `${u.targetName} -> ${revInput.value}`))) return;
+                const job = await api('lab-update-stage-verify-start', {
+                  cloneName: cloneInput.value,
+                  revisionName: revInput.value,
+                  targetName: targetModInput.value || u.targetName,
+                  updateId: u.updateId,
+                  minecraft: mcVerInput.value,
+                  allowNetwork: true,
+                  eulaAccepted: true,
+                  confirmed: true,
+                });
+                const st = await pollLabJob(job);
+                if (st?.receipt?.verificationId) verifInput.value = st.receipt.verificationId;
+                labOutput.textContent = JSON.stringify(st, null, 2);
+              }),
+            }),
+          ])
+        ));
+      }),
+    });
+    let latestDeployTicket = '';
+    const deployPreviewBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabDeployPreviewBtn',
+      text: t('v2LabDeployPreviewBtn'),
+      onClick: () => run(async () => {
+        const prev = await api('lab-deploy-preview', { revisionName: revInput.value, verificationId: verifInput.value });
+        latestDeployTicket = prev.ticket;
+        labOutput.textContent = JSON.stringify(prev, null, 2);
+      }),
+    });
+    const deployApplyBtn = el('button', {
+      type: 'button',
+      className: 'primary',
+      'data-i': 'v2LabDeployApplyBtn',
+      text: t('v2LabDeployApplyBtn'),
+      onClick: () => run(async () => {
+        if (!(await confirmAction(t('v2LabDeployApplyBtn'), `${revInput.value} (${latestDeployTicket})`))) return;
+        const appRes = await api('lab-deploy-apply', { ticket: latestDeployTicket, confirmed: true });
+        if (appRes?.transactionId) txInput.value = appRes.transactionId;
+        labOutput.textContent = JSON.stringify(appRes, null, 2);
+      }),
+    });
+    const deployRollbackBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabDeployRollbackBtn',
+      text: t('v2LabDeployRollbackBtn'),
+      onClick: () => run(async () => {
+        if (!(await confirmAction(t('v2LabDeployRollbackBtn'), txInput.value))) return;
+        labOutput.textContent = JSON.stringify(await api('lab-deploy-rollback', { transactionId: txInput.value, confirmed: true }), null, 2);
+      }),
+    });
+    const deployRecoverBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabDeployRecoverBtn',
+      text: t('v2LabDeployRecoverBtn'),
+      onClick: () => run(async () => {
+        if (!(await confirmAction(t('v2LabDeployRecoverBtn'), txInput.value))) return;
+        labOutput.textContent = JSON.stringify(await api('lab-deploy-recover', { transactionId: txInput.value, confirmed: true }), null, 2);
+      }),
+    });
+
     const packInput = el('input', { type: 'text', placeholder: 'Absolute path to .mrpack or CurseForge zip' });
     const targetInput = el('input', { type: 'text', placeholder: 'Target folder for modpack install' });
     const inspectBtn = el('button', {
@@ -958,7 +1203,26 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
           notify(`Installed ${res.name}: ${res.installedFiles.length} files, ${res.overridesExtracted} overrides.`);
         }),
     });
-    sandboxMount.replaceChildren(el('div', { className: 'section-block' }, [el('div', { className: 'path-group' }, [packInput, targetInput, inspectBtn, installPackBtn])]));
+
+    sandboxMount.replaceChildren(
+      el('div', { className: 'section-block' }, [
+        el('h2', { 'data-i': 'v2LabTitle', text: t('v2LabTitle') }),
+        runtimeBanner,
+        quotaBanner,
+        el('div', { className: 'path-group' }, [jarInput, cloneInput, revInput, mcVerInput, targetModInput, verifInput, txInput]),
+        el('div', { className: 'path-group' }, [netOptCheck, netOptLabel]),
+        el('div', { className: 'path-group' }, [eulaCheck, eulaLabel]),
+        el('div', { className: 'path-group' }, [
+          refreshBtn, createCloneBtn, cleanupBtn, recoverStaleBtn,
+          diagnoseBtn, resolveBtn, isolateBtn, verifyRevBtn,
+          bootVerifyBtn, checkUpdatesBtn, deployPreviewBtn, deployApplyBtn,
+          deployRollbackBtn, deployRecoverBtn,
+        ]),
+        resContainer,
+        labOutput,
+        el('div', { className: 'path-group' }, [packInput, targetInput, inspectBtn, installPackBtn]),
+      ])
+    );
   }
 
   const dockerMount = document.getElementById('v2DockerMount');

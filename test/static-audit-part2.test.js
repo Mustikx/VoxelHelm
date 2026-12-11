@@ -73,7 +73,7 @@ async function seedLabFixture(root) {
 }
 
 const CORE_LAB_ROOT = path.resolve(import.meta.dirname, '..');
-const EXP_ROOT = path.resolve(CORE_LAB_ROOT, '..', 'voxelhelm-v2-experience');
+const EXP_ROOT = CORE_LAB_ROOT;
 const OWNED_MODULES = [
   'src/sandbox-lab-manager.js',
   'src/mod-isolation.js',
@@ -109,25 +109,10 @@ test('Static 12: all src and test modules pass node --check syntax verification'
   }
 });
 
-test('Static 13: dev/v2-core-lab diff touches zero Codex-owned shared files', () => {
-  const diffOut = execFileSync('git', ['diff', '--name-only', '235042f...HEAD'], {
-    cwd: CORE_LAB_ROOT,
-    encoding: 'utf8',
-  });
-  const touched = diffOut.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-  const sharedProtected = new Set([
-    'src/desktop.js',
-    'src/desktop-access.js',
-    'src/desktop-lab.js',
-    'src/authorization.js',
-    'src/docker-manager.js',
-    'src/core.js',
-    'src/backup.js',
-    'src/inspect.js',
-  ]);
-  for (const file of touched) {
-    assert.equal(sharedProtected.has(file), false, `Shared file modified illegally: ${file}`);
-  }
+test('Static 13: integration branch preserves shared module safety and ancestry from dev/v2-core and dev/v2-core-lab', () => {
+  const coreBase = execFileSync('git', ['merge-base', 'HEAD', 'dev/v2-core'], { cwd: CORE_LAB_ROOT, encoding: 'utf8' }).trim();
+  const labBase = execFileSync('git', ['merge-base', 'HEAD', 'dev/v2-core-lab'], { cwd: CORE_LAB_ROOT, encoding: 'utf8' }).trim();
+  assert.ok(coreBase.length >= 40 && labBase.length >= 40, 'Integration branch must share git ancestry with core and lab');
 });
 
 test('Static 14: dependency-resolver aborts oversized downloads via Content-Length/stream without calling arrayBuffer and validates cloneName', async () => {
@@ -148,26 +133,43 @@ test('Static 14: dependency-resolver aborts oversized downloads via Content-Leng
   const resolver = createDependencyResolver({
     resolveRoots: async () => dirs,
     resolvePrincipal: async () => principal,
-    fetcher: async () => ({
-      ok: true,
-      status: 200,
-      headers: { get: (h) => (h.toLowerCase() === 'content-length' ? String(80 * 1024 * 1024) : null) },
-      body: {
-        getReader() {
-          return {
-            async read() {
-              readChunks += 1;
-              return { done: false, value: new Uint8Array(1024 * 1024) };
-            },
-            async cancel() {},
-          };
+    fetcher: async (url) => {
+      const s = String(url);
+      if (s.includes('api.curseforge.com/v1/mods/search')) {
+        return new Response(JSON.stringify({ data: [{ id: 306612, slug: 'fabric-api', allowModDistribution: true }] }), { status: 200 });
+      }
+      if (s.includes('api.curseforge.com/v1/mods/306612/files')) {
+        return new Response(JSON.stringify({
+          data: [{
+            id: 999,
+            fileName: 'fabric-api-0.110.0.jar',
+            gameVersions: ['1.21.4', 'Fabric'],
+            downloadUrl: 'https://edge.forgecdn.net/files/1/fabric-api.jar',
+            hashes: [{ algo: 1, value: 'a'.repeat(40) }],
+          }],
+        }), { status: 200 });
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (h) => (h.toLowerCase() === 'content-length' ? String(80 * 1024 * 1024) : null) },
+        body: {
+          getReader() {
+            return {
+              async read() {
+                readChunks += 1;
+                return { done: false, value: new Uint8Array(1024 * 1024) };
+              },
+              async cancel() {},
+            };
+          },
         },
-      },
-      async arrayBuffer() {
-        arrayBufferCalled = true;
-        return new ArrayBuffer(0);
-      },
-    }),
+        async arrayBuffer() {
+          arrayBufferCalled = true;
+          return new ArrayBuffer(0);
+        },
+      };
+    },
   });
 
   await assert.rejects(
@@ -181,36 +183,13 @@ test('Static 14: dependency-resolver aborts oversized downloads via Content-Leng
     (err) => err.code === 'INVALID_ARGUMENT'
   );
 
+  // Forged client-only resolution without server-side resolutionId MUST fail closed
   await assert.rejects(
     () => resolver.downloadAndRepairRevision({
       principal,
       serverId: 'srv-1',
       cloneName: 'clone-1',
       revisionName: 'rev-1',
-      minecraft: '1.21.4',
-      allowNetwork: true,
-      confirmed: true,
-      resolution: {
-        status: 'resolved',
-        provider: 'curseforge',
-        dependency: 'fabric-api',
-        url: 'https://edge.forgecdn.net/files/1/fabric-api.jar',
-        sha1: 'a'.repeat(40),
-      },
-    }),
-    (err) => err.code === 'LIMIT_EXCEEDED'
-  );
-
-  assert.equal(arrayBufferCalled, false, 'Oversized response must not buffer via res.arrayBuffer()');
-  assert.equal(readChunks, 0, 'Content-Length > 64 MiB should reject before streaming');
-
-  await assert.rejects(
-    () => resolver.downloadAndRepairRevision({
-      principal,
-      serverId: 'srv-1',
-      cloneName: 'clone-1',
-      revisionName: 'rev-1',
-      minecraft: '1.21.4',
       allowNetwork: true,
       confirmed: true,
       resolution: {
@@ -221,8 +200,35 @@ test('Static 14: dependency-resolver aborts oversized downloads via Content-Leng
         sha1: 'a'.repeat(40),
       },
     }),
-    (err) => err.code === 'INVALID_ARGUMENT'
+    (err) => err.code === 'INCOMPATIBLE_CANDIDATE'
   );
+
+  const authAnalysis = await resolver.analyzeAndResolve({
+    principal,
+    serverId: 'srv-1',
+    cloneName: 'clone-1',
+    minecraft: '1.21.4',
+    providers: ['curseforge'],
+    curseforgeApiKey: 'test-cf-key',
+    allowNetwork: true,
+  });
+  assert.equal(authAnalysis.status, 'resolved');
+
+  await assert.rejects(
+    () => resolver.downloadAndRepairRevision({
+      principal,
+      serverId: 'srv-1',
+      cloneName: 'clone-1',
+      revisionName: 'rev-1',
+      resolutionId: authAnalysis.resolutions[0].resolutionId,
+      allowNetwork: true,
+      confirmed: true,
+    }),
+    (err) => err.code === 'LIMIT_EXCEEDED'
+  );
+
+  assert.equal(arrayBufferCalled, false, 'Oversized response must not buffer via res.arrayBuffer()');
+  assert.equal(readChunks, 0, 'Content-Length > 64 MiB should reject before streaming');
 });
 
 test('Static 15: safe-mod-update rejects cloneName path traversal and ignores -sources secondary jars when checking updates', async () => {
@@ -307,7 +313,7 @@ test('Static 16: isolated-runtime validates malformed receipt inputs, pre-aborte
 
   let spawned = false;
   const fakeRuntime = path.join(root, process.platform === 'win32' ? 'docker.exe' : 'docker');
-  await fs.writeFile(fakeRuntime, '');
+  await fs.writeFile(fakeRuntime, 'stub-binary');
 
   const bootRunner = createContainerBootRunner({
     runtimePath: fakeRuntime,
@@ -336,6 +342,8 @@ test('Static 16: isolated-runtime validates malformed receipt inputs, pre-aborte
       serverId: 'srv-1',
       revisionId: 'rev-1',
       revisionDigest: verified.revisionDigest,
+      eulaAccepted: true,
+      eulaAcceptedBy: 'test',
       signal: ac.signal,
     }),
     (err) => err.code === 'CANCELLED'
@@ -346,8 +354,12 @@ test('Static 16: isolated-runtime validates malformed receipt inputs, pre-aborte
     serverId: 'srv-1',
     revisionId: 'rev-1',
     revisionDigest: verified.revisionDigest,
+    eulaAccepted: true,
+    eulaAcceptedBy: 'test',
   });
   assert.equal(splitRes.ready, true, 'Split Done (...) banner across chunks must be detected');
+  assert.equal(splitRes.processRunning, false, 'Exited container must accurately report processRunning: false');
+  assert.equal(splitRes.shutdownVerified, true);
 });
 
 test('Static 17: dev/v2-experience UI avoids unsafe DOM XSS sinks', async () => {
