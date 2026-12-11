@@ -454,7 +454,8 @@ test('Live E2E: real ui/app.js wired to live desktop.js HTTP backend for propert
   // 1. Select server folder via UI -> live desktop.js properties-read + schema
   byId.get('folder').value = srvDir;
   byId.get('select').click();
-  await new Promise((r) => setTimeout(r, 450));
+  const selectionDeadline = Date.now() + 10_000;
+  while ((byId.get('selectedName').textContent !== 'ServerLive' || !uiApp.getActivePropertySchema()?.booleanKeys?.has('pvp')) && Date.now() < selectionDeadline) await new Promise((r) => setTimeout(r, 25));
   assert.equal(byId.get('selectedName').textContent, 'ServerLive');
   assert.equal(uiApp.getActivePropertySchema().booleanKeys.has('pvp'), true);
 
