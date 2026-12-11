@@ -26,3 +26,5 @@ Latest full regression at 27c3425: 320 tests, 314 passed, 2 failed, 4 skipped. B
 At f58ee86, combined unsandboxed targeted core run: 66 passed, 0 failed or skipped, covering desktop health, monitor, mod security and desktop security jobs, Docker manager and desktop adapter, durable and desktop automation, tuning, and benchmark stores. See test-evidence/core-targeted-current.txt in the review package. This is not a live Docker or Minecraft test and does not replace the full regression.
 
 Latest full regression at da9922e: 326 tests, 321 passed, 1 failed, 4 skipped. The sole failure is Lab-owned replacement recovery returning `CORRUPT_STATE`; UI and live desktop E2E passed. Full evidence is included in the review archive. Event automation, JVM recommendations, benchmark comparison and mod scans now have desktop controls; OSV disclosure requires explicit confirmation.
+
+Latest full regression at 8929723: 329 tests, 324 passed, 1 failed, 4 skipped. Lab-owned replacement recovery remains failing with CORRUPT_STATE; the retention/recovery desktop UI tests passed. Do not treat the suite as passing.

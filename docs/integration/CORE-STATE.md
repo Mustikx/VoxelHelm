@@ -24,3 +24,5 @@ The shared desktop live E2E selection wait now observes the selected name and lo
 Latest full regression at 27c3425, unsandboxed with Microsoft JDK: 320 tests, 314 passed, 2 failed, 4 skipped. Both failures are Lab-owned deployment tests (additive rollback and replacement recovery); the shared desktop E2E passed. The result is not a passing full regression. See work/regression-current.txt in the projectless chat workspace.
 
 Full unsandboxed regression at da9922e: 326 tests, 321 passed, 1 failed, 4 skipped. The sole failure is Lab-owned replacement recovery: `CORRUPT_STATE` from repair-deployment.js journal validation. Desktop UI tests and live desktop E2E passed. Full test output is retained in the review package as test-evidence/regression-desktop.txt. This is not a passing full suite.
+
+Full unsandboxed regression at 8929723: 329 tests, 324 passed, 1 failed, 4 skipped. The failure remains Lab-owned replacement recovery with CORRUPT_STATE in journal validation. UI retention, recovery and live desktop integration passed. Evidence: test-evidence/regression-retention.txt in the review archive.
