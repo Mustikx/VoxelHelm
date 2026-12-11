@@ -17,7 +17,7 @@ export function recommendTuning(text, metrics, now = Date.now(), hardware = null
   if (metrics?.status !== 'ready' || !Number.isFinite(metrics.measuredAt) ||
       now < metrics.measuredAt || now - metrics.measuredAt > freshness) return { reason: 'tuningNeedsSample' };
   const { tps1m, medianMspt1m, p95Mspt1m } = metrics;
-  if (!Number.isFinite(tps1m) || !Number.isFinite(p95Mspt1m) || !Number.isFinite(medianMspt1m)) {
+  if (!Number.isFinite(tps1m) || tps1m < 0 || tps1m > 25 || !Number.isFinite(medianMspt1m) || medianMspt1m < 0 || !Number.isFinite(p95Mspt1m) || p95Mspt1m < medianMspt1m || p95Mspt1m > 3_600_000) {
     return { reason: 'tuningNeedsSample' };
   }
   if (tps1m >= 19.5 || p95Mspt1m < 50) return { reason: 'tuningNoPressure' };
@@ -41,7 +41,7 @@ export async function tuningChange(server, metrics, { approval, record, hardware
   if (!hardware) return { reason: 'tuningNeedsHardware' };
   const { property, reason, ...change } = recommendTuning(text, metrics, Date.now(), hardware);
   if (!property) return { reason };
-  return previewOrApply(server, contents, text, property, change, ['tuning', metrics.measuredAt, hardware.logicalCpus, hardware.memoryMiB], { approval, record });
+  return previewOrApply(server, contents, text, property, change, ['tuning', metrics.measuredAt, metrics.tps1m, metrics.medianMspt1m, metrics.p95Mspt1m, hardware.logicalCpus, hardware.memoryMiB], { approval, record });
 }
 
 async function previewOrApply(server, contents, text, property, change, context, { approval, record }) {

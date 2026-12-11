@@ -46,6 +46,7 @@ test('rejects a stale preview, preserves mixed line endings and makes tuning rev
   assert.equal(await fs.readFile(file,'utf8'),current);
   const fresh = await tuningChange(root, metrics, { hardware });
   await assert.rejects(tuningChange(root,metrics,{approval:fresh.ticket,record:changes.record,hardware:{logicalCpus:2,memoryMiB:8192}}), /stale/);
+  await assert.rejects(tuningChange(root,{ ...metrics, tps1m: 16 },{approval:fresh.ticket,record:changes.record,hardware}), /stale/);
   await tuningChange(root,metrics,{approval:fresh.ticket,record:changes.record,hardware});
   assert.equal(await fs.readFile(file,'utf8'),current.replace('simulation-distance=10','simulation-distance=8'));
   const [entry] = await changes.history();
@@ -72,4 +73,14 @@ test('detects broken distances, rejects a stale repair and restores previous byt
   assert.equal(await fs.readFile(file,'utf8'),invalid);
   await fs.writeFile(file, invalid+'view-distance 9\n');
   assert.deepEqual((await repairDistances(root)).map(({key})=>key), ['simulation-distance']);
+});
+
+test('rejects impossible tick observations before recommending a change', () => {
+  for (const sample of [
+    { ...metrics, tps1m: -1 },
+    { ...metrics, tps1m: 26 },
+    { ...metrics, medianMspt1m: -1 },
+    { ...metrics, medianMspt1m: 80, p95Mspt1m: 60 },
+    { ...metrics, p95Mspt1m: 3_600_001 },
+  ]) assert.equal(recommendTuning(normal, sample).reason, 'tuningNeedsSample');
 });
