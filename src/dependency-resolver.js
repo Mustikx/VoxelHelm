@@ -12,6 +12,46 @@ const fail = (code, message) => { throw Object.assign(Error(message), { code });
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 const SHA512_PATTERN = /^[a-f0-9]{128}$/;
 const ALLOWED_CDN_HOSTS = new Set(['cdn.modrinth.com', 'edge.forgecdn.net', 'mediafilez.forgecdn.net']);
+const MAX_CANDIDATE_BYTES = 64 * 1024 * 1024;
+const safeName = (name) =>
+  typeof name === 'string' &&
+  name.length > 0 &&
+  name.length <= 180 &&
+  name !== '.' &&
+  name !== '..' &&
+  !/[<>:"/\\|?*\x00-\x1f]/.test(name) &&
+  !/[. ]$/.test(name) &&
+  !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name);
+
+async function readBoundedBytes(res, maxBytes, signal) {
+  const cl = Number(res.headers?.get?.('content-length'));
+  if (Number.isFinite(cl) && cl > maxBytes) fail('LIMIT_EXCEEDED', 'Candidate exceeds 64 MiB limit');
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      for (;;) {
+        checkAbort(signal);
+        const { done, value } = await reader.read();
+        if (done) break;
+        const part = Buffer.from(value);
+        total += part.length;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          fail('LIMIT_EXCEEDED', 'Candidate exceeds 64 MiB limit');
+        }
+        chunks.push(part);
+      }
+      return Buffer.concat(chunks);
+    } finally {
+      reader.releaseLock?.();
+    }
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > maxBytes) fail('LIMIT_EXCEEDED', 'Candidate exceeds 64 MiB limit');
+  return buf;
+}
 
 function checkAbort(signal) {
   if (signal?.aborted) fail('CANCELLED', 'Dependency resolution cancelled');
@@ -237,6 +277,9 @@ export function createDependencyResolver({ resolveRoots, resolvePrincipal, fetch
       signal,
     } = {}) {
       if (typeof serverId !== 'string' || !serverId.trim() || serverId === '*') fail('INVALID_ARGUMENT', 'Invalid serverId');
+      if (typeof serverId !== 'string' || !serverId.trim() || serverId === '*' || !safeName(cloneName)) {
+        fail('INVALID_ARGUMENT', 'Invalid serverId or cloneName');
+      }
       requirePermission(principal, 'sandbox.run', serverId);
       const roots = await resolveRoots(serverId);
       const cloneRoot = path.join(await fs.realpath(roots.sandboxRoot), cloneName);
@@ -303,7 +346,11 @@ export function createDependencyResolver({ resolveRoots, resolvePrincipal, fetch
       onProgress = () => {},
     } = {}) {
       if (allowNetwork !== true || confirmed !== true) fail('CONSENT_REQUIRED', 'Confirm candidate download and repair');
+      if (!safeName(cloneName) || !safeName(revisionName)) fail('INVALID_ARGUMENT', 'Invalid cloneName or revisionName');
       if (!resolution || resolution.status !== 'resolved') fail('INCOMPATIBLE_CANDIDATE', 'Only resolved compatible candidates can be repaired');
+      if (typeof serverId !== 'string' || !serverId.trim() || serverId === '*' || !safeName(cloneName)) {
+        fail('INVALID_ARGUMENT', 'Invalid serverId or cloneName');
+      }
       requirePermission(principal, 'sandbox.run', serverId);
 
       const roots = await resolveRoots(serverId);
@@ -333,11 +380,19 @@ export function createDependencyResolver({ resolveRoots, resolvePrincipal, fetch
           }
         );
       } else {
+        let parsedUrl;
+        try {
+          parsedUrl = new URL(String(resolution.url || ''));
+        } catch {
+          fail('INVALID_ARGUMENT', 'Invalid candidate download URL');
+        }
+        if (parsedUrl.protocol !== 'https:' || !parsedUrl.hostname) {
+          fail('INVALID_ARGUMENT', 'Candidate download requires HTTPS URL');
+        }
         // Verified hash-checked download for CurseForge or secondary CDN
-        const res = await fetcher(resolution.url, { headers: { 'User-Agent': 'VoxelHelm/2.0.0' }, redirect: 'error', signal });
+        const res = await fetcher(parsedUrl.href, { headers: { 'User-Agent': 'VoxelHelm/2.0.0' }, redirect: 'error', signal });
         if (!res.ok) fail('DOWNLOAD_FAILED', `Download HTTP ${res.status}`);
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.length > 64 * 1024 * 1024) fail('LIMIT_EXCEEDED', 'Candidate exceeds 64 MiB limit');
+        const buf = await readBoundedBytes(res, MAX_CANDIDATE_BYTES, signal);
         if (resolution.sha512) {
           if (createHash('sha512').update(buf).digest('hex') !== resolution.sha512.toLowerCase()) fail('HASH_MISMATCH', 'SHA-512 mismatch');
         } else if (resolution.sha1) {

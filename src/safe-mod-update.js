@@ -12,6 +12,15 @@ import { createBootReceiptRegistry } from './isolated-runtime.js';
 import { verifyRevision } from './revision-integrity.js';
 
 const fail = (code, message) => { throw Object.assign(Error(message), { code }); };
+const safeName = (name) =>
+  typeof name === 'string' &&
+  name.length > 0 &&
+  name.length <= 180 &&
+  name !== '.' &&
+  name !== '..' &&
+  !/[<>:"/\\|?*\x00-\x1f]/.test(name) &&
+  !/[. ]$/.test(name) &&
+  !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name);
 
 export function createSafeModUpdatePipeline({
   resolveRoots,
@@ -44,7 +53,9 @@ export function createSafeModUpdatePipeline({
   return {
     async checkCompatibleUpdates({ principal, serverId, cloneName, minecraft, allowNetwork = false, signal } = {}) {
       if (allowNetwork !== true) fail('CONSENT_REQUIRED', 'Confirm network access to check compatible mod updates');
-      if (typeof serverId !== 'string' || !serverId.trim() || serverId === '*') fail('INVALID_ARGUMENT', 'Invalid serverId');
+      if (typeof serverId !== 'string' || !serverId.trim() || serverId === '*' || !safeName(cloneName)) {
+        fail('INVALID_ARGUMENT', 'Invalid serverId or cloneName');
+      }
       requirePermission(principal, 'sandbox.run', serverId);
 
       const roots = await resolveRoots(serverId);
@@ -72,19 +83,26 @@ export function createSafeModUpdatePipeline({
         }
 
         const listed = await modrinth.list({ projectId: projectInfo.project, minecraft, allowNetwork: true }, signal);
-        const compatible = listed.find((ver) => ver.files.some((f) => f.sha512 !== meta.sha512));
-        if (compatible) {
-          const primaryFile = compatible.files[0];
+        let matched = null;
+        for (const ver of listed) {
+          const files = Array.isArray(ver.files) ? ver.files : [];
+          const primaryFile = files.find((f) => f.primary) || files[0];
+          if (primaryFile?.sha512 && primaryFile.sha512 !== meta.sha512) {
+            matched = { ver, primaryFile };
+            break;
+          }
+        }
+        if (matched) {
           updates.push({
             targetName: item.file,
             modId: meta.id,
             currentVersion: meta.version,
             currentSha512: meta.sha512,
             projectId: projectInfo.project,
-            versionId: compatible.versionId,
-            versionNumber: compatible.versionNumber,
+            versionId: matched.ver.versionId,
+            versionNumber: matched.ver.versionNumber,
             minecraft,
-            file: primaryFile,
+            file: matched.primaryFile,
           });
         }
       }
@@ -113,6 +131,9 @@ export function createSafeModUpdatePipeline({
     } = {}) {
       if (allowNetwork !== true || confirmed !== true) {
         fail('CONSENT_REQUIRED', 'Confirm candidate download and sandbox staging');
+      }
+      if (!safeName(cloneName) || !safeName(revisionName)) {
+        fail('INVALID_ARGUMENT', 'Invalid cloneName or revisionName');
       }
       if (!updateCandidate?.projectId || !updateCandidate?.versionId || !updateCandidate?.file?.sha512) {
         fail('INVALID_ARGUMENT', 'Valid updateCandidate metadata and SHA-512 hash required');

@@ -66,6 +66,7 @@ export function createContainerBootRunner({
   if (!SAFE_IMAGE.test(image)) fail('INVALID_ARGUMENT', 'Invalid container image tag');
 
   return async function runInVerifiedSandbox({ serverId, revisionId, revisionDigest, signal } = {}) {
+    if (signal?.aborted) fail('CANCELLED', 'Isolated boot cancelled before start');
     const probed = await probeIsolatedRuntime({ runtimePath, runner });
     if (!probed.available) {
       fail('ISOLATED_RUNTIME_UNAVAILABLE', 'No verified container runtime is available; refusing host fallback');
@@ -130,7 +131,7 @@ export function createContainerBootRunner({
         const onChunk = (buf) => {
           const text = redact(buf.toString('utf8'));
           excerpt = (excerpt + text).slice(-8192);
-          if (!ready && /Done \([^)]+\)!|For help, type|Listening on /i.test(text)) {
+          if (!ready && /Done \([^)]+\)!|For help, type|Listening on /i.test(excerpt)) {
             ready = true;
             try { proc.stdin?.write('stop\n'); } catch {}
             setTimeout(() => {
