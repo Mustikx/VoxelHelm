@@ -638,6 +638,20 @@
                 <button id="automationRefresh" type="button" data-i="refresh"></button>
               </div>
               <div id="automationRules" class="results structured" aria-live="polite"></div>
+              <h3 data-i="retentionTitle"></h3>
+              <p class="muted panel-desc" data-i="retentionInfo"></p>
+              <label for="retentionRoot" data-i="recoveryBackupRoot"></label><input id="retentionRoot">
+              <label for="retentionKeep" data-i="retentionKeep"></label><input id="retentionKeep" type="number" min="1" max="3650" value="3">
+              <label for="retentionDaily" data-i="retentionDaily"></label><input id="retentionDaily" type="number" min="0" max="3650" value="7">
+              <label for="retentionWeekly" data-i="retentionWeekly"></label><input id="retentionWeekly" type="number" min="0" max="3650" value="4">
+              <label for="retentionMonthly" data-i="retentionMonthly"></label><input id="retentionMonthly" type="number" min="0" max="3650" value="3">
+              <div class="row-actions">
+                <button id="retentionPreview" type="button" data-i="retentionPreview"></button>
+                <button id="retentionApply" type="button" data-i="retentionApply"></button>
+                <button id="retentionList" type="button" data-i="retentionList"></button>
+              </div>
+              <div id="retentionResult" class="results structured" aria-live="polite" style="white-space: pre-wrap"></div>
+              <div id="retentionQuarantines" class="results structured" aria-live="polite"></div>
               <h3 data-i="recoveryTitle"></h3>
               <p class="muted panel-desc" data-i="recoveryInfo"></p>
               <label for="recoveryBackupRoot" data-i="recoveryBackupRoot"></label><input id="recoveryBackupRoot">

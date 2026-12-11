@@ -194,7 +194,7 @@ function createDomHarness(t, apiHandler) {
     'propControlNum', 'propertyValue', 'propertySave', 'historyRefresh', 'propertyHistory', 'destination',
     'backup', 'backupWarnings', 'source', 'backupVerify', 'restore', 'backupVerifyResult', 'scheduleForm',
     'scheduleDestination', 'scheduleMinutes', 'scheduleManaged', 'scheduleSave', 'scheduleDisable',
-    'scheduleState', 'automationPreset', 'automationDestination', 'automationMinutes', 'automationManaged', 'automationCreate', 'automationRefresh', 'automationRules', 'recoveryBackupRoot', 'recoveryRoot', 'recoverySnapshot', 'recoveryName', 'recoveryStart', 'recoveryRefresh', 'recoveryCancel', 'recoveryResult', 'backupListRefresh', 'backupList', 'sshHost', 'sshPort', 'sshUser', 'sshKnownHosts',
+    'scheduleState', 'automationPreset', 'automationDestination', 'automationMinutes', 'automationManaged', 'automationCreate', 'automationRefresh', 'automationRules', 'retentionRoot', 'retentionKeep', 'retentionDaily', 'retentionWeekly', 'retentionMonthly', 'retentionPreview', 'retentionApply', 'retentionList', 'retentionResult', 'retentionQuarantines', 'recoveryBackupRoot', 'recoveryRoot', 'recoverySnapshot', 'recoveryName', 'recoveryStart', 'recoveryRefresh', 'recoveryCancel', 'recoveryResult', 'backupListRefresh', 'backupList', 'sshHost', 'sshPort', 'sshUser', 'sshKnownHosts',
     'sshIdentity', 'remotePath', 'remoteLocalPath', 'remoteList', 'remoteDownload', 'remoteUpload',
     'service', 'remoteStatus', 'remoteStart', 'remoteStop', 'remoteRestart', 'remoteOutput', 'language',
     'theme', 'statusFooter', 'footerServer', 'footerBackend', 'main', 'confirmDialog', 'confirmTitle',
@@ -669,4 +669,40 @@ test('verified recovery control asks for confirmation and displays job status', 
   assert.deepEqual(calls, [{ backupRoot: 'backups', recoveryRoot: 'recovery', snapshotName: 'snapshot', destinationName: 'copy', confirmed: true }]);
   byId.get('recoveryRefresh').click(); await new Promise(resolve => setTimeout(resolve, 20));
   assert.match(byId.get('recoveryResult').textContent, /succeeded.*recovered-copy/);
+});
+
+test('retention requires an unchanged preview and confirms the exact candidate list', async t => {
+  const applies = [];
+  const { byId } = createDomHarness(t, async (action, data) => {
+    if (action === 'backup-retention-preview') return { result: { keep: [{ name: 'keep' }], candidates: [{ name: 'old-one' }, { name: 'old-two' }], unverified: [], excluded: [], ticket: 'ticket-one' } };
+    if (action === 'backup-retention-apply') { applies.push(data); return { result: { quarantineId: 'q-one' } }; }
+    return { result: {} };
+  });
+  for (const [id, value] of [['retentionRoot', 'backup-root'], ['retentionKeep', '3'], ['retentionDaily', '7'], ['retentionWeekly', '4'], ['retentionMonthly', '3']]) byId.get(id).value = value;
+  byId.get('retentionPreview').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(byId.get('retentionResult').textContent, /old-one, old-two/);
+  byId.get('retentionKeep').value = '4'; byId.get('retentionApply').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(applies.length, 0); assert.match(byId.get('retentionResult').textContent, /Preview/);
+  byId.get('retentionKeep').value = '3'; byId.get('retentionPreview').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  byId.get('retentionApply').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(byId.get('confirmDetail').textContent, /old-one\nold-two/);
+  byId.get('confirmOk').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(applies, [{ ticket: 'ticket-one', confirmed: true }]);
+});
+
+test('retention purge displays exact quarantined snapshots before irreversible confirmation', async t => {
+  const actions = [];
+  const { byId } = createDomHarness(t, async (action, data) => {
+    actions.push(action);
+    if (action === 'backup-retention-quarantine-list') return { result: [{ quarantineId: 'q-one', snapshots: ['old-one', 'old-two'] }] };
+    return { result: {} };
+  });
+  byId.get('retentionRoot').value = 'backup-root';
+  byId.get('retentionList').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  const row = byId.get('retentionQuarantines').children[0];
+  row.children[2].click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(byId.get('confirmDetail').textContent, /backup-root\nold-one\nold-two/);
+  assert.match(byId.get('confirmMessage').textContent, /Permanently delete/);
+  byId.get('confirmCancel').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(actions.includes('backup-retention-quarantine-purge'), false);
 });

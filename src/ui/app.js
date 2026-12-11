@@ -1833,7 +1833,10 @@ export function initApp(options = {}) {
       if (securityResult) securityResult.textContent = '';
       if (automationRules) automationRules.replaceChildren();
       recoveryJobId = null;
-      if (recoveryResult) recoveryResult.textContent = ''; 
+      if (recoveryResult) recoveryResult.textContent = '';
+      retentionPlan = null;
+      if (retentionResult) retentionResult.replaceChildren();
+      if (retentionQuarantines) retentionQuarantines.replaceChildren(); 
       $('repairResults').replaceChildren();
       $('propertyKey').value = '';
       $('propertyValue').value = '';
@@ -2165,6 +2168,56 @@ export function initApp(options = {}) {
     const job = await api('backup-recovery-status', { jobId });
     if (recoveryJobId === jobId) showRecovery(job);
   }, recoveryCancel);
+  let retentionPlan = null;
+  const retentionResult = $('retentionResult'), retentionQuarantines = $('retentionQuarantines');
+  function retentionInput() {
+    const values = ['retentionKeep', 'retentionDaily', 'retentionWeekly', 'retentionMonthly'].map(id => $(id).value);
+    if (values.some((value, index) => !/^\d+$/.test(value) || Number(value) > 3650 || (index === 0 && Number(value) < 1))) return null;
+    const [keepLast, daily, weekly, monthly] = values.map(Number);
+    return { root: $('retentionRoot').value, policy: { keepLast, daily, weekly, monthly } };
+  }
+  const retentionPreview = $('retentionPreview');
+  if (retentionPreview) retentionPreview.onclick = () => run(async () => {
+    const input = retentionInput(), selected = currentFolderPath;
+    retentionPlan = null;
+    if (!input) { retentionResult.textContent = t('retentionInvalid'); return; }
+    const plan = await api('backup-retention-preview', input);
+    if (selected !== currentFolderPath || JSON.stringify(input) !== JSON.stringify(retentionInput())) return;
+    retentionPlan = { input, selected, plan };
+    retentionResult.textContent = `${t('retentionKeepResult')}: ${plan.keep.map(item => item.name).join(', ') || '—'}\n${t('retentionCandidateResult')}: ${plan.candidates.map(item => item.name).join(', ') || '—'}\n${t('retentionUnverified')}: ${plan.unverified.length} · ${t('retentionExcluded')}: ${plan.excluded.length}`;
+  }, retentionPreview);
+  const retentionApply = $('retentionApply');
+  if (retentionApply) retentionApply.onclick = () => run(async () => {
+    const saved = retentionPlan;
+    if (!saved || saved.selected !== currentFolderPath || JSON.stringify(saved.input) !== JSON.stringify(retentionInput())) { retentionResult.textContent = t('retentionNeedPreview'); return; }
+    const detail = `${saved.input.root}\n${saved.plan.candidates.map(item => item.name).join('\n') || '—'}`;
+    if (!(await askConfirm(t('retentionConfirm'), detail, false))) return;
+    if (retentionPlan !== saved || saved.selected !== currentFolderPath || JSON.stringify(saved.input) !== JSON.stringify(retentionInput())) return;
+    retentionPlan = null;
+    const result = await api('backup-retention-apply', { ticket: saved.plan.ticket, confirmed: true });
+    if (saved.selected === currentFolderPath) retentionResult.textContent = result.quarantineId || '—';
+  }, retentionApply);
+  const retentionList = $('retentionList');
+  if (retentionList) retentionList.onclick = () => run(async () => {
+    const root = $('retentionRoot').value, selected = currentFolderPath;
+    const entries = await api('backup-retention-quarantine-list', { root });
+    if (selected !== currentFolderPath || root !== $('retentionRoot').value) return;
+    retentionQuarantines.replaceChildren();
+    for (const entry of entries) {
+      const row = document.createElement('div'), label = document.createElement('span');
+      label.textContent = `${entry.quarantineId}: ${entry.snapshots.join(', ')}`; row.append(label);
+      for (const [action, textKey, confirmKey, dangerous] of [['backup-retention-quarantine-restore', 'retentionRestore', 'retentionRestoreConfirm', false], ['backup-retention-quarantine-purge', 'retentionPurge', 'retentionPurgeConfirm', true]]) {
+        const button = document.createElement('button'); button.type = 'button'; button.textContent = t(textKey);
+        button.onclick = () => run(async () => {
+          if (selected !== currentFolderPath || root !== $('retentionRoot').value || !(await askConfirm(t(confirmKey), `${root}\n${entry.snapshots.join('\n')}`, dangerous))) return;
+          if (selected !== currentFolderPath || root !== $('retentionRoot').value) return;
+          await api(action, { root, quarantineId: entry.quarantineId, confirmed: true }); row.remove();
+        }, button);
+        row.append(button);
+      }
+      retentionQuarantines.append(row);
+    }
+  }, retentionList);
   $('scheduleForm').onsubmit = (event) => {
     event.preventDefault();
     run(async () => {
