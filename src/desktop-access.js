@@ -3,6 +3,7 @@ import { requirePermission } from './authorization.js';
 
 const scoped = Object.freeze({
   'access-context': ['server.read'],
+  'exp-contract-info': ['server.read'],
   'status': ['server.read'],
   'health-history': ['server.read'],
   'plugin-list': ['plugin.manage'],
@@ -45,6 +46,10 @@ export function desktopServerId(selected) {
 /** Legacy actions without a scoped resource boundary are denied to delegated credentials. */
 export function authorizeDesktopAction(principal, action, data, selected) {
   const serverId = desktopServerId(selected);
+  if (action === 'exp-contract-info') {
+    requirePermission(principal, 'server.read', serverId || '*');
+    return serverId || '*';
+  }
   if (!serverId || !Object.hasOwn(scoped, action)) forbidden();
   for (const permission of scoped[action]) requirePermission(principal, permission, serverId);
   if (action === 'automation-rule-create') {

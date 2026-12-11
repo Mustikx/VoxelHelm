@@ -1,4 +1,5 @@
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import { promises as fs, lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -29,7 +30,8 @@ import { tuningChange, repairDistances } from './tuning.js';
 import { remoteOperation } from './remote.js';
 import { aiAdvice, listOllamaModels } from './ai.js';
 import { compatibleVersions, versionByHash } from './modrinth.js';
-import { resolveJavaStrict } from './environment.js';
+import { resolveJavaStrict, verifyJavaExecutable } from './environment.js';
+import { getServerJavaPreference } from './java-manager.js';
 import { diagnoseFile, redact } from './doctor.js';
 import {
   PROPERTY_SCHEMA,
@@ -45,6 +47,8 @@ import {
 } from './core.js';
 import { inspectServer } from './inspect.js';
 import { migrateLegacyData } from './migration.js';
+import { createExperienceRouter } from './experience-api.js';
+import { withServerOperationLock } from './operation-lock.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const token = randomBytes(24).toString('hex');
@@ -66,10 +70,20 @@ let stopping = false;
 let serverState = 'stopped'; // 'stopped' | 'starting' | 'running' | 'stopping' | 'crashed'
 let lastExitCode = null;
 let lastFailureCode = null;
+let lastStartedJar = null;
 let activeLock = null;
 let stopTimeoutTimer = null;
 let prev = os.cpus().map((c) => c.times);
 let dialogHandler = null;
+let remoteServer = null;
+let activeRemoteConfig = {
+  optedIn: false,
+  allowLan: false,
+  useTls: false,
+  port: 0,
+  host: '127.0.0.1',
+  sessionRecord: null,
+};
 
 export function registerDialogHandler(fn) {
   dialogHandler = typeof fn === 'function' ? fn : null;
@@ -258,7 +272,363 @@ const backupJobs = createDesktopBackupJobs({
     return () => { mutationInProgress = false; };
   },
 });
+
+async function stopAndAwaitServerExit(timeoutMs = DEFAULT_STOP_TIMEOUT_MS) {
+  if (!child) return;
+  const previous = child;
+  const prevState = serverState === 'starting' ? 'starting' : 'running';
+  stopping = true;
+  serverState = 'stopping';
+  clearStopTimer();
+  const exited = new Promise((resolve) => {
+    if (previous.exitCode !== null || previous.signalCode !== null) resolve();
+    else previous.once('exit', resolve);
+  });
+  try {
+    if (previous.stdin?.writable) {
+      await writeServerCommand(previous, 'stop');
+    } else {
+      previous.kill('SIGTERM');
+    }
+  } catch (err) {
+    if (child === previous) {
+      stopping = false;
+      serverState = prevState;
+    }
+    throw err;
+  }
+  let timer;
+  try {
+    await Promise.race([
+      exited,
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(Error('Server did not stop within timeout; sleep cancelled')),
+          timeoutMs
+        );
+      }),
+    ]);
+  } catch (err) {
+    if (child === previous) {
+      stopping = false;
+      serverState = prevState;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (previous._vhLockRelease) {
+    await previous._vhLockRelease();
+  }
+}
+
+function hashTokenHex(candidate) {
+  return createHash('sha256').update(String(candidate), 'utf8').digest();
+}
+
+function authenticateRemoteSession(candidate) {
+  const rec = activeRemoteConfig.sessionRecord;
+  if (!rec || rec.revoked || Date.now() > rec.expiresAt) return null;
+  if (typeof candidate !== 'string' || !candidate) return null;
+  const actualHash = hashTokenHex(candidate);
+  if (actualHash.length !== rec.tokenHash.length || !timingSafeEqual(actualHash, rec.tokenHash)) {
+    return null;
+  }
+  if (rec.boundServer && rec.boundServer !== selected) {
+    return null;
+  }
+  return structuredClone(rec.principal);
+}
+
+async function resolveRemotePrincipal(candidate, store) {
+  if (typeof candidate !== 'string' || !candidate) return null;
+  const fromStore = store?.authenticate(candidate) || null;
+  if (fromStore) return fromStore;
+  return authenticateRemoteSession(candidate);
+}
+
+function parseNamedCookie(cookieHeader, name) {
+  if (typeof cookieHeader !== 'string' || !cookieHeader) return '';
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    if (part.slice(0, idx).trim() === name) return part.slice(idx + 1).trim();
+  }
+  return '';
+}
+
+async function readVerifiedTlsFile(filePath) {
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) {
+    throw Object.assign(Error('TLS certificate and key paths must be absolute'), { code: 'INVALID_ARGUMENT' });
+  }
+  const st = await fs.lstat(filePath);
+  if (st.isSymbolicLink() || !st.isFile() || st.size === 0 || st.size > 1024 * 1024) {
+    throw Object.assign(Error('TLS file must be a bounded regular non-symlink file'), { code: 'INVALID_ARGUMENT' });
+  }
+  return fs.readFile(filePath, 'utf8');
+}
+
+async function handleApiOrStaticRequest(req, res, { isRemote = false } = {}) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'none'"
+  );
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const u = new URL(req.url, isRemote && activeRemoteConfig.useTls ? 'https://127.0.0.1' : 'http://127.0.0.1');
+    const hostHeader = String(req.headers.host || '');
+    if (!isRemote) {
+      const port = server.address().port;
+      const baseHost = `127.0.0.1:${port}`;
+      if (hostHeader !== baseHost) {
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+
+      if (req.method === 'GET' && u.pathname === '/' && u.searchParams.has('launch')) {
+        const code = u.searchParams.get('launch') || '';
+        const codeBuf = Buffer.from(code, 'utf8');
+        const bootBuf = Buffer.from(bootstrapCode || '', 'utf8');
+        if (bootstrapCode && Date.now() <= bootstrapExpiresAt && codeBuf.length === bootBuf.length) {
+          const match = timingSafeEqual(codeBuf, bootBuf);
+          if (match) {
+            bootstrapCode = null;
+            bootstrapExpiresAt = 0;
+            res.writeHead(302, {
+              'Set-Cookie': `vh_session=${token}; HttpOnly; SameSite=Strict; Path=/api`,
+              Location: '/',
+            });
+            res.end();
+            return;
+          }
+        }
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+    } else {
+      if (!activeRemoteConfig.optedIn || !hostHeader || /[\r\n\s]/.test(hostHeader)) {
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+    }
+
+    if (req.method === 'GET' && ['/', '/app.js', '/strings.js', '/translation.js', '/v2-views.js', '/style.css'].includes(u.pathname)) {
+      const file = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
+      res.setHeader(
+        'Content-Type',
+        file.endsWith('.html')
+          ? 'text/html; charset=utf-8'
+          : file.endsWith('.css')
+          ? 'text/css; charset=utf-8'
+          : 'text/javascript; charset=utf-8'
+      );
+      res.end(await fs.readFile(path.join(here, 'ui', file)));
+      return;
+    }
+
+    const authHeader = typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')
+      ? req.headers.authorization.slice(7).trim()
+      : '';
+    const headerToken = req.headers['x-vh-token'] ?? req.headers['x-mst-token'] ?? (authHeader || undefined);
+    const cookieToken = isRemote
+      ? parseNamedCookie(req.headers.cookie, 'vh_remote_session')
+      : parseSessionCookie(req.headers.cookie);
+
+    let owner = false;
+    let store = null;
+    let principal = null;
+    if (!isRemote) {
+      owner = headerToken !== undefined ? safeTokenEqual(headerToken) : safeTokenEqual(cookieToken);
+      if (!owner && typeof headerToken === 'string') {
+        ({ store } = await accessReady);
+        principal = store?.authenticate(headerToken) || null;
+      }
+    } else {
+      ({ store } = await accessReady);
+      // Remote access MUST authenticate with a real expiring/revocable token header (never cookie-only CSRF)
+      const presented = typeof headerToken === 'string' ? headerToken : '';
+      principal = await resolveRemotePrincipal(presented, store);
+    }
+
+    const expectedOrigins = !isRemote
+      ? [`http://${hostHeader}`]
+      : activeRemoteConfig.useTls
+      ? [`https://${hostHeader}`]
+      : [`http://${hostHeader}`];
+    const originValid = isRemote
+      ? (!req.headers.origin || expectedOrigins.includes(req.headers.origin))
+      : req.headers.origin === expectedOrigins[0];
+
+    if (req.method !== 'POST' || u.pathname !== '/api' || (!owner && !principal) || !originValid) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+
+    const chunks = [];
+    let size = 0;
+    for await (const c of req) {
+      size += c.length;
+      if (size > 16384) throw Error('Request too large');
+      chunks.push(c);
+    }
+    const input = JSON.parse(Buffer.concat(chunks).toString());
+    if (
+      input === null ||
+      typeof input !== 'object' ||
+      Array.isArray(input) ||
+      typeof input.action !== 'string' ||
+      (input.data !== undefined && (input.data === null || typeof input.data !== 'object' || Array.isArray(input.data)))
+    ) {
+      throw new Error('Invalid request payload');
+    }
+    if (!owner) {
+      principal = isRemote
+        ? await resolveRemotePrincipal(headerToken, store)
+        : (store?.authenticate(headerToken) || null);
+      if (!principal) { res.writeHead(403); res.end(); return; }
+    }
+    let result;
+    if (['access-credential-create', 'access-credential-list', 'access-credential-revoke'].includes(input.action)) {
+      if (!owner) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
+      const access = await accessReady;
+      if (!access.store) throw Object.assign(Error('Credential store unavailable'), { code: 'ACCESS_UNAVAILABLE' });
+      if (input.action === 'access-credential-create') result = await access.store.issue(input.data || {});
+      else if (input.action === 'access-credential-list') result = access.store.list();
+      else { await access.store.revoke(input.data?.id); result = { ok: true }; }
+    } else {
+      result = await api(input.action, input.data || {}, {
+        owner,
+        isRemote,
+        principal,
+        resolvePrincipal: () => (isRemote
+          ? (store?.authenticate(headerToken) || authenticateRemoteSession(headerToken))
+          : (store?.authenticate(headerToken) || null)),
+      });
+    }
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ result }));
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: e.message, code: e.code }));
+  }
+}
+
+async function configureRemoteListener({
+  optedIn = false,
+  allowLan = false,
+  port = 0,
+  remoteToken = '',
+  ttlSeconds = 3600,
+  tlsCert = '',
+  tlsKey = '',
+  tlsCertFile = '',
+  tlsKeyFile = '',
+} = {}) {
+  if (activeRemoteConfig.sessionRecord) {
+    activeRemoteConfig.sessionRecord.revoked = true;
+  }
+  if (remoteServer) {
+    await new Promise((resolve) => remoteServer.close(() => resolve()));
+    remoteServer = null;
+  }
+  if (!optedIn) {
+    activeRemoteConfig = { optedIn: false, allowLan: false, useTls: false, port: 0, host: '127.0.0.1', sessionRecord: null };
+    return { listening: false, optedIn: false, useTls: false, host: '127.0.0.1', port: 0 };
+  }
+
+  let certPem = typeof tlsCert === 'string' && tlsCert.trim() ? tlsCert : '';
+  let keyPem = typeof tlsKey === 'string' && tlsKey.trim() ? tlsKey : '';
+  if (!certPem && tlsCertFile) certPem = await readVerifiedTlsFile(tlsCertFile);
+  if (!keyPem && tlsKeyFile) keyPem = await readVerifiedTlsFile(tlsKeyFile);
+  const useTls = Boolean(certPem && keyPem);
+  if ((certPem && !keyPem) || (!certPem && keyPem)) {
+    throw Object.assign(Error('Both TLS certificate and private key are required'), { code: 'INVALID_ARGUMENT' });
+  }
+  if (allowLan && !useTls) {
+    throw Object.assign(
+      Error('Plaintext HTTP outside loopback is forbidden; supply verified TLS certificate and key before enabling LAN access'),
+      { code: 'TLS_REQUIRED' }
+    );
+  }
+  if (typeof remoteToken !== 'string' || remoteToken.length < 32) {
+    throw Object.assign(Error('Remote dashboard requires a strong authentication token (at least 32 characters)'), { code: 'INVALID_ARGUMENT' });
+  }
+  const boundedTtl = Math.max(60, Math.min(86400, Math.floor(Number(ttlSeconds) || 3600)));
+  const bindHost = allowLan ? '0.0.0.0' : '127.0.0.1';
+  const listenPort = Number.isInteger(Number(port)) && Number(port) >= 0 && Number(port) <= 65535 ? Number(port) : 0;
+  const scopedServerId = selected ? desktopServerId(selected) : '*';
+  const sessionId = randomBytes(12).toString('hex');
+  const sessionRecord = {
+    id: sessionId,
+    tokenHash: hashTokenHex(remoteToken),
+    expiresAt: Date.now() + boundedTtl * 1000,
+    revoked: false,
+    boundServer: selected || null,
+    principal: {
+      id: `remote-session-${sessionId}`,
+      grants: [{ role: 'viewer', serverId: scopedServerId }],
+    },
+  };
+
+  activeRemoteConfig = {
+    optedIn: true,
+    allowLan: Boolean(allowLan),
+    useTls,
+    host: bindHost,
+    port: listenPort,
+    sessionRecord,
+  };
+  remoteServer = useTls
+    ? https.createServer({ cert: certPem, key: keyPem, minVersion: 'TLSv1.2' }, (req, res) => handleApiOrStaticRequest(req, res, { isRemote: true }))
+    : http.createServer((req, res) => handleApiOrStaticRequest(req, res, { isRemote: true }));
+  await new Promise((resolve, reject) => {
+    remoteServer.once('error', reject);
+    remoteServer.listen(listenPort, bindHost, resolve);
+  });
+  const addr = remoteServer.address();
+  activeRemoteConfig.port = addr.port;
+  return {
+    listening: true,
+    optedIn: true,
+    useTls,
+    host: bindHost,
+    port: addr.port,
+    sessionId,
+    expiresAt: sessionRecord.expiresAt,
+  };
+}
 const transactions = () => propertyTransactions(path.join(stateRoot, 'transactions'), selected);
+const experienceRouter = createExperienceRouter({
+  stateRoot,
+  getSelected: () => selected,
+  getChild: () => child,
+  getSessionId: () => token,
+  sendServerCommand: (cmd) => writeServerCommand(child, cmd),
+  configureRemoteListener,
+  getRemoteListenerStatus: () => ({
+    listening: Boolean(remoteServer),
+    optedIn: activeRemoteConfig.optedIn,
+    host: activeRemoteConfig.host,
+    port: activeRemoteConfig.port,
+  }),
+  onIdleSleepServer: async () => {
+    await stopAndAwaitServerExit();
+  },
+  onWakeServer: async () => {
+    if (!selected || child) return;
+    let jar = lastStartedJar;
+    if (!jar) {
+      const inspected = await inspectServer(selected).catch(() => null);
+      jar = inspected?.jars?.[0] || null;
+    }
+    if (jar) await apiImpl('start', { jar });
+  },
+});
 
 let pending = '';
 function append(x) {
@@ -285,8 +655,10 @@ function appendServerOutput(proc, chunk, onLine) {
       serverState = 'running';
       const runningServer = selected;
       void automationReady.then(({ service }) => service?.started(runningServer)).catch(() => {});
+      experienceRouter.onServerStateChange('running').catch(() => {});
     }
     spark.consume(row);
+    experienceRouter.onServerLine(row).catch(() => {});
   }
 }
 
@@ -442,6 +814,8 @@ async function apiImpl(action, data, access) {
     }
   }
   if (remoteActions.includes(action)) return remoteOperation(action, data);
+  const expResult = await experienceRouter(action, data);
+  if (expResult !== undefined) return expResult;
   if (!selected) throw Error('Select a server folder first');
   if (['machine-preview', 'machine-enroll', 'machine-list', 'machine-remove', 'machine-manage'].includes(action)) {
     const { service } = await machinesReady;
@@ -583,10 +957,12 @@ async function apiImpl(action, data, access) {
     return diagnoseFile(data.path);
   }
   if (action === 'start') {
-    if (child !== null || serverState === 'starting' || serverState === 'running' || serverState === 'stopping') {
-      throw Error('Server is already running');
-    }
-    const jar = cleanName(data.jar);
+    return withServerOperationLock(selected, 'server-start', async () => {
+      if (child !== null || serverState === 'starting' || serverState === 'running' || serverState === 'stopping') {
+        throw Error('Server is already running');
+      }
+      const jar = cleanName(data.jar);
+      lastStartedJar = jar;
     let jarStat;
     try {
       jarStat = await fs.lstat(path.join(selected, jar));
@@ -601,7 +977,8 @@ async function apiImpl(action, data, access) {
 
     let java;
     try {
-      java = await resolveJavaStrict();
+      const preferredJava = await getServerJavaPreference(selected);
+      java = preferredJava ? await verifyJavaExecutable(preferredJava) : await resolveJavaStrict();
     } catch (err) {
       lastFailureCode = 'bad-java';
       throw err;
@@ -734,6 +1111,7 @@ async function apiImpl(action, data, access) {
             serverState = 'stopped';
             lastFailureCode = null;
           }
+          experienceRouter.onServerStateChange(serverState, lastFailureCode || '').catch(() => {});
         }
         if (managedExit && wasStopping && !proc._vhRestarting && code === 0 && !signal && !eulaRejected && !portBindFailed) {
           void lockReleased.then(() => automationReady).then(({ service }) => service?.stopped(stoppedServer)).catch(() => {});
@@ -746,6 +1124,7 @@ async function apiImpl(action, data, access) {
       }
       throw err;
     }
+    });
   }
   if (action === 'spark-measure') {
     if (!child || stopping) throw Error('Start the managed server before measuring ticks');
@@ -1049,112 +1428,7 @@ export async function shutdownManagedServer({ timeoutMs = 5000 } = {}) {
 }
 export { token };
 
-export const server = http.createServer(async (req, res) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader(
-    'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'none'"
-  );
-  res.setHeader('Cache-Control', 'no-store');
-  try {
-    const u = new URL(req.url, 'http://127.0.0.1');
-    const port = server.address().port;
-    const baseHost = `127.0.0.1:${port}`;
-    if (req.headers.host !== baseHost) {
-      res.writeHead(403);
-      res.end();
-      return;
-    }
-
-    if (req.method === 'GET' && u.pathname === '/' && u.searchParams.has('launch')) {
-      const code = u.searchParams.get('launch') || '';
-      const codeBuf = Buffer.from(code, 'utf8');
-      const bootBuf = Buffer.from(bootstrapCode || '', 'utf8');
-      if (bootstrapCode && Date.now() <= bootstrapExpiresAt && codeBuf.length === bootBuf.length) {
-        const match = timingSafeEqual(codeBuf, bootBuf);
-        if (match) {
-          bootstrapCode = null;
-          bootstrapExpiresAt = 0;
-          res.writeHead(302, {
-            'Set-Cookie': `vh_session=${token}; HttpOnly; SameSite=Strict; Path=/api`,
-            Location: '/',
-          });
-          res.end();
-          return;
-        }
-      }
-      res.writeHead(403);
-      res.end();
-      return;
-    }
-
-    if (req.method === 'GET' && ['/', '/app.js', '/strings.js', '/translation.js', '/style.css'].includes(u.pathname)) {
-      const file = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
-      res.setHeader(
-        'Content-Type',
-        file.endsWith('.html')
-          ? 'text/html; charset=utf-8'
-          : file.endsWith('.css')
-          ? 'text/css; charset=utf-8'
-          : 'text/javascript; charset=utf-8'
-      );
-      res.end(await fs.readFile(path.join(here, 'ui', file)));
-      return;
-    }
-
-    const headerToken = req.headers['x-vh-token'] ?? req.headers['x-mst-token'];
-    const cookieToken = parseSessionCookie(req.headers.cookie);
-    const owner = headerToken !== undefined ? safeTokenEqual(headerToken) : safeTokenEqual(cookieToken);
-    let store = null, principal = null;
-    if (!owner && typeof headerToken === 'string') {
-      ({ store } = await accessReady);
-      principal = store?.authenticate(headerToken) || null;
-    }
-    if (req.method !== 'POST' || u.pathname !== '/api' || (!owner && !principal) || req.headers.origin !== `http://${baseHost}`) {
-      res.writeHead(403);
-      res.end();
-      return;
-    }
-
-    const chunks = [];
-    let size = 0;
-    for await (const c of req) {
-      size += c.length;
-      if (size > 16384) throw Error('Request too large');
-      chunks.push(c);
-    }
-    const input = JSON.parse(Buffer.concat(chunks).toString());
-    if (
-      input === null ||
-      typeof input !== 'object' ||
-      Array.isArray(input) ||
-      typeof input.action !== 'string' ||
-      (input.data !== undefined && (input.data === null || typeof input.data !== 'object' || Array.isArray(input.data)))
-    ) {
-      throw new Error('Invalid request payload');
-    }
-    if (!owner) {
-      principal = store?.authenticate(headerToken) || null;
-      if (!principal) { res.writeHead(403); res.end(); return; }
-    }
-    let result;
-    if (['access-credential-create', 'access-credential-list', 'access-credential-revoke'].includes(input.action)) {
-      if (!owner) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
-      const access = await accessReady;
-      if (!access.store) throw Object.assign(Error('Credential store unavailable'), { code: 'ACCESS_UNAVAILABLE' });
-      if (input.action === 'access-credential-create') result = await access.store.issue(input.data || {});
-      else if (input.action === 'access-credential-list') result = access.store.list();
-      else { await access.store.revoke(input.data?.id); result = { ok: true }; }
-    } else {
-      result = await api(input.action, input.data || {}, { owner, principal, resolvePrincipal: () => store?.authenticate(headerToken) || null });
-    }
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ result }));
-  } catch (e) {
-    res.writeHead(400, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: e.message, code: e.code }));
-  }
-});
+export const server = http.createServer((req, res) => handleApiOrStaticRequest(req, res, { isRemote: false }));
 
 server.listen(0, '127.0.0.1', () => {
   if (process.versions.electron) return;
@@ -1177,7 +1451,23 @@ server.listen(0, '127.0.0.1', () => {
   }
 });
 
-server.once('close', () => { clearInterval(scheduleTimer); dockerService.shutdown(); pluginService.shutdown(); void labService.shutdown(); void desktopHealth.shutdown(); void backupJobs.shutdown(); void securityJobs.shutdown(); void benchmarkReady.then(({ service }) => service?.close()).catch(() => {}); void machinesReady.then(({ service }) => service?.close()).catch(() => {}); void automationReady.then(({ service }) => service?.shutdown()).catch(() => {}); void accessReady.then(({ store }) => store?.close()).catch(() => {}); });
+server.once('close', () => {
+  clearInterval(scheduleTimer);
+  if (remoteServer) {
+    remoteServer.close(() => {});
+    remoteServer = null;
+  }
+  dockerService.shutdown();
+  pluginService.shutdown();
+  void labService.shutdown();
+  void desktopHealth.shutdown();
+  void backupJobs.shutdown();
+  void securityJobs.shutdown();
+  void benchmarkReady.then(({ service }) => service?.close()).catch(() => {});
+  void machinesReady.then(({ service }) => service?.close()).catch(() => {});
+  void automationReady.then(({ service }) => service?.shutdown()).catch(() => {});
+  void accessReady.then(({ store }) => store?.close()).catch(() => {});
+});
 process.on('exit', () => {
   if (activeLock) activeLock.releaseSync();
 });

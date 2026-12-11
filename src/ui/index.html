@@ -53,23 +53,38 @@
       <nav id="navigation" class="nav-scroll" data-aria="navigation">
         <div class="nav-group">
           <div class="nav-label" data-i="groupServer"></div>
-          <button type="button" data-page="overview" class="nav-item active"><svg class="ico nav-icon"><use href="#ico-overview"/></svg><span class="nav-text" data-i="navOverview"></span></button>
+          <button type="button" data-page="overview" class="nav-item active"><svg class="ico nav-icon"><use href="#ico-overview"/></svg><span class="nav-text" data-i="navDashboard"></span></button>
+          <button type="button" data-page="servers" class="nav-item"><svg class="ico nav-icon"><use href="#ico-folder"/></svg><span class="nav-text" data-i="navServers"></span></button>
           <button type="button" data-page="console" class="nav-item"><svg class="ico nav-icon"><use href="#ico-console"/></svg><span class="nav-text" data-i="navConsole"></span></button>
-          <button type="button" data-page="performance" class="nav-item"><svg class="ico nav-icon"><use href="#ico-perf"/></svg><span class="nav-text" data-i="navPerformance"></span></button>
+          <button type="button" data-page="mods" class="nav-item"><svg class="ico nav-icon"><use href="#ico-mods"/></svg><span class="nav-text" data-i="navContentStore"></span></button>
+          <button type="button" data-page="files" class="nav-item"><svg class="ico nav-icon"><use href="#ico-folder"/></svg><span class="nav-text" data-i="navFiles"></span></button>
+          <button type="button" data-page="players" class="nav-item"><svg class="ico nav-icon"><use href="#ico-overview"/></svg><span class="nav-text" data-i="navPlayers"></span></button>
+          <button type="button" data-page="worlds" class="nav-item"><svg class="ico nav-icon"><use href="#ico-compat"/></svg><span class="nav-text" data-i="navWorlds"></span></button>
         </div>
 
         <div class="nav-group">
           <div class="nav-label" data-i="groupDiagnostics"></div>
+          <button type="button" data-page="performance" class="nav-item"><svg class="ico nav-icon"><use href="#ico-perf"/></svg><span class="nav-text" data-i="navPerformance"></span></button>
+          <button type="button" data-page="sandbox" class="nav-item"><svg class="ico nav-icon"><use href="#ico-compat"/></svg><span class="nav-text" data-i="navSandbox"></span></button>
           <button type="button" data-page="doctor" class="nav-item"><svg class="ico nav-icon"><use href="#ico-doctor"/></svg><span class="nav-text" data-i="navDoctor"></span></button>
-          <button type="button" data-page="mods" class="nav-item"><svg class="ico nav-icon"><use href="#ico-mods"/></svg><span class="nav-text" data-i="navMods"></span></button>
           <button type="button" data-page="compatibility" class="nav-item"><svg class="ico nav-icon"><use href="#ico-compat"/></svg><span class="nav-text" data-i="navCompatibility"></span></button>
         </div>
 
         <div class="nav-group">
           <div class="nav-label" data-i="groupOperations"></div>
+          <button type="button" data-page="security" class="nav-item"><svg class="ico nav-icon"><use href="#ico-config"/></svg><span class="nav-text" data-i="navSecurity"></span></button>
           <button type="button" data-page="configuration" class="nav-item"><svg class="ico nav-icon"><use href="#ico-config"/></svg><span class="nav-text" data-i="navConfiguration"></span></button>
           <button type="button" data-page="backups" class="nav-item"><svg class="ico nav-icon"><use href="#ico-backup"/></svg><span class="nav-text" data-i="navBackups"></span></button>
+          <button type="button" data-page="automation" class="nav-item"><svg class="ico nav-icon"><use href="#ico-refresh"/></svg><span class="nav-text" data-i="navAutomation"></span></button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-label" data-i="groupPlatform"></div>
+          <button type="button" data-page="network" class="nav-item"><svg class="ico nav-icon"><use href="#ico-remote"/></svg><span class="nav-text" data-i="navNetwork"></span></button>
+          <button type="button" data-page="docker" class="nav-item"><svg class="ico nav-icon"><use href="#ico-mods"/></svg><span class="nav-text" data-i="navDocker"></span></button>
+          <button type="button" data-page="discord" class="nav-item"><svg class="ico nav-icon"><use href="#ico-remote"/></svg><span class="nav-text" data-i="navDiscord"></span></button>
           <button type="button" data-page="remote" class="nav-item"><svg class="ico nav-icon"><use href="#ico-remote"/></svg><span class="nav-text" data-i="remoteTitle"></span></button>
+          <button type="button" data-page="devtools" class="nav-item"><svg class="ico nav-icon"><use href="#ico-console"/></svg><span class="nav-text" data-i="navDevTools"></span></button>
         </div>
       </nav>
 
@@ -843,6 +858,19 @@
             </div>
           </div>
         </section>
+
+        <!-- V2 EXPERIENCE PAGES (hydrated safely via v2-views.js) -->
+        <section class="page" data-view="servers" hidden><div class="page-head"><div><h1 data-i="navServers"></h1></div></div><div id="v2ServersMount" class="panel-body"></div></section>
+        <section class="page" data-view="files" hidden><div class="page-head"><div><h1 data-i="navFiles"></h1></div></div><div id="v2FilesMount" class="panel-body"></div></section>
+        <section class="page" data-view="players" hidden><div class="page-head"><div><h1 data-i="navPlayers"></h1></div></div><div id="v2PlayersMount" class="panel-body"></div></section>
+        <section class="page" data-view="worlds" hidden><div class="page-head"><div><h1 data-i="navWorlds"></h1></div></div><div id="v2WorldsMount" class="panel-body"></div></section>
+        <section class="page" data-view="sandbox" hidden><div class="page-head"><div><h1 data-i="navSandbox"></h1></div></div><div id="v2SandboxMount" class="panel-body"></div></section>
+        <section class="page" data-view="security" hidden><div class="page-head"><div><h1 data-i="navSecurity"></h1></div></div><div id="v2SecurityMount" class="panel-body"></div></section>
+        <section class="page" data-view="automation" hidden><div class="page-head"><div><h1 data-i="navAutomation"></h1></div></div><div id="v2AutomationMount" class="panel-body"></div></section>
+        <section class="page" data-view="network" hidden><div class="page-head"><div><h1 data-i="navNetwork"></h1></div></div><div id="v2NetworkMount" class="panel-body"></div></section>
+        <section class="page" data-view="docker" hidden><div class="page-head"><div><h1 data-i="navDocker"></h1></div></div><div id="v2DockerMount" class="panel-body"></div></section>
+        <section class="page" data-view="discord" hidden><div class="page-head"><div><h1 data-i="navDiscord"></h1></div></div><div id="v2DiscordMount" class="panel-body"></div></section>
+        <section class="page" data-view="devtools" hidden><div class="page-head"><div><h1 data-i="navDevTools"></h1></div></div><div id="v2DevToolsMount" class="panel-body"></div></section>
       </main>
 
       <footer class="statusbar">
