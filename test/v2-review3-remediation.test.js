@@ -6,6 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { findBrowserExecutable } from './helpers/browser.js';
 import { promoteStagedTree, resolveDistributionDownload } from '../src/server-creator.js';
 import { executeContentPlan } from '../src/content-manager.js';
 import { createExperienceRouter } from '../src/experience-api.js';
@@ -311,10 +312,10 @@ test('Defects #4 & #7: Remote dashboard authenticated listener + Real Chrome bro
   });
   assert.equal((await offRes.json()).result.listener.listening, false);
 
-  // 2. Real headless Chrome browser rendered language switching check
-  const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-  if (!existsSync(chromePath)) {
-    t.skip('Chrome binary not found; skipping live browser test');
+  // 2. Real headless Chrome/Chromium browser rendered language switching check
+  const chromePath = findBrowserExecutable();
+  if (!chromePath) {
+    t.skip('Chrome/Chromium binary not found; skipping live browser test');
     return;
   }
 

@@ -46,7 +46,7 @@ export function createModrinthCandidates({ fetcher = fetch } = {}) {
       check(signal);
       return data.slice(0, 100).map(item => versionInfo(item, projectId, minecraft)).filter(Boolean).slice(0, 20).map(item => ({ ...item, files: item.files.map(({ url, ...file }) => file) }));
     },
-    async download({ projectId, versionId, minecraft, expectedSha512, candidateName, allowNetwork, confirmed, candidateRoot }, { signal, authorize, onProgress = () => {} } = {}) {
+    async download({ projectId, versionId, minecraft, expectedSha512, candidateName, allowNetwork, confirmed, candidateRoot }, { signal, authorize, onProgress = () => {}, onFileMetadata = null } = {}) {
       if (allowNetwork !== true || confirmed !== true) fail('CONSENT_REQUIRED', 'Confirm the selected download');
       validateInput(projectId, minecraft);
       if (!ID.test(versionId) || !SHA512.test(expectedSha512) || !nameValid(candidateName) || typeof candidateRoot !== 'string' || !path.isAbsolute(candidateRoot) || typeof authorize !== 'function' || typeof onProgress !== 'function') fail('INVALID_ARGUMENT', 'Invalid candidate selection');
@@ -57,7 +57,9 @@ export function createModrinthCandidates({ fetcher = fetch } = {}) {
       const version = versionInfo(await readBoundedJson(await request(endpoint, signal, 10_000)), projectId, minecraft);
       const files = version?.versionId === versionId ? version.files.filter(item => item.sha512 === expectedSha512) : [];
       if (files.length !== 1) fail('SELECTION_CHANGED', 'Selected version or hash is unavailable');
-      const file = files[0], response = await request(file.url, signal, 30_000);
+      const file = files[0];
+      if (typeof onFileMetadata === 'function') await onFileMetadata({ size: file.size, sha512: file.sha512, filename: file.filename });
+      const response = await request(file.url, signal, 30_000);
       const temporary = path.join(candidateRoot, '.vh-download-' + randomUUID()), target = path.join(candidateRoot, candidateName);
       let handle;
       try {

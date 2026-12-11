@@ -14,8 +14,8 @@
 
 ### Artifacts & Checksums (`1.0.2`, Unsigned)
 
-- `VoxelHelm-v1.0.2-Setup-x64.exe` (`122,954,626` bytes, **unsigned**) — SHA-256: `c8876c08a7412eee6381cf5a4389bd219a6f2e8e1f4bd50c15b8ef7d0d487304`
-- `VoxelHelm-v1.0.2-Portable-x64.exe` (`377,429,375` bytes, **unsigned**) — SHA-256: `695acbf1f5d713eb23cb5236e0eea8f8f2f7feb58c8e2391810e9da3c207f462`
+- `VoxelHelm-v1.0.2-Setup-x64.exe` (`122,954,697` bytes, **unsigned**) — SHA-256: `89f8dec88d009645240cdfb3bbacd1b9ca868df4bda93ddbb62303fa0584c610`
+- `VoxelHelm-v1.0.2-Portable-x64.exe` (`377,430,561` bytes, **unsigned**) — SHA-256: `f8175e3e14f555216228a85c6b93d51c003fb6e22c47fbfd0a6d01236d17abed`
 - `SHA256SUMS.txt` — Lowercase SHA-256 digests for all Windows release artifacts.
 
 > **Important:** Windows binaries are **unsigned**; verify checksums against `SHA256SUMS.txt`. No live Docker daemon, external SSH host, CurseForge API key, Discord bot token, `playit` binary, or live Ollama/Cloud AI endpoint existed on the build workstation; those integrations remain explicitly documented as **BLOCKED** for live external execution and verified via fail-closed controls / controlled fixtures only.

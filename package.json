@@ -12,6 +12,8 @@
   },
   "scripts": {
     "test": "node --test",
+    "test:ci": "node scripts/run-tests.mjs --deterministic",
+    "test:live": "node scripts/run-tests.mjs --live",
     "start": "node src/cli.js",
     "desktop": "electron .",
     "desktop:web": "node src/desktop.js --open",

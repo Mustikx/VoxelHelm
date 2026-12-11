@@ -268,6 +268,11 @@ export function createContainerBootRunner({
         'utf8'
       );
 
+      const modsSubdir = path.join(mountSrvDir, 'mods');
+      const hasModsSubdir = await fs.lstat(modsSubdir).then((st) => st.isDirectory() && !st.isSymbolicLink()).catch(() => false);
+      if (hasModsSubdir) {
+        await fs.mkdir(path.join(scratchWork, 'mods'), { mode: 0o755 });
+      }
       const args = [
         'run',
         '--rm',
@@ -283,6 +288,7 @@ export function createContainerBootRunner({
         '--tmpfs', '/tmp:rw,noexec,nosuid,size=128m',
         '-v', `${mountSrvDir}:/srv:ro`,
         '-v', `${scratchWork}:/work:rw`,
+        ...(hasModsSubdir ? ['-v', `${modsSubdir}:/work/mods:ro`] : []),
         '-w', '/work',
         image,
         'java', '-Xms256M', '-Xmx1024M', '-jar', `/srv/${verified.serverJar}`, 'nogui',

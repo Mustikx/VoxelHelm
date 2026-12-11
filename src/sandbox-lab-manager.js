@@ -79,6 +79,12 @@ export function createSandboxLabManager({
   }
 
   const activeReservations = new Map();
+  let quotaQueue = Promise.resolve();
+  function serializeQuota(fn) {
+    const run = quotaQueue.then(fn, fn);
+    quotaQueue = run.catch(() => {});
+    return run;
+  }
   function pruneReservations() {
     const now = clock();
     for (const [id, rec] of activeReservations.entries()) {
@@ -242,20 +248,22 @@ export function createSandboxLabManager({
       if (!['clone', 'revision', 'candidate', 'temp'].includes(kind) || !Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || !Number.isSafeInteger(ttlMs) || ttlMs < 1000) {
         fail('INVALID_ARGUMENT', 'Invalid quota reservation request');
       }
-      await this.assertQuotaAvailable({ principal, serverId, kind, estimatedBytes });
-      const reservationId = randomUUID();
-      activeReservations.set(reservationId, {
-        serverId,
-        kind,
-        estimatedBytes,
-        expiresAt: clock() + ttlMs,
+      return serializeQuota(async () => {
+        await this.assertQuotaAvailable({ principal, serverId, kind, estimatedBytes });
+        const reservationId = randomUUID();
+        activeReservations.set(reservationId, {
+          serverId,
+          kind,
+          estimatedBytes,
+          expiresAt: clock() + ttlMs,
+        });
+        return {
+          reservationId,
+          kind,
+          estimatedBytes,
+          release: () => { activeReservations.delete(reservationId); },
+        };
       });
-      return {
-        reservationId,
-        kind,
-        estimatedBytes,
-        release: () => { activeReservations.delete(reservationId); },
-      };
     },
 
     async cleanupArtifact({ principal, serverId, kind, name, confirmed = false } = {}) {

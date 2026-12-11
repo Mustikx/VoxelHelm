@@ -19,8 +19,14 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci
+      - name: Install Playwright Chromium (Linux)
+        if: runner.os == 'Linux'
+        run: npx playwright-core install --with-deps chromium
+      - name: Install Playwright Chromium (Windows/macOS)
+        if: runner.os != 'Linux'
+        run: npx playwright-core install chromium
       - run: npm audit --omit=dev
-      - run: npm test
+      - run: npm run test:ci
       - run: npm pack --dry-run
 
   package-windows:
@@ -35,9 +41,17 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npm run dist
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          Get-ChildItem dist\VoxelHelm-v*-x64.exe | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          } | Set-Content -Encoding ascii dist\SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: VoxelHelm-Windows-x64
           path: |
-            dist/VoxelHelm Setup *.exe
-            dist/VoxelHelm *.exe
+            dist/VoxelHelm-v*-Setup-x64.exe
+            dist/VoxelHelm-v*-Portable-x64.exe
+            dist/SHA256SUMS.txt

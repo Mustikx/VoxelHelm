@@ -6,6 +6,7 @@ import { existsSync, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { findBrowserExecutable } from './helpers/browser.js';
 import { createSandboxCloneService } from '../src/sandbox-clone.js';
 import { createDependencyRepair } from '../src/dependency-repair.js';
 import { createDependencyResolver } from '../src/dependency-resolver.js';
@@ -302,9 +303,9 @@ test('Audit G, H & Integration: Desktop HTTP routes ALL Lab features, rejects pl
     await call('remote-dashboard-configure', { optedIn: false });
     await assert.rejects(() => call('exp-contract-info', {}, remOn.body.result.issuedToken, remOrigin));
 
-    // Real Chrome check that Sandbox Lab view renders all wired controls and translates TR/EN/RU
-    const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-    if (existsSync(chromePath)) {
+    // Real Chrome/Chromium check that Sandbox Lab view renders all wired controls and translates TR/EN/RU
+    const chromePath = findBrowserExecutable();
+    if (chromePath) {
       const browser = await chromium.launch({ executablePath: chromePath, headless: true });
       try {
         const page = await browser.newPage();

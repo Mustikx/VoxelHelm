@@ -161,8 +161,7 @@ export function createDesktopLab({
       return 64 * 1024 * 1024;
     }
     if (kind === 'download') {
-      const n = Number(data?.expectedSize);
-      return Number.isSafeInteger(n) && n > 0 && n <= 64 * 1024 * 1024 ? n : 64 * 1024 * 1024;
+      return 0; // Authoritative provider file.size is reserved via onFileMetadata before streaming
     }
     const cloneBytes = safeName(data?.cloneName)
       ? await measureJarBytes(path.join(dirs.sandboxRoot, data.cloneName))
@@ -397,14 +396,22 @@ export function createDesktopLab({
           const dirs = await roots(ctx.server, ctx.serverId);
           const quotaKind = kind === 'clone' ? 'clone' : (kind === 'import' || kind === 'download') ? 'candidate' : ['repair', 'update', 'resolve-repair', 'update-stage-verify'].includes(kind) ? 'revision' : 'temp';
           const estBytes = await estimateOperationBytes(dirs, ctx.server, kind, data);
-          if (['clone', 'repair', 'update', 'import', 'download', 'resolve-repair', 'update-stage-verify', 'isolate'].includes(kind)) {
+          if (['clone', 'repair', 'update', 'import', 'resolve-repair', 'update-stage-verify', 'isolate'].includes(kind)) {
             reservation = await labManager.reserveQuota({ principal: actor, serverId: ctx.serverId, kind: quotaKind, estimatedBytes: estBytes });
+          } else if (kind === 'download') {
+            await labManager.assertQuotaAvailable({ principal: actor, serverId: ctx.serverId, kind: 'candidate', estimatedBytes: 0 });
           }
           lock = await acquireServerLock(ctx.server, stateRoot);
           check(job.controller.signal);
           const options = { signal: job.controller.signal, onProgress: event => { job.phase = event.phase; job.completed = event.completed ?? 0; job.total = event.total ?? 0; } };
           if (kind === 'import') return await importCandidate(data, dirs, job.controller.signal, actor, ctx.serverId);
-          if (kind === 'download') return await modrinth.download({ ...data, candidateRoot: dirs.candidateRoot }, { ...options, authorize: () => authorize(actor, ctx.serverId) });
+          if (kind === 'download') return await modrinth.download({ ...data, candidateRoot: dirs.candidateRoot }, {
+            ...options,
+            authorize: () => authorize(actor, ctx.serverId),
+            onFileMetadata: async ({ size }) => {
+              reservation = await labManager.reserveQuota({ principal: actor, serverId: ctx.serverId, kind: 'candidate', estimatedBytes: size });
+            },
+          });
           if (kind === 'verify') {
             if (!safeName(data.revisionName)) fail('INVALID_ARGUMENT', 'Invalid revision name');
             const result = await verifyRevision(path.join(dirs.revisionRoot, data.revisionName), options);

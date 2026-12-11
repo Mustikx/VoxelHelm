@@ -7,6 +7,7 @@ import path from 'node:path';
 import { afterEach, test } from 'node:test';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright-core';
+import { findBrowserExecutable } from './helpers/browser.js';
 import { createSandboxCloneService } from '../src/sandbox-clone.js';
 import { createSandboxLabManager } from '../src/sandbox-lab-manager.js';
 import { createContainerBootRunner, DEFAULT_ISOLATED_IMAGE } from '../src/isolated-runtime.js';
@@ -191,8 +192,8 @@ test('v1.0.2 Req 3 & 6: Remote Web Dashboard UI controls (LAN/TLS/Role/Rotate/Re
   const port = server.address().port;
   const origin = `http://127.0.0.1:${port}`;
 
-  const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-  assert.equal(existsSync(chromePath), true, 'Chrome binary required for live UI check');
+  const chromePath = findBrowserExecutable();
+  assert.ok(chromePath, 'Chromium/Chrome binary required for UI check');
 
   const browser = await chromium.launch({ executablePath: chromePath, headless: true });
   try {
@@ -290,4 +291,63 @@ test('v1.0.2 Req 5: Disposable v1.0.1 installation upgrades to v1.0.2 preserving
   const restoreTarget = path.join(root, 'restored-from-v101');
   await restore(snapDir, restoreTarget);
   assert.equal(await fs.readFile(path.join(restoreTarget, 'world', 'region', 'r.0.0.mca'), 'utf8'), 'region-chunk-bytes');
+});
+
+test('v1.0.2 Finalize Req 1: download quota reservation uses authoritative provider file.size and ignores client expectedSize', async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'vh-102-dlquota-')));
+  temps.push(root);
+  const stateRoot = path.join(root, 'state');
+  const serverDir = path.join(root, 'prod');
+  await Promise.all([fs.mkdir(stateRoot, { mode: 0o700 }), fs.mkdir(serverDir)]);
+
+  const sha512 = 'a'.repeat(128);
+  let cdnFetched = false;
+  const lab = createDesktopLab({
+    stateRoot,
+    selectedServer: () => serverDir,
+    serverRunning: () => false,
+    acquireMutation: () => () => {},
+    resolvePrincipal: async () => null,
+    labLimits: { maxTotalBytes: 2048, maxClones: 5, maxRevisions: 5, maxCandidates: 5 },
+    fetcher: async (url) => {
+      if (String(url).startsWith('https://api.modrinth.com/v2/version/')) {
+        return new Response(JSON.stringify({
+          id: 'ver12345',
+          project_id: 'proj1234',
+          status: 'listed',
+          loaders: ['fabric'],
+          game_versions: ['1.21.4'],
+          version_number: '1.0.0',
+          files: [{
+            filename: 'heavy.jar',
+            size: 50_000,
+            file_type: 'unknown',
+            hashes: { sha512 },
+            url: 'https://cdn.modrinth.com/data/proj1234/versions/ver12345/heavy.jar',
+          }],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      cdnFetched = true;
+      return new Response('should-not-download', { status: 200 });
+    },
+  });
+
+  const job = lab.start('download', {
+    projectId: 'proj1234',
+    versionId: 'ver12345',
+    minecraft: '1.21.4',
+    expectedSha512: sha512,
+    expectedSize: 1, // spoofed tiny size must be ignored
+    candidateName: 'heavy.jar',
+    allowNetwork: true,
+    confirmed: true,
+  });
+  let status = lab.status(job.jobId);
+  while (status.status === 'running') {
+    await new Promise((r) => setTimeout(r, 15));
+    status = lab.status(job.jobId);
+  }
+  assert.equal(status.status, 'failed');
+  assert.equal(status.errorCode, 'LIMIT_EXCEEDED');
+  assert.equal(cdnFetched, false, 'Must reject quota-exceeding provider size before streaming CDN payload');
 });

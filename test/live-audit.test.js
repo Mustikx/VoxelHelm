@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +12,7 @@ import { diagnoseDependenciesOffline, createDependencyResolver } from '../src/de
 
 const execFileAsync = promisify(execFile);
 const CORE_LAB_ROOT = path.resolve(import.meta.dirname, '..');
-const EXP_ROOT = path.resolve(CORE_LAB_ROOT, '..', 'voxelhelm-v2-experience');
+const EXP_ROOT = CORE_LAB_ROOT;
 
 const temps = [];
 afterEach(async () => {
@@ -105,6 +106,7 @@ test('Live 2 (experience): Real PaperMC + Mojang API lookup, live desktop HTTP s
     import assert from 'node:assert/strict';
     import { existsSync } from 'node:fs';
     import { chromium } from 'playwright-core';
+    import { findBrowserExecutable } from './test/helpers/browser.js';
     import { resolveDistributionDownload } from './src/server-creator.js';
 
     const [vanilla, paper] = await Promise.all([
@@ -149,8 +151,8 @@ test('Live 2 (experience): Real PaperMC + Mojang API lookup, live desktop HTTP s
       body: JSON.stringify({ action: 'remote-dashboard-configure', data: { optedIn: false } }),
     });
 
-    const chromePath = 'C:\\\\Program Files\\\\Google\\\\Chrome\\\\Application\\\\chrome.exe';
-    assert.equal(existsSync(chromePath), true, 'Chrome binary required for live UI check');
+    const chromePath = findBrowserExecutable();
+    assert.ok(chromePath, 'Chrome/Chromium binary required for live UI check');
     const browser = await chromium.launch({ executablePath: chromePath, headless: true });
     try {
       const page = await browser.newPage();

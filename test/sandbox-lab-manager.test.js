@@ -65,3 +65,40 @@ test('SandboxLabManager measures usage, enforces quotas, cleans up confirmed art
   // After cleanup, quota allows another clone
   await mgr.assertQuotaAvailable({ principal: operator, serverId: 'srv-1', kind: 'clone' });
 });
+
+test('SandboxLabManager serializes concurrent reserveQuota checks atomically', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vh-labquota-race-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+
+  const productionRoot = path.join(root, 'prod');
+  const sandboxRoot = path.join(root, 'clones');
+  const revisionRoot = path.join(root, 'revisions');
+  const candidateRoot = path.join(root, 'candidates');
+  await Promise.all([
+    fs.mkdir(productionRoot),
+    fs.mkdir(sandboxRoot),
+    fs.mkdir(revisionRoot),
+    fs.mkdir(candidateRoot),
+  ]);
+
+  const mgr = createSandboxLabManager({
+    resolveRoots: async () => ({ productionRoot, sandboxRoot, revisionRoot, candidateRoot }),
+    resolvePrincipal: async () => operator,
+    limits: { maxClones: 10, maxRevisions: 10, maxCandidates: 10, maxTotalBytes: 10_000 },
+  });
+
+  const results = await Promise.allSettled([
+    mgr.reserveQuota({ principal: operator, serverId: 'srv-1', kind: 'candidate', estimatedBytes: 8000 }),
+    mgr.reserveQuota({ principal: operator, serverId: 'srv-1', kind: 'candidate', estimatedBytes: 8000 }),
+  ]);
+
+  const fulfilled = results.filter((r) => r.status === 'fulfilled');
+  const rejected = results.filter((r) => r.status === 'rejected');
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.equal(rejected[0].reason.code, 'LIMIT_EXCEEDED');
+
+  fulfilled[0].value.release();
+  const afterRelease = await mgr.reserveQuota({ principal: operator, serverId: 'srv-1', kind: 'candidate', estimatedBytes: 8000 });
+  afterRelease.release();
+});
