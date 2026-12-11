@@ -615,3 +615,24 @@ test('local security scan starts and displays scoped job findings as text', asyn
   assert.match(byId.get('securityResult').textContent, /mod\.jar: identified/);
   assert.match(byId.get('securityResult').textContent, /CVE-123/);
 });
+
+test('a delayed security job response does not replace the newly selected server view', async t => {
+  let finishStart, entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const { byId } = createDomHarness(t, async action => {
+    if (action === 'security-scan-start') { entered(); return new Promise(resolve => { finishStart = resolve; }); }
+    if (action === 'properties-read') return { result: { exists: true, entries: [] } };
+    if (action === 'property-history') return { result: [] };
+    return { result: { ok: true } };
+  });
+  byId.get('securityInventory').click();
+  await started;
+  byId.get('folder').value = 'C:\\different-server';
+  byId.get('select').click();
+  await new Promise(resolve => setTimeout(resolve, 30));
+  finishStart({ result: { jobId: 'old-job', status: 'running', phase: 'inventory', completed: 0, total: 1 } });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  byId.get('securityRefresh').click();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(byId.get('securityResult').textContent, /Start a scan first/);
+});

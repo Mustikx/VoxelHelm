@@ -1743,13 +1743,18 @@ export function initApp(options = {}) {
   const securityRefresh = $('securityRefresh');
   if (securityRefresh) securityRefresh.onclick = () => run(async () => {
     if (!securityJobId) { securityResult.textContent = t('securityNoJob'); return; }
-    showSecurityJob(await api('security-scan-status', { jobId: securityJobId }));
+    const jobId = securityJobId;
+    const job = await api('security-scan-status', { jobId });
+    if (securityJobId === jobId) showSecurityJob(job);
   }, securityRefresh);
   const securityCancel = $('securityCancel');
   if (securityCancel) securityCancel.onclick = () => run(async () => {
     if (!securityJobId) { securityResult.textContent = t('securityNoJob'); return; }
-    await api('security-scan-cancel', { jobId: securityJobId });
-    showSecurityJob(await api('security-scan-status', { jobId: securityJobId }));
+    const jobId = securityJobId;
+    await api('security-scan-cancel', { jobId });
+    if (securityJobId !== jobId) return;
+    const job = await api('security-scan-status', { jobId });
+    if (securityJobId === jobId) showSecurityJob(job);
   }, securityCancel);
   $('tuningPreview').onclick = () =>
     run(
