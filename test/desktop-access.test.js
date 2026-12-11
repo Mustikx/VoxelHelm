@@ -10,6 +10,8 @@ test('scoped permissions deny unknown and unsafe legacy actions',()=>{
   assert.equal(authorizeDesktopAction(viewer,'health-history',{},selected),id);
   assert.equal(authorizeDesktopAction(viewer,'automation-list',{},selected),id);
   assert.throws(()=>authorizeDesktopAction(viewer,'automation-rule-create',{},selected),{code:'FORBIDDEN'});
+  assert.throws(()=>authorizeDesktopAction(viewer,'automation-rule-resume',{},selected),{code:'FORBIDDEN'});
+  assert.equal(authorizeDesktopAction({id:'a',grants:[{role:'administrator',serverId:id}]},'automation-rule-resume',{},selected),id);
   const scheduler = { id: 'scheduler', grants: [{ permission: 'automation.manage', effect: 'allow', serverId: id }, { permission: 'server.stop', effect: 'allow', serverId: id }] };
   assert.equal(authorizeDesktopAction(scheduler,'automation-rule-create',{action:'server.stop'},selected),id);
   assert.throws(()=>authorizeDesktopAction(scheduler,'automation-rule-create',{action:'backup.create'},selected),{code:'FORBIDDEN'});

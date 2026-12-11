@@ -866,6 +866,8 @@ test('scoped desktop credentials enforce server permissions, expiry boundary and
   assert.equal(automation.status, 200);
   assert.ok((await delegated('automation-list')).body.result.rules.some(rule => rule.id === automation.body.result.id));
   assert.equal((await delegated('automation-rule-remove', { ruleId: automation.body.result.id, confirmed: true })).body.code, 'FORBIDDEN');
+  assert.equal((await delegated('automation-rule-resume', { ruleId: automation.body.result.id, confirmed: true })).body.code, 'FORBIDDEN');
+  assert.deepEqual((await adminCall('automation-rule-resume', { ruleId: automation.body.result.id, confirmed: true })).body.result, { id: automation.body.result.id, resumed: false });
   const configResponse = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'x-vh-token': scopedAdmin.token, 'content-type': 'application/json' }, body: JSON.stringify({ action: 'property', data: { key: 'motd', value: 'After' } }) });
   assert.equal(configResponse.status, 200);
   assert.match(await fs.readFile(path.join(serverA, 'server.properties'), 'utf8'), /motd=After/);
