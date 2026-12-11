@@ -134,6 +134,12 @@ export async function openDesktopAutomation({ stateDir, stateRoot, selectedServe
       return engine.create(actor, { serverId: id, action: 'backup.create', params: { destination, managedOnly: true }, trigger });
     },
     list(actor = principal) { const { id } = current(); return { rules: engine.list(actor, id).map(({ ownerId, ...rule }) => rule), events: events.filter(event => event.serverId === id).map(event => ({ ...event })), historyError }; },
+    async resume(data, actor = principal) {
+      const { id } = current();
+      if (!data || data.confirmed !== true || typeof data.ruleId !== 'string') fail('INVALID_ARGUMENT', 'Confirm rule reactivation');
+      if (!engine.list(actor, id).some(rule => rule.id === data.ruleId)) fail('NOT_FOUND', 'Rule not found');
+      return engine.resume(actor, data.ruleId);
+    },
     async remove(data, actor = principal) {
       const { id } = current();
       if (!data || data.confirmed !== true || typeof data.ruleId !== 'string') fail('INVALID_ARGUMENT', 'Confirm rule removal');

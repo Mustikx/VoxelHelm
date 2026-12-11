@@ -27,6 +27,7 @@ const scoped = Object.freeze({
   'automation-list': ['automation.read'],
   'automation-rule-create': ['automation.manage'],
   'automation-rule-remove': ['automation.manage', 'automation.read'],
+  'automation-rule-resume': ['automation.manage', 'automation.read'],
   'automation-cancel': ['automation.manage'],
   'security-scan-start': ['security.read'],
   'security-scan-status': ['security.read'],

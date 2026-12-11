@@ -168,6 +168,35 @@ export async function openDurableAutomation({ stateDir, actions, resolvePrincipa
       const running = new Map(engine.list(principal, serverId).map(rule => [rule.id, rule.running]));
       return records.filter(item => item.request.serverId === serverId).map(item => ({ id: item.id, ownerId: item.ownerId, ...structuredClone(item.request), ...(item.nextDueAt === undefined ? {} : { nextDueAt: item.nextDueAt }), running: running.get(runtimes.get(item.id)) || false, disabledReason: item.disabledReason || null }));
     },
+    resume(principal, id) {
+      return ordered(async () => {
+        if (closed) throw failure('ENGINE_CLOSED', 'Automation engine is closed');
+        const record = records.find(item => item.id === id);
+        if (!record) throw failure('NOT_FOUND', 'Rule not found');
+        requirePermission(principal, 'automation.manage', record.request.serverId);
+        await currentActor(principal.id, record.request.serverId);
+        if (runtimes.has(id)) return { id, resumed: false };
+        const owner = await resolvePrincipal(record.ownerId);
+        if (!owner || owner.id !== record.ownerId) throw failure('FORBIDDEN', 'Owner unavailable');
+        const runtime = engine.create(owner, record.request, { paused: true });
+        try {
+          await currentActor(principal.id, record.request.serverId);
+          await currentActor(owner.id, record.request.serverId, actions[record.request.action].permission);
+          if (closed) throw failure('ENGINE_CLOSED', 'Automation engine is closed');
+          const trigger = record.request.trigger;
+          const firstDelayMs = trigger.type === 'interval' ? Math.max(0, Math.min(trigger.milliseconds, record.nextDueAt - now())) : undefined;
+          runtimes.set(id, runtime.id);
+          ids.set(runtime.id, id);
+          engine.activate(owner, runtime.id, { firstDelayMs });
+          delete record.disabledReason;
+          return { id, resumed: true };
+        } catch (error) {
+          runtimes.delete(id); ids.delete(runtime.id);
+          engine.remove(owner, runtime.id);
+          throw error;
+        }
+      });
+    },
     remove(principal, id) {
       return ordered(async () => {
         if (closed) throw failure('ENGINE_CLOSED', 'Automation engine is closed');

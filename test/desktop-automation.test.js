@@ -126,3 +126,13 @@ test('history write failures are reported and do not stop the guarded action', a
   assert.equal(service.list().historyError,'HISTORY_WRITE_FAILED');
   assert.equal((await fs.readdir(f.copies)).length,1);
 });
+
+test('rule reactivation requires confirmation and stays within the selected server', async t => {
+  const f = await setup(t), service = await openDesktopAutomation(f.deps);
+  t.after(() => service.shutdown());
+  const item = await service.create(rule(f.copies));
+  await assert.rejects(service.resume({ ruleId: item.id }), { code: 'INVALID_ARGUMENT' });
+  assert.deepEqual(await service.resume({ ruleId: item.id, confirmed: true }), { id: item.id, resumed: false });
+  f.setSelected(path.join(f.root, 'another'));
+  await assert.rejects(service.resume({ ruleId: item.id, confirmed: true }), { code: 'NOT_FOUND' });
+});

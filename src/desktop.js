@@ -487,7 +487,7 @@ async function apiImpl(action, data, access) {
     if (action === 'plugin-job-status') return pluginService.status(data.jobId, actor);
     return pluginService.cancel(data.jobId, actor);
   }
-  if (['automation-list', 'automation-rule-create', 'automation-rule-remove', 'automation-cancel'].includes(action)) {
+  if (['automation-list', 'automation-rule-create', 'automation-rule-remove', 'automation-rule-resume', 'automation-cancel'].includes(action)) {
     const { service } = await automationReady;
     if (!service) throw Object.assign(Error('Automation service unavailable'), { code: 'AUTOMATION_UNAVAILABLE' });
     const actor = access?.owner ? undefined : access?.resolvePrincipal();
@@ -495,6 +495,7 @@ async function apiImpl(action, data, access) {
     if (action === 'automation-list') return service.list(actor);
     if (action === 'automation-rule-create') return service.create(data, actor);
     if (action === 'automation-rule-remove') return service.remove(data, actor);
+    if (action === 'automation-rule-resume') return service.resume(data, actor);
     return service.cancel(data, actor);
   }
   if (action === 'security-scan-start') {
@@ -932,6 +933,7 @@ async function api(action, data, access) {
     'backup-retention-quarantine-restore',
     'backup-retention-quarantine-purge',
     'automation-rule-create',
+    'automation-rule-resume',
     'lab-list',
     'lab-candidate-options',
     'benchmark-capture',

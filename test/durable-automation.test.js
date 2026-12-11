@@ -180,3 +180,21 @@ test('shutdown cannot deadlock behind an interval claim queued during a pending 
   const reopened = await openDurableAutomation(f.options);
   await reopened.shutdown();
 });
+
+test('disabled rules can be reactivated after the owner regains permission', async t => {
+  const f = await fixture(t);
+  let engine = await openDurableAutomation(f.options);
+  const saved = await engine.create(admin, rule);
+  await engine.shutdown();
+  f.setPrincipal(viewer);
+  engine = await openDurableAutomation(f.options);
+  t.after(() => engine.shutdown());
+  assert.equal(engine.list(viewer, 'one')[0].disabledReason, 'FORBIDDEN');
+  await assert.rejects(engine.resume(viewer, saved.id), { code: 'FORBIDDEN' });
+  f.setPrincipal(admin);
+  assert.deepEqual(await engine.resume(admin, saved.id), { id: saved.id, resumed: true });
+  assert.equal(engine.list(admin, 'one')[0].disabledReason, null);
+  assert.deepEqual(await engine.resume(admin, saved.id), { id: saved.id, resumed: false });
+  await engine.publish({ serverId: 'one', event: 'server.stopped' });
+  assert.equal(f.calls.length, 1);
+});
