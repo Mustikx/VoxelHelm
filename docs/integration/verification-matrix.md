@@ -18,3 +18,5 @@ Evidence is limited to the tests and environments stated below. A passing mock t
 | Plugin SDK, trusted transport and API | Scoped plugin interfaces and pinned TLS transport | Desktop plugin integration and controlled peer tests | External plugin peer unverified |
 
 Latest targeted integration run: 42 tests, 39 passed, 2 skipped for missing symlink privileges, 1 failed: Lab clone returned `CLONE_FAILED` at lifecycle.test.js:989. The full regression suite and final evidence are outstanding. Lab implementation and dedicated tests are owned by Antigravity.
+
+Unsandboxed full regression with Microsoft JDK: 317 tests, 309 passed, 4 failed, 4 skipped. The desktop E2E failure passed on isolated rerun; its fixed wait makes load sensitivity plausible, not proven. Three Lab-owned deployment failures returned `CORRUPT_STATE` from journal validation. Targeted doctor, process metrics, and remote tests passed 15/15 outside the sandbox. Full evidence is retained in the chat workspace; this is not a passing full suite.
