@@ -17,7 +17,7 @@ VoxelHelm **1.0.2 Stable** combines the full integrated Core, Sandbox Lab, and E
 - `VoxelHelm-v1.0.2-Portable-x64.exe` (`377,430,561` bytes, **unsigned**) — SHA-256: `f8175e3e14f555216228a85c6b93d51c003fb6e22c47fbfd0a6d01236d17abed`
 - `SHA256SUMS.txt` — SHA-256 digests for verification before launch.
 
-> Live Docker daemon, remote SSH peer, CurseForge key, Discord token, playit binary, and live AI endpoints remain **BLOCKED** pending external runtime/credentials. Windows executables are **unsigned**. MIT-licensed; not an official Minecraft product.
+> Live Docker daemon, remote SSH peer, CurseForge key, Discord token, playit binary, and live AI endpoints remain **BLOCKED** pending external runtime/credentials. Windows executables are **unsigned** (SignPath Foundation acceptance is **pending**; see [`CODE_SIGNING_POLICY.md`](../CODE_SIGNING_POLICY.md) and [`PRIVACY.md`](../PRIVACY.md)). MIT-licensed; not an official Minecraft product.
 
 ---
 

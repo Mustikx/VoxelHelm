@@ -1,0 +1,513 @@
+﻿✔ sends a minimized and redacted prompt only after opt-in and local model verification (111.8221ms)
+✔ rejects remote models and oversized provider responses (3.4192ms)
+✔ reads Fabric nested JARs and aliases, reports client only (531.9263ms)
+✔ reads Forge NeoForge Quilt and plugin metadata (34.0712ms)
+✔ malformed metadata and declared missing nested jar are rejected (12.9465ms)
+✔ plugin required dependencies reported without claiming certainty (461.3878ms)
+✔ Modrinth filtered releases require matching declared loader and Minecraft version (1.9516ms)
+✔ Forge and NeoForge Jar-in-Jar discovers nested mod metadata (16.6692ms)
+✔ Modrinth hash matching checks returned file digest (1.098ms)
+✔ archive reader rejects oversized files and oversized inflated metadata (12.1545ms)
+✔ Fabric environment requirements show numeric mismatches with evidence (529.5242ms)
+✔ roles are scoped and administrative operations require administrative grants (4.2837ms)
+✔ invalid principals, roles and permissions fail closed (0.3668ms)
+✔ explicit permission grants are scoped and denials override all role grants (0.2755ms)
+✔ event rules invoke registered actions with isolated data and scope (10.5873ms)
+✔ rule creation and execution enforce permissions and revoked grants (1.2933ms)
+✔ an action checkpoint rejects revocation during a running task (0.8561ms)
+✔ overlap is skipped and authorized cancellation reaches running action (1.1793ms)
+✔ interval triggers run and removal stops later runs (2119.0147ms)
+✔ removal signals the active action and shutdown waits for it to settle (1.7271ms)
+✔ R2.2 #1: normal backup, verifyBackup, verifyCopy, and restore round-trip (390.1382ms)
+✔ R2.2 #2: detects post-backup corrupted file and refuses restore without touching destination (96.9776ms)
+✔ R2.2 #3: detects missing file in backup and refuses restore (73.1193ms)
+✔ R2.2 #4: detects extra file and unexpected directory in backup (113.6906ms)
+✔ R2.2 #5: rejects tampered manifest hashes, traversal paths, case collisions, and incomplete status (200.0508ms)
+✔ R2.2 #6: rejects corrupt manifest JSON and malformed structure cleanly (134.9356ms)
+✔ R2.2 #7: legacy manifestless backup emits explicit warning, never auto-trusts, requires explicit allowUnverified (50.7575ms)
+✔ R2.2 #8: rejects symlinks, Windows junctions, and pre-existing root manifest in source (33.7074ms)
+✔ R2.2 #9 & #10: interrupted restore and I/O error during restore clean up staging and leave destination untouched (108.6705ms)
+✔ R2.3: ENOSPC BigInt preflight, mid-backup failure cleanup, and in-flight source mutation detection (82.3361ms)
+✔ R2.3: concurrent backups to distinct targets succeed and racing backups on same target preserve single atomic winner (167.6054ms)
+✔ R2.3: listBackups excludes staging, incomplete, symlinks, and corrupt backups (142.4244ms)
+✔ R2.3: session.lock emits explicit advisory live-server warning without fabricating guarantees (155.8187ms)
+✔ authorized recovery verifies, stages, promotes and preserves the source backup (346.5407ms)
+✔ cancellation and revoked permission discard staged recovery (114.837ms)
+✔ invalid, unverified, tampered and unauthorized inputs are rejected (136.512ms)
+✔ snapshot symlinks cannot escape the configured backup root (77.6457ms)
+✔ concurrent recoveries to one destination use an exclusive lock (68.4528ms)
+✔ an existing recovery lock is preserved and fails closed (51.2397ms)
+✔ compares two parsed spark measurements without accepting caller-provided metrics (8.9889ms)
+✔ rejects stale, incomplete, unauthorized or unordered comparisons (1.4292ms)
+✔ server-scoped samples cannot be mixed and zero baselines have no percentage (0.617ms)
+✔ compares fresh trusted process snapshots without treating them as controlled workload averages (1.4502ms)
+✔ stale or malformed process observations are omitted while valid tick data remains usable (0.5366ms)
+✔ does not compare a reused process snapshot as a new observation (0.4614ms)
+✔ verifies explicit readiness bound to the requested immutable digest (4.7307ms)
+✔ treats missing or ambiguous readiness and mismatched revisions as inconclusive (1.4615ms)
+✔ requires and rechecks server-scoped authorization (2.4107ms)
+✔ times out and keeps the slot until an uncooperative backend settles (20.5901ms)
+✔ cancels and sanitizes dependency errors (2.3398ms)
+✔ rejects invalid revision bindings and backend configuration (0.8744ms)
+✔ validates server IDs and isolates observer errors (1.7596ms)
+✔ Live E2E: real ui/app.js wired to live desktop.js HTTP backend for properties, backups, legacy restore gate, and lastFailureCode (5215.6768ms)
+✔ HTTP security: missing Host (HTTP/1.0), localhost/IPv6 Host, Origin bypass, x-mst-token compat, 16 KiB cap, and static traversal (447.0045ms)
+✔ Adversarial backup/archive: nested junctions, case rename on Windows, 5-way race, and Zip Slip entries (202.6934ms)
+✔ Lifecycle & concurrency: active PID / corrupt lock non-eviction, case-variant lock contention, and invalid JAVA_HOME variants (6722.1983ms)
+✔ configuration handles Turkish, Russian, Unicode values, unknown keys, and Windows paths with spaces (65.2565ms)
+✔ Ollama listOllamaModels detects local models, filters cloud entries, and degrades when offline (48.0522ms)
+✔ remote.js blocks command/path injection and handles timeouts cleanly (2.3243ms)
+✔ scheduler cleans temporary staging directories when backup fails mid-run (22.563ms)
+✔ backup cleanup removes incomplete destination on error and inspect handles empty/corrupt folders (432.5397ms)
+✔ desktop API reports crashed state on nonzero exit and refuses missing JAR (1961.4558ms)
+✔ PROPERTY_SCHEMA exposes expected boolean, enum, and integer definitions with open level-type (4.5499ms)
+✔ validatePropertyValue enforces typed constraints while preserving unknown custom keys and level-type (6.4344ms)
+✔ updateProperty rejects invalid typed inputs before reading, backing up, or writing disk (21.7438ms)
+✔ updateProperty preserves mixed line endings, unknown custom keys, level-type, and backup/rollback (247.586ms)
+✔ repairDistances clamps simulation-distance to [3, 32] and view-distance to [2, 32] (70.2192ms)
+✔ resolveJava remains non-throwing while resolveJavaStrict and verifyJavaExecutable reject broken JAVA_HOME (1376.8944ms)
+✔ diagnoseFile detects EULA failures without creating or modifying eula.txt (25.3547ms)
+✔ unifiedSearch combines Modrinth and CurseForge, excludes client-only mods, and handles missing CF key (50.436ms)
+✔ unifiedSearch queries CurseForge when API key is provided and retries on 429 (362.1786ms)
+✔ resolveContentPlan & executeContentPlan resolve dependencies, verify SHA-512, install, toggle, pin, and rollback on failure (3616.8049ms)
+✔ selectBestCompatibleVersion prefers release over beta and matches loader/mc (0.8282ms)
+✔ diagnoses distinct patterns without inventing findings (4.7358ms)
+✔ configuration backup and validation (69.4868ms)
+✔ backup and restore do not overwrite or nest (67.1666ms)
+✔ Modrinth result and errors (1.8332ms)
+✔ rejects server jar traversal (0.4044ms)
+✔ manual property edits preserve line endings and reject hidden definitions and continuations (45.475ms)
+✔ issues random credentials once, stores only hashes, persists and revokes (106.7321ms)
+✔ expires credentials and rejects malformed grants and scopes (35.265ms)
+✔ corrupt state fails closed and remains untouched (33.9466ms)
+✔ creates a separate metadata-checked clone revision from a compatible local candidate (262.2442ms)
+✔ rejects incompatible candidates and regressions without altering the original clone (297.8034ms)
+✔ cancellation and revoked privileges prevent revision promotion (271.0277ms)
+✔ candidate mutation and production-overlapping revision roots fail closed (181.4646ms)
+✔ DependencyResolver diagnoses missing deps, resolves compatible Modrinth candidate, verifies hash, and repairs revision (345.3642ms)
+✔ DependencyResolver refuses incompatible versions and blocks when breaks/conflicts exist (88.7366ms)
+✔ scoped permissions deny unknown and unsafe legacy actions (5.6056ms)
+✔ delegated status omits host paths, logs and backup metadata (0.3476ms)
+✔ clean stop event creates a verified snapshot and persists the rule (166.3591ms)
+✔ rules reject unsafe destinations, missing confirmation and rapid intervals (17.7992ms)
+✔ delegated rules use current scoped grants and stop on revocation (192.0702ms)
+✔ confirmed lifecycle rules stop only the selected running server on trusted events (79.1442ms)
+✔ revocation during a lifecycle action prevents the stop command (57.7554ms)
+✔ automation fails closed on corrupted persisted history (18.8345ms)
+✔ history write failures are reported and do not stop the guarded action (81.6507ms)
+✔ rule reactivation requires confirmation and stays within the selected server (44.5544ms)
+✔ desktop job cancellation releases its exclusive mutation guard (69.9551ms)
+✔ owner-approved pinned executable and container support scoped status and confirmed lifecycle (43.8373ms)
+✔ changed executable and revoked credentials fail closed before invocation (16.4511ms)
+✔ expected container ID prevents acting on a changed enrollment (4.4608ms)
+✔ monitors selected server transitions, scopes history, and clears it on selection change (1147.3913ms)
+✔ shutdown interrupts an in-flight sampler and prevents later selection (1.2993ms)
+✔ concurrent selections serialize monitor replacement without leaking a sampler (1120.1962ms)
+✔ desktop lab clones and repairs a missing Fabric dependency without executing files (907.8459ms)
+✔ an owner-approved Modrinth candidate can be reviewed, downloaded and used for offline repair (357.3695ms)
+✔ lab checks permissions, refuses running servers and supports cancellation (82.6994ms)
+✔ approved SSH identity and service persist and support scoped remote controls (72.5867ms)
+✔ changed host keys, revoked grants and unapproved targets fail before SSH (33.6641ms)
+✔ profile digest rejects stale remote operations and removal (26.5636ms)
+✔ a pinned TLS peer runs declared jobs and is disconnected cleanly (137.8729ms)
+✔ cancellation signals the pinned peer and settles the job (28.4864ms)
+✔ scoped dispatch rechecks permissions and refuses revoked results (42.3382ms)
+✔ connection enrollment requires explicit owner confirmation and loopback port (0.9793ms)
+✔ desktop security jobs require opt-in, prevent overlap and cancel cleanly (35.7931ms)
+✔ delegated scans enforce current identity, mode permission and server scope (18.5636ms)
+✔ authorized operations only use fixed commands and immutable enrolled IDs (4.9446ms)
+✔ authorization and enrollment fail closed before invoking Docker (1.719ms)
+✔ start rejects unsafe or incompletely inspected containers (3.3438ms)
+✔ runner errors do not leak daemon output or credentials (0.6858ms)
+✔ revoked authorization blocks a state change after inspection (0.7488ms)
+✔ a successful start that exits immediately reports the observed stopped state (0.3188ms)
+✔ resolver cannot substitute another authorized identity or grant an initially unauthorized caller (0.3785ms)
+✔ enrollment rejects ambiguous or unsafe server scopes and duplicate container IDs (0.4597ms)
+✔ constructor rejects missing configuration and batch executables with stable errors (0.6591ms)
+✔ accepts Docker null device and capability lists with a valid quota (0.5086ms)
+✔ diagnostic evidence includes line numbers and masks secrets (23.6198ms)
+✔ redaction removes common key-value tokens and bearer tokens (0.7856ms)
+✔ large log streaming returns late errors (2593.0014ms)
+ℹ Processed ~20 MB in 2507 ms
+✔ backup verification data survives round trip (66.8947ms)
+✔ property keys with dots match literally (28.0226ms)
+✔ managed corrupt JAR exits and reports failure (2226.7512ms)
+✔ backup verification detects corruption and extra files (1198.5755ms)
+✔ Fabric ranges report mismatch and unsupported expressions remain unknown (782.4636ms)
+✔ backup refuses Windows junction to outside directory (30.935ms)
+✔ doctor bounds long lines and finds subsequent errors (305.8026ms)
+✔ desktop API edits a property with a restorable backup (1193.6676ms)
+✔ rules persist across restart, preserve IDs and enforce exclusive access (125.6176ms)
+✔ revoked owners remain saved but disabled after restart (65.7671ms)
+✔ revoked credentials cannot commit rules using a stale principal (31.3618ms)
+✔ corrupt state is retained, and failed writes cannot activate a rule (41.5411ms)
+✔ an interval rule resumes after reopening the state directory (1044.5169ms)
+✔ an overdue interval is claimed durably and runs once after restart (67.3716ms)
+✔ a claimed interval is not replayed immediately after interruption (196.3459ms)
+✔ invalid clock failures do not leave staged rules consuming capacity (89.0217ms)
+✔ a symlinked lock directory is rejected (26.2351ms)
+✔ shutdown cannot deadlock behind an interval claim queued during a pending write (1175.252ms)
+✔ disabled rules can be reactivated after the owner regains permission (53.2026ms)
+✔ benchmark captures survive restart and remain scoped to the authorized server (117.9529ms)
+✔ revocation during persistence leaves the previous state intact (73.6633ms)
+✔ corrupt state fails closed without replacing the evidence (18.7145ms)
+✔ multiple desktop instances can read the same persisted captures (36.7448ms)
+✔ a state file removed after inspection is not silently replaced (38.4827ms)
+✔ trusted process observations persist and compare after restart (60.077ms)
+✔ log evidence exposes conflicting Minecraft versions (641.2869ms)
+✔ streaming log continues after an oversized line (541.1486ms)
+✔ inventory handles corrupt archives and recognizes server names (455.7852ms)
+✔ identifies declared missing and conflicting mods and duplicates without claiming versions match (4.857ms)
+✔ diagnoses additional failure patterns (1.9599ms)
+✔ refuses ambiguous property and preserves original (13.7166ms)
+﹣ refuses a backup source containing a symlink (5.4787ms) # No symlink privilege
+✔ local UI rejects unauthenticated requests and handles missing server (469.1275ms)
+✔ valid Fabric metadata is read from a stored JAR entry (8.9783ms)
+✔ file-manager enforces path traversal safety and performs CRUD (35.5969ms)
+✔ nbt-reader and player-manager parse playerdata, stats, advancements, and mutate lists (38.207ms)
+✔ monitor reports real transitions without overlapping samples (1163.873ms)
+✔ sampling failure is unknown and stop signals an in-flight sampler (12.5379ms)
+✔ reports lifecycle states and delayed startup without changing the server (9.1207ms)
+✔ fresh process and tick observations drive healthy and degraded status (0.3768ms)
+✔ missing, future, malformed or stale observations never imply health (0.3489ms)
+✔ Audit A & C: >MAX_SAFE_INTEGER BigInt journal identities work cleanly, rounded legacy floats fail closed, and missing/unsafe backupRoot rejects (527.9606ms)
+✔ Audit D: DependencyResolver blocks fuzzy fallback, verifies actual JAR metadata & rejects forged client resolution objects (163.7059ms)
+✔ Audit B & E: Mutable images rejected, runtime hash mismatch fails closed, crash-after-Done is inconclusive, and exited container never returns processRunning:true (103.9258ms)
+VoxelHelm: http://127.0.0.1:54073/#27fb6d2b17ec3083f7449a9819781cdede21331697ea44fc
+✔ Audit F: SandboxLabManager enforces prospective quota reservations including concurrent ops and .vh- temp bytes while preserving recovery files (41.2232ms)
+✔ Audit G, H & Integration: Desktop HTTP routes ALL Lab features, rejects plaintext LAN remote listener with TLS_REQUIRED, enforces remote revocation & live Chrome UI (3912.186ms)
+✔ probeIsolatedRuntime fails closed without host fallback when Docker/Podman is missing (7.2464ms)
+✔ createContainerBootRunner refuses host fallback, enforces hardened container flags, and detects ready vs crashed (167.1416ms)
+✔ createContainerBootRunner mounts subset /srv/mods at /work/mods:ro so Java loaders in /work discover intended mods (196.4599ms)
+✔ recommendedJavaForMinecraft maps MC versions accurately (1.7717ms)
+✔ createServerInstance downloads Paper JAR with SHA-256 verification and never auto-accepts EULA (78.9887ms)
+✔ calculates bounded heap and native overhead from a real-shaped sample (2.7948ms)
+✔ respects process limits, insufficient headroom and workload constraints (0.2416ms)
+✔ rejects malformed counts and hardware values without fabricating a recommendation (0.5656ms)
+✔ samples actual host memory without starting a JVM (0.4484ms)
+✔ recommendations never exceed calculated headroom across representative samples (0.5813ms)
+✔ CLI returns advisory JSON and rejects malformed or out-of-range counts (612.5959ms)
+✔ CLI set rejects server-port=99999 while preserving unknown custom keys, and analyze detects EULA (541.8729ms)
+✔ CLI verify-backup, backup warnings JSON, restore legacy gate, and run JAR lstat check (2520.6313ms)
+✔ desktop HTTP API exposes properties-schema, validates property edits, and wires backup-verify/list/restore gates (1781.0631ms)
+✔ desktop lifecycle: bad JAVA_HOME, corrupt/dir JAR, duplicate start, busy port, EULA untouched, and shutdown (12476.4433ms)
+✔ desktop lifecycle: restart/stop 60s timeout recovery, force stop, folder lock contention & stale-PID eviction (6457.0461ms)
+✔ hasRunningServer and shutdownManagedServer clean up running child and folder lock (1852.4985ms)
+✔ propertyTransactions.history tolerates malformed or non-transaction JSON files (43.5135ms)
+✔ inspectServer skips symlinked or junctioned mods and plugins directories (411.0333ms)
+✔ desktop exposes authenticated retention and verified recovery jobs (2029.1163ms)
+✔ scoped desktop credentials enforce server permissions, expiry boundary and revocation (1865.5406ms)
+✔ desktop automation stops a managed mock server after its ready event (1911.7327ms)
+✔ desktop connects an explicitly approved pinned plugin and dispatches scoped jobs (594.4271ms)
+✔ scoped desktop lab prepares an isolated clone without executing the server (949.5498ms)
+✔ desktop container enrollment requires owner approval and scopes privileged controls (570.1356ms)
+✔ desktop enrolls pinned SSH machine profiles with scoped access (537.5784ms)
+✔ durably enrolls, lists and removes scoped machine identities (50.2923ms)
+✔ rejects credentials, commands, malformed identities and duplicate machines (20.4581ms)
+✔ revocation during enrollment fails closed without writing state (7.9844ms)
+✔ corrupt state fails closed and releases lock (10.0293ms)
+✔ revocation after staging preserves existing state and removes the temporary file (22.8924ms)
+✔ rejects a registry file that grows between metadata inspection and opening (11.4813ms)
+✔ rejects a registry file replaced after inspection (17.313ms)
+✔ reports process CPU and resident memory and handles exit (4125.8127ms)
+✔ unavailable sampler yields no fabricated value (0.928ms)
+✔ migrates legacy schedules and transactions without overwriting existing files (51.4714ms)
+✔ transactions support rolling back both .vh-backup- and legacy .mst-backup- records (78.6474ms)
+✔ migration handles missing legacy root and non-directory schedules safely (53.4986ms)
+✔ isolateWithDependencies isolates failing mod in >8-mod set while preserving dependency closures (5.4768ms)
+✔ isolateWithDependencies reports multi-mod interaction and budget exhaustion honestly as inconclusive (2.64ms)
+✔ isolates a single cause using deterministic sandbox observations (3.3294ms)
+✔ reports interactions, multiple causes, non-monotonic and inconsistent observations (2.1147ms)
+✔ requires authorization, checks revocation and propagates cancellation (4.9399ms)
+✔ allows only one active run across service instances (0.6851ms)
+✔ bounds inputs and treats missing sandbox outcomes as inconclusive (0.4845ms)
+✔ stops at the run budget and reports progress without claiming isolation (1.9332ms)
+✔ stops before the next run when access is revoked (0.3561ms)
+✔ ignores thrown and rejected progress notifications (0.6897ms)
+✔ rejects unsafe mod identifiers before invoking the backend (0.8126ms)
+✔ sanitizes dependency failures and preserves cancellation (0.6416ms)
+✔ rejects malformed signals and wildcard server targets (0.2292ms)
+✔ local inventory identifies Maven descriptors without contacting a service (129.4312ms)
+✔ opted-in advisory scan sends only coordinates and follows pagination (99.0334ms)
+✔ reports bounded pagination and rejects malformed advisory identifiers (54.2671ms)
+✔ revocation and cancellation prevent network disclosure (38.943ms)
+✔ caps oversized advisory result sets without claiming completeness (17.3331ms)
+✔ revocation after local inventory prevents disclosure to OSV (15.5713ms)
+✔ rejects a linked mods directory (11.7405ms)
+✔ inspects bounded nested JAR metadata and reports incomplete nested coverage (140.7853ms)
+✔ approved scans include identified nested Maven coordinates without sharing file names (63.445ms)
+✔ revocation during an advisory query stops further pages and suppresses results (60.8145ms)
+✔ inventory stops and withholds results when access is revoked mid-scan (17.7676ms)
+✔ reviews compatible metadata and downloads only the explicitly selected SHA-512 (117.7969ms)
+✔ rejects unapproved network, foreign URLs, wrong hashes and revoked authorization (75.8948ms)
+✔ inspectProxyConfig and upsertProxyBackend read and update velocity.toml and config.yml (39.1829ms)
+✔ createSleepWakeProxy responds to status ping and triggers onWake on login handshake (55.1504ms)
+✔ playit.gg requires opt-in, Discord bridge redacts secrets and relays chat, SSH validates targets (109.4074ms)
+✔ declared commands and events dispatch with scoped permissions and cloned JSON (6.9921ms)
+✔ registration and data boundaries fail closed (1.1887ms)
+✔ timeout and cancellation abort the transport and ignore late progress (26.317ms)
+✔ adapter errors and invalid results propagate, and active calls are bounded (30.7886ms)
+✔ server IDs are concrete and bounded for every operation (0.8856ms)
+✔ live grants are resolved for each dispatch and revoked grants prevent invocation (0.4866ms)
+✔ throwing and asynchronously rejecting progress observers do not affect invocation (0.4887ms)
+✔ all operations reject substituted identities and stale management grants (0.5059ms)
+✔ resolver failures do not expose sensitive details (0.6954ms)
+✔ correlates concurrent results and progress over a real duplex stream (105.0988ms)
+✔ cancellation, timeout and in-flight limits release requests and notify peer (91.9788ms)
+✔ close sends cancellations for pending requests without destroying the caller-owned stream (4.8561ms)
+✔ malformed and oversized frames and stream failures reject pending work without leaking errors (82.3474ms)
+✔ validates outbound data, scrubs plugin errors, and interoperates with the SDK (21.1409ms)
+✔ property update refuses a file changed while the backup is created (166.0229ms)
+✔ Maven numeric restrictions preserve inclusive, exclusive and union bounds (4.2752ms)
+✔ Fabric ranges handle build metadata, pre-release, wildcard and caret semantics (1.5848ms)
+✔ Fabric dependency checks consider all aliases and exclude children of client-only mods (2.7164ms)
+✔ pins host keys and restricts SSH input to a fixed command and service (16.8007ms)
+✔ downloads verified-by-SSH bytes without replacing a destination, even if one appears mid-transfer (56.5725ms)
+✔ simulated trusted receipt permits a single additive deployment and verified rollback (638.5751ms)
+✔ missing receipt, production drift and revoked grants prevent deployment (391.2116ms)
+✔ revoked boot evidence and tampered revisions cannot authorize production changes (441.6071ms)
+✔ revocation after staging cleans the transaction without changing production (610.9079ms)
+✔ recovery removes only a prepared hard-linked candidate and refuses a replaced file (411.4704ms)
+✔ rollback refuses a modified deployed file (568.2399ms)
+✔ confirmed retention quarantines, recovers, and explicitly purges verified candidates (615.92ms)
+✔ expired, changed and revoked plans never delete a backup (218.7304ms)
+✔ revocation during quarantine restores already moved snapshots (170.5393ms)
+✔ purge protects the last verified backup and rejects overlapping roots (370.12ms)
+✔ recovery preserves the journal and remaining backups when a quarantined snapshot is missing (155.8977ms)
+✔ retention keeps recent verified periods and preserves every snapshot (197.5073ms)
+✔ server-bound retention excludes foreign and unbound verified backups (142.6158ms)
+✔ retention rejects invalid policy, access and cancellation (2.0512ms)
+✔ revision digest binds every declared file and rejects content changes (40.4359ms)
+✔ rejects extra files, unsafe manifest paths and cancellation (18.3571ms)
+﹣ rejects a linked revision JAR (16.2951ms) # Symlink privilege unavailable
+✔ SafeModUpdatePipeline checks compatible updates, stages in sandbox, verifies boot, creates pre-deploy backup, deploys, and rolls back (1053.118ms)
+✔ clone copies and verifies only the selected JARs without EULA, credentials, or world data (154.2352ms)
+✔ cancellation and permission revocation leave no clone or staging data (147.5972ms)
+✔ rejects traversal, changed files, unavailable permissions and overlapping roots (39.1341ms)
+✔ rejects linked mod directories and JAR files (29.348ms)
+﹣ rejects symlinked server JARs without reading their targets (37.5017ms) # Symlink privilege unavailable
+✔ SandboxLabManager measures usage, enforces quotas, cleans up confirmed artifacts, and recovers stale staging (124.6326ms)
+✔ SandboxLabManager serializes concurrent reserveQuota checks atomically (25.8656ms)
+✔ prepares a separately verified Fabric update without touching production or the base clone (334.1317ms)
+✔ rejects different mods and new dependency failures without creating a revision (313.7117ms)
+✔ cancellation and revoked permission prevent revision promotion (444.7137ms)
+✔ persists an opt-in schedule and creates separate verified snapshots (152.2843ms)
+✔ a missing destination records failure without marking a successful copy (33.0247ms)
+✔ serializes a running backup before selecting another server or disabling (75.4776ms)
+✔ doctor missing-dependency rule resists pathological ReDoS lines (25.7831ms)
+✔ redact strips ANSI escapes, bidi overrides, IPv6, URL credentials, quoted secrets, and Basic auth without corrupting HH:MM:SS timestamps (11.7972ms)
+✔ Modrinth client blocks redirects and caps oversized JSON responses (40.1541ms)
+✔ findSimpleProperty escapes regex metacharacters and aiAdvice ignores prototype language keys (6.6541ms)
+✔ validatePropertyValue rejects out-of-range and invalid typed values while updateProperty rejects >4096 chars (5.6703ms)
+✔ archive reader handles malformed null nested jar entries cleanly (17.8471ms)
+✔ desktop HTTP session enforces Host, Origin, CSP, timing-safe auth, and rejects analyzeFile on missing/special paths (563.7314ms)
+✔ redact resists ReDoS on repeated !\ and &\\ payloads and handles escaped quotes and trailing backslash at EOL (1.4669ms)
+✔ desktop POST /api rejects non-plain-object payloads and invalid action/data with HTTP 400 (720.5134ms)
+✔ modrinth compatibleVersions rejects non-string arguments before issuing network requests (1.013ms)
+✔ inspectServer rejects a symlinked or junctioned server root directory (7.5758ms)
+✔ resolveJava and verifyJavaExecutable ignore or reject direct .cmd/.bat shims without executing or throwing (9.302ms)
+﹣ resolveJava rejects symlinked .cmd/.bat shims before executing them without throwing (7.4259ms) # No symlink privilege
+✔ reads genuine one-minute tick fields, independently of host CPU (7.4441ms)
+✔ rejects unrelated output and expires unsupported or missing measurements (1.6556ms)
+✔ recognizes the legacy Fabric console prefix and comma decimal separator (0.5729ms)
+✔ reads colored Paper reports after carriage-return console redraws (0.4859ms)
+✔ sanitizes leading * and comma decimals and rejects invalid multiple * or malformed numbers (0.8553ms)
+✔ Static 1: SandboxLabManager rejects traversal, Windows reserved names, unconfirmed delete, and overlapping roots (25.4604ms)
+✔ Static 2: SandboxLabManager enforces exact byte & count quotas and ignores/rejects unsafe filenames (12.3633ms)
+✔ Static 3: ModIsolation handles cyclic dependency graphs (A<->B), self-deps, and releases slot on observer/auth errors (4.806ms)
+✔ Static 4: ModIsolation isolateWithDependencies scales to 16 mods within bounded maxRuns and stops immediately on permission revocation (1.5835ms)
+✔ Static 5: extractDependencyGraph ignores self-dependencies and external deps, and diagnoseDependenciesOffline classifies uncertain findings (31.8899ms)
+✔ Static 6: DependencyResolver blocks foreign CDN hosts, HTTP URLs, redirects, and missing hashes (77.2291ms)
+✔ Static 7: isolated-runtime rejects .cmd/.bat shims, unsafe container images, and revision digest drift (4.3938ms)
+✔ Static 8: BootReceiptRegistry rejects tampered signatures, wrong serverId/revisionName, and expired TTL (2.8219ms)
+✔ Static 9: RepairDeployment rejects overlapping backupRoot and rejects corrupted deployment journal (27.3836ms)
+✔ Static 10: SafeModUpdatePipeline blocks unconsented network, unconfirmed staging, and running server on deploy (5.3016ms)
+✔ Static 11: owned core-lab modules contain zero dangerous sinks or hardcoded secrets (15.307ms)
+✔ Static 12: all src and test modules pass node --check syntax verification (18096.9072ms)
+✔ Static 13: integration branch preserves shared module safety and ancestry from dev/v2-core and dev/v2-core-lab (142.081ms)
+✔ Static 14: dependency-resolver aborts oversized downloads via Content-Length/stream without calling arrayBuffer and validates cloneName (70.2592ms)
+✔ Static 15: safe-mod-update rejects cloneName path traversal and ignores -sources secondary jars when checking updates (34.0616ms)
+✔ Static 16: isolated-runtime validates malformed receipt inputs, pre-aborted signals, and split-chunk Done banners (36.166ms)
+✔ Static 17: dev/v2-experience UI avoids unsafe DOM XSS sinks (4.5799ms)
+✔ Static 18: dev/v2-experience EN/TR/RU localization dictionaries have full key parity (5.5651ms)
+✔ Static 19: dev/v2-experience content-manager & server-creator reject unsafe filenames & use atomic promoteStagedTree (3.4998ms)
+✔ Static 20: lab-handoff.md and lab-verification-matrix.md match real module paths and exports (6.0245ms)
+✔ oversized manifest fails before promotion and cleans the staging directory (85.6814ms)
+✔ interrupted backup leaves no visible completed snapshot (149.4602ms)
+✔ HTTP handler enforces host, origin, token, body limit, and CSP without a network client (957.8106ms)
+✔ desktop handler starts and stops a managed process while holding the shared lock (15277.9675ms)
+✔ Windows detects an external Java FileChannel lock before CLI start (1263.0446ms)
+✔ lock contention rejects a second owner and release preserves an unreadable replacement (63.6406ms)
+✔ Windows case variants share the same server lock (95.4427ms)
+✔ concurrent stale-lock recovery cannot delete a new owner lock (124.8559ms)
+✔ interrupted recovery fails closed without deleting either lock (104.1513ms)
+✔ CLI releases the shared lock when Java cannot be spawned (272.0117ms)
+✔ CLI run holds the shared server lock until the child exits (795.7407ms)
+✔ redacts quoted JSON secrets and common compound credential fields (4.7806ms)
+✔ local AI prompt excludes JSON and compound credential values (71.7267ms)
+✔ rolls back checked bytes after reopening the journal and preserves the newer file (347.4802ms)
+✔ refuses invalid IDs, a changed target, and a tampered backup (196.0916ms)
+✔ every interface and accessibility translation key exists in all three languages (41.7087ms)
+✔ localizes diagnoses, compatibility explanations and actionable errors (2.5208ms)
+✔ offers a bounded, evidence-based change and handles insufficient evidence (6.604ms)
+✔ uses hardware limits when choosing a conservative adjustment (2.1499ms)
+✔ rejects a stale preview, preserves mixed line endings and makes tuning reversible (136.501ms)
+✔ detects broken distances, rejects a stale repair and restores previous bytes on undo (199.8333ms)
+✔ rejects impossible tick observations before recommending a change (0.4869ms)
+✔ UI DEFAULT_PROPERTY_SCHEMA maintains 100% parity with backend PROPERTY_SCHEMA (4.4976ms)
+✔ getPropertyKind keeps unknown custom keys as string even when value is true or false (0.9173ms)
+✔ validatePropertyValueClient validates typed fields, rejects invalid ports, and accepts custom level-type (6.1172ms)
+✔ normalizePropertySchema adopts server schema when provided (0.4923ms)
+✔ UI has zero innerHTML/unsafe DOM sinks and includes open level-type preset datalist (22.3694ms)
+✔ 3-language parity holds across dict and all §3.4 frozen error strings and diagnoses.eula (1.9573ms)
+✔ DOM flow rejects invalid port without losing input, keeps custom boolean-looking key as string, and accepts custom level-type (97.0406ms)
+✔ DOM flow enforces legacy unverified confirmation with allowUnverified: true, surfaces live warnings, and renders lastFailureCode (142.1903ms)
+✔ translation dictionary lookups ignore Object.prototype keys (1.3543ms)
+✔ benchmark controls capture samples and compare persisted measurements (109.2976ms)
+✔ memory recommendation validates input and displays advisory JVM arguments (56.7982ms)
+✔ local security scan starts and displays scoped job findings as text (66.5238ms)
+✔ a delayed security job response does not replace the newly selected server view (120.5913ms)
+✔ automation controls require managed backup confirmation and create the selected event rule (109.7176ms)
+✔ verified recovery control asks for confirmation and displays job status (101.3514ms)
+✔ retention requires an unchanged preview and confirms the exact candidate list (159.0284ms)
+✔ retention purge displays exact quarantined snapshots before irreversible confirmation (89.207ms)
+✔ container enrollment confirms the reviewed executable and container ID (102.1558ms)
+✔ machine enrollment confirms reviewed SSH identity and host-key fingerprints (106.298ms)
+✔ credential controls issue only after confirmation and show the token once (88.1158ms)
+✔ trusted plugin controls confirm pinned peer and bind dispatch to the reviewed connection (131.8022ms)
+✔ status restores selected-server context after a desktop reload (59.2787ms)
+✔ late status cannot overwrite a newer explicit server selection (66.5997ms)
+✔ simulated boot receipt permits replacement and guarded rollback without touching world (995.3508ms)
+✔ replacement rejects production drift, invalid receipts and modified deployed files (1632.8524ms)
+✔ replacement recovery restores prepared transactions and recognizes interrupted rollback (1482.9823ms)
+✔ codeql.yml uses least-privilege permissions, v4 actions, active triggers, and no disabled rules (28.2305ms)
+✔ ci.yml uses least-privilege permissions and tests Ubuntu, Windows, macOS on Node 24 and 26 (12.2641ms)
+✔ 1.0.2 version parity across package manifests, UI badges, and User-Agent headers (9.3106ms)
+✔ v1.0.2 Req 1: Failing-mod isolation creates per-trial subset workspaces mounting strictly intended mods + dependencies and cleans up (2034.2719ms)
+VoxelHelm: http://127.0.0.1:59910/#7b626ab42efd50d112911f5b7911b00619e10b504cf01e6a
+✔ v1.0.2 Req 2: Storage quotas enforce accurate clone/repair/disk estimates and reject low disk space (ENOSPC) (61.6492ms)
+✔ v1.0.2 Req 3 & 6: Remote Web Dashboard UI controls (LAN/TLS/Role/Rotate/Revoke) work & localize cleanly across TR/EN/RU (2797.9192ms)
+✔ v1.0.2 Req 5: Disposable v1.0.1 installation upgrades to v1.0.2 preserving worlds, properties, backups & rollback history without data loss (711.1407ms)
+✔ v1.0.2 Finalize Req 1: download quota reservation uses authoritative provider file.size and ignores client expectedSize (201.8331ms)
+✔ Priority 1: Authoritative planId binding rejects client-supplied plans, wrong server/session, running server, and unsafe filenames (16.438ms)
+✔ Priority 2: Rejects incompatible explicit versionId, unresolved dependencies, and inter-item incompatibilities without substitution (1029.7348ms)
+✔ Priority 3: createBackup=true creates and verifies backup outside serverDir before install (71.7055ms)
+✔ Priority 4: Idle sleep monitor arms when empty, cancels on player join, and fires onIdleSleep after leave (656.7856ms)
+✔ Priority 5: Rendered language switching updates all v2 localization keys across TR, EN, and RU (1.2206ms)
+✔ Priority 4: Discord bidirectional chat relays server lines, state changes, and incoming Discord commands (89.3939ms)
+✔ Priority 4: Disposable real Vanilla Minecraft server sleep/wake E2E (20992.4017ms)
+✔ resolveDistributionDownload resolves Quilt, Forge, and NeoForge installer URLs (54.4805ms)
+✔ installModpack extracts overrides, skips client-only files, verifies SHA-512, and blocks Zip Slip (120.1274ms)
+✔ migrateServerVersion creates backup and updates server JAR, and docker-manager writes valid compose YAML (92.7678ms)
+✔ Defect #1: Transactional modpack promotion rolls back earlier overwritten files on mid-promotion failure and preserves recovery record if rollback fails (47.5629ms)
+✔ Defect #2: Pre-promotion revalidation aborts if server starts or auth revokes during staging, and operation lock blocks races (34.6439ms)
+✔ Defect #3: Real idle sleep/wake lifecycle waits for server exit before proxy and wakes server cleanly (932.8442ms)
+✔ Defect #5: Discord automatic polling enforces allowedUserIds authorization and rate limits (46.6023ms)
+✔ Defect #6: PaperMC Fill v3 API resolves real live Paper/Folia/Velocity builds with SHA-256 (181.4326ms)
+VoxelHelm: http://127.0.0.1:59923/#fb4c67d39af09bfc2489cb9dc2f80f2eb293f9db98a1576c
+✔ Defect #8: Real wrong-session and wrong-server planId binding checks (862.0439ms)
+✔ Defects #4 & #7: Remote dashboard authenticated listener + Real Chrome browser TR/EN/RU rendered language switching (2255.7665ms)
+✔ Security: file-manager rejects traversal, Windows reserved names, and >2 MiB files (18.2996ms)
+✔ Failure-recovery: executeContentPlan rolls back all files on cancellation or untrusted host mid-batch (59.7975ms)
+✔ Experience API router enforces server selection, redacts secrets, and wires all domains (51.7879ms)
+✔ UI has all 18 sections, 3-language parity, and zero unsafe DOM sinks in v2-views.js (7.6945ms)
+✔ world-manager inspects level.dat, region .mca chunks, and enforces delete guards (42.9793ms)
+✔ scripting-tools saves, lists, runs, and deletes automation scripts (28.7887ms)
+✔ cloudAiAdvice requires explicit opt-in and redacts secrets (78.7347ms)
+ℹ tests 412
+ℹ suites 0
+ℹ pass 408
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 4
+ℹ todo 0
+ℹ duration_ms 52313.0835
+ℹ start of coverage report
+ℹ ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ file                       | line % | branch % | funcs % | uncovered lines
+ℹ ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ src                        |        |          |         | 
+ℹ  ai-cloud.js               |  90.77 |    63.16 |   50.00 | 21 24 29 56-57 62
+ℹ  ai.js                     |  82.02 |    72.97 |   71.43 | 13-14 16-19 40-42 49-51 60-61 71-72
+ℹ  archive.js                |  96.88 |    79.61 |   94.74 | 33-35 38-40
+ℹ  authorization.js          | 100.00 |    94.59 |  100.00 | 
+ℹ  automation.js             |  95.70 |    78.79 |   92.59 | 21-22 27-28 34-35 39-40
+ℹ  backup-recovery.js        |  98.04 |    85.53 |   93.75 | 70-71
+ℹ  backup.js                 |  90.40 |    85.45 |   93.33 | 23-24 53-54 63-64 90-91 99-100 113-114 146-147 172-173 176-177 184-185 256-257 259-260 262-263 265-266 282-283 291-292 294-295 307-308 367-368 370-371 373-374 394-395 399-400 405-406 409-410 513-514 518-519 523-524 528-529
+ℹ  benchmark.js              | 100.00 |    85.92 |  100.00 | 
+ℹ  boot-verification.js      | 100.00 |    97.18 |  100.00 | 
+ℹ  cli.js                    |  87.29 |    47.37 |   88.89 | 50-54 67-68 78 85-86 108-112
+ℹ  content-manager.js        |  78.77 |    55.07 |   79.07 | 46 55 59 65 145-146 199 257-262 268-276 284-302 313-319 328-335 377-393 402-408 494 510-511 519-520 524-525 530-532 542-550 574 577 580 586 609 615 651 661 666 682-689 694-699 745-749 752-756 760-767 795 840 885 893-904 908-955
+ℹ  content-providers.js      |  76.06 |    44.67 |   63.41 | 58-59 66-67 75-83 95 115-118 125-129 180 194 263 266 321-324 331-334 348 350 361 392 443-474 478-532 536-544
+ℹ  core.js                   | 100.00 |    81.25 |   87.50 | 
+ℹ  credential-store.js       | 100.00 |    75.49 |   96.30 | 
+ℹ  dependency-repair.js      |  99.43 |    71.19 |   96.43 | 167
+ℹ  dependency-resolver.js    |  90.14 |    59.09 |   89.47 | 31-54 64-65 109 140 153-155 169 180 183 187 204-205 243 266 300-307 314 317 364 430
+ℹ  desktop-access.js         |  98.92 |    94.74 |  100.00 | 83
+ℹ  desktop-automation.js     | 100.00 |    82.03 |   89.13 | 
+ℹ  desktop-backup-jobs.js    |  79.57 |    56.52 |   66.67 | 5 25-28 31-39 52-54 68-69
+ℹ  desktop-docker.js         | 100.00 |    70.27 |   92.86 | 
+ℹ  desktop-health.js         | 100.00 |    70.37 |   91.67 | 
+ℹ  desktop-lab.js            |  73.24 |    73.53 |   62.86 | 105-109 176-177 253-262 265-274 297-308 311-318 321-322 325-331 334-346 349-361 364-376 432-444 448-458 463-469 477-478 517-536
+ℹ  desktop-machines.js       |  87.50 |    67.11 |   95.00 | 27-39 88
+ℹ  desktop-plugin.js         |  99.22 |    66.33 |   90.00 | 76
+ℹ  desktop-security-jobs.js  |  97.73 |    76.19 |   73.33 | 34
+ℹ  desktop.js                |  66.45 |    68.40 |   64.24 | 89-90 92-98 120-131 161-167 195-212 232-236 253-256 259-261 266-272 275-278 285-287 291-338 350-351 353-354 367-372 375-384 406-425 502-503 512-517 567-568 576-577 637-646 649 652-658 668-670 696-697 708-710 712-731 778-783 785-795 821-824 826-829 837-844 850-859 861-868 904-905 907-915 917-926 928-931 940-947 951-954 957-960 963-965 968-984 986-989 991-998 1000-1004 1006-1010 1022-1024 1026-1028 1035-1037 1043-1045 1095-1096 1098-1099 1101-1102 1107-1113 1116 1123-1131 1139-1142 1152-1154 1156-1157 1159-1161 1182-1191 1210-1216 1238-1242 1244-1268 1314-1320 1324-1348 1423-1430 1459-1460 1462-1465 1494-1495 1505-1515 1525-1527 1544-1554 1557-1561
+ℹ  discord-bridge.js         |  77.25 |    45.83 |   84.62 | 20-27 48-50 59 107 109-123 129 138 178-179 184-199
+ℹ  docker-manager.js         |  99.26 |    88.04 |  100.00 | 89
+ℹ  doctor.js                 |  94.06 |    89.66 |  100.00 | 90-92 97-99
+ℹ  durable-automation.js     |  98.26 |    81.46 |   88.64 | 194-197
+ℹ  durable-benchmark.js      | 100.00 |    77.38 |   92.00 | 
+ℹ  environment.js            |  85.00 |    71.28 |   93.33 | 99-100 103-107 109 119-137
+ℹ  experience-api.js         |  67.57 |    67.47 |   48.57 | 93-94 116-119 169-172 178-180 195-198 208-218 225-232 276-278 280-293 295-302 304-307 309-313 317-321 323-324 326-327 329-330 332-333 335-336 338-339 341-355 357-358 370-372 380-382 384-394 396-397 405-416 426-436 499 503-504 507-508 511 535-537 542-550 557-583
+ℹ  file-manager.js           |  90.97 |    57.14 |   64.29 | 24-25 40-41 52-53 83-84 108-109 117-119 130
+ℹ  health-monitor.js         |  95.16 |    86.21 |   70.00 | 4 12-13
+ℹ  health.js                 | 100.00 |    93.48 |  100.00 | 
+ℹ  inspect.js                |  87.50 |    77.88 |   87.50 | 31 46-49 54 77-87
+ℹ  isolated-runtime.js       |  91.96 |    76.98 |   70.97 | 19-20 38-39 110-111 120-121 124-125 143-144 187-189 211-212 231-232 249-250 314-315 319-320 325-326 338-339 347-350 364-365 449-450 476-477
+ℹ  java-manager.js           |  66.67 |    52.00 |   80.00 | 65 77-79 89 172-245 259-269
+ℹ  jvm-memory.js             | 100.00 |    92.68 |  100.00 | 
+ℹ  machine-registry.js       | 100.00 |    84.26 |   93.75 | 
+ℹ  metrics.js                | 100.00 |    71.43 |  100.00 | 
+ℹ  migration.js              |  93.10 |    66.67 |   28.57 | 46-47 50-51 83-84
+ℹ  mod-isolation.js          |  97.33 |    84.81 |   94.44 | 76-77 130-133
+ℹ  mod-security.js           |  99.60 |    66.85 |   89.19 | 247
+ℹ  modrinth-candidates.js    | 100.00 |    78.26 |   80.95 | 
+ℹ  modrinth.js               |  94.44 |    83.33 |   70.00 | 38-39 66-67
+ℹ  nbt-reader.js             |  67.48 |    53.57 |  100.00 | 26-29 60-64 72-76 84-88 90-98 126-137 139-150 152
+ℹ  network-manager.js        |  83.78 |    49.43 |   75.68 | 28-33 35-38 51-54 73-77 82 169-170 207-212 216-234 238 241-242 247-251
+ℹ  operation-lock.js         |  92.31 |    71.43 |   66.67 | 11-12
+ℹ  player-manager.js         |  87.50 |    29.58 |   57.14 | 17-18 24 59-61 63-65 82-83 176 182-192 195-196
+ℹ  plugin-sdk.js             | 100.00 |    84.95 |  100.00 | 
+ℹ  plugin-transport.js       |  97.22 |    83.75 |   93.75 | 35-37
+ℹ  properties.js             |  98.68 |    90.74 |  100.00 | 79-80
+ℹ  ranges.js                 |  96.19 |    82.35 |  100.00 | 61 97-99
+ℹ  remote.js                 |  86.61 |    75.71 |   58.33 | 41-55
+ℹ  repair-deployment.js      |  94.78 |    67.38 |   98.04 | 23 189-192 221 274-276 293-295 342-348
+ℹ  retention-quarantine.js   |  97.79 |    72.44 |  100.00 | 137-140
+ℹ  retention.js              | 100.00 |    93.48 |  100.00 | 
+ℹ  revision-integrity.js     | 100.00 |    77.46 |   91.67 | 
+ℹ  safe-mod-update.js        |  96.23 |    44.74 |  100.00 | 40-41 85-86 157-158 163-164 166-167
+ℹ  sandbox-budget.js         | 100.00 |   100.00 |  100.00 | 
+ℹ  sandbox-clone.js          |  99.43 |    71.15 |   93.33 | 165
+ℹ  sandbox-lab-manager.js    |  93.19 |    79.17 |   87.50 | 63-64 68-69 75-76 176-177 210-217 239-240 242-243 249-250
+ℹ  sandbox-update.js         |  99.16 |    62.50 |   95.65 | 113
+ℹ  scheduler.js              |  93.91 |    78.43 |   92.86 | 27-29 46-47 60-61
+ℹ  scripting-tools.js        |  92.68 |    29.03 |   66.67 | 17-19 39-41
+ℹ  server-creator.js         |  80.07 |    43.48 |   75.93 | 85 99 160-174 178-184 250-253 286 304-310 352-366 412 428-429 451-459 463-464 499-500 514-515 520-521 526-527 580-585 605 643 648-663 711-712 731 737-738 751-752 760-825 841-844
+ℹ  server-lock.js            |  95.24 |    87.18 |   83.33 | 94-96 98-99
+ℹ  spark.js                  | 100.00 |    93.18 |  100.00 | 
+ℹ  ssh-remote.js             |  55.10 |    42.11 |  100.00 | 17-18 25-42 47-48
+ℹ  transactions.js           |  95.45 |    87.50 |   93.33 | 36-38
+ℹ  tuning.js                 |  93.75 |    93.15 |   85.71 | 10-14
+ℹ  ui                        |        |          |         | 
+ℹ   app.js                   |  67.08 |    60.54 |   58.16 | 108 119 197 211-212 264-266 295-297 301-302 363-364 382-384 404-412 495-497 504-507 547-550 580-582 588-593 606-682 691-693 703-748 790-791 813-819 821-834 874-877 889-893 896-900 903-905 935-936 948-953 962-1005 1007-1011 1013-1062 1064-1074 1086-1087 1137-1139 1149-1159 1162-1173 1197-1202 1241-1242 1261-1262 1265-1309 1351-1353 1404-1409 1429-1444 1473-1502 1504-1537 1556-1560 1644-1645 1648-1651 1655-1657 1663-1667 1676-1680 1685-1686 1691 1704-1705 1760-1765 1768-1771 1775-1790 1800-1801 1812-1819 1825-1827 1870-1872 1880-1881 1885-1895 1899-1911 1915-1926 1931-1942 1948-1966 1970-1971 1975-1980 1995 2001-2002 2019-2020 2022-2034 2045-2051 2055-2057 2061-2062 2066-2072 2076-2078 2083-2085 2089-2111 2129-2143 2184-2188 2233 2262-2265 2270-2275 2305-2321 2340-2349 2372-2374 2394-2396 2400-2409 2413-2416 2420-2426 2430-2434 2438-2439 2442 2446-2447 2473-2474 2478-2479
+ℹ   strings.js               | 100.00 |   100.00 |  100.00 | 
+ℹ   translation.js           | 100.00 |    93.94 |  100.00 | 
+ℹ   v2-views.js              |   3.65 |    11.76 |    1.39 | 3-17 25-343 348-499 504-595 600-666 671-720 725-807 812-846 851-888 893-1037 1041-1329 1333-1362 1366-1395
+ℹ  world-lock.js             |  96.88 |    53.85 |  100.00 | 24-25
+ℹ  world-manager.js          |  94.07 |    42.86 |   55.56 | 55-56 78-80 90-92
+ℹ ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ all files                  |  79.37 |    70.83 |   76.03 | 
+ℹ ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ℹ end of coverage report

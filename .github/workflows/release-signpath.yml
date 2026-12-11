@@ -1,0 +1,153 @@
+name: Release SignPath (Disabled Until Approved)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag or version label (e.g. v1.0.2)'
+        required: true
+        default: 'v1.0.2'
+  push:
+    tags:
+      - 'v*'
+
+permissions: {}
+
+jobs:
+  build-and-test:
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    outputs:
+      unsigned-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+      app-version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Install Playwright Chromium
+        run: npx playwright-core install chromium
+      - run: npm audit --omit=dev
+      - run: npm run test:ci
+
+      - name: Verify ProductName and Version Metadata
+        id: meta
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          if ($pkg.build.productName -ne 'VoxelHelm') {
+            throw "Expected build.productName 'VoxelHelm', got '$($pkg.build.productName)'"
+          }
+          if (-not ($pkg.version -match '^\d+\.\d+\.\d+$')) {
+            throw "Expected stable semver package.json version, got '$($pkg.version)'"
+          }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$($pkg.version)") {
+            throw "Tag $($env:GITHUB_REF_NAME) does not match package.json version $($pkg.version)"
+          }
+          "version=$($pkg.version)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Build Windows Unsigned Release Artifacts
+        run: npm run dist
+
+      - name: Verify Built Executable Version Properties
+        shell: pwsh
+        run: |
+          $expected = '${{ steps.meta.outputs.version }}'
+          $targets = @(
+            "dist\VoxelHelm-v$expected-Setup-x64.exe",
+            "dist\VoxelHelm-v$expected-Portable-x64.exe",
+            "dist\win-unpacked\VoxelHelm.exe"
+          )
+          foreach ($t in $targets) {
+            if (-not (Test-Path $t)) { throw "Missing expected build artifact: $t" }
+            $vi = (Get-Item $t).VersionInfo
+            if ($vi.ProductName -ne 'VoxelHelm') {
+              throw "$t ProductName mismatch: '$($vi.ProductName)'"
+            }
+            if ($vi.ProductVersion -ne $expected) {
+              throw "$t ProductVersion mismatch: '$($vi.ProductVersion)' != '$expected'"
+            }
+          }
+
+      - name: Stage First-Party Binaries for Signing
+        shell: pwsh
+        run: |
+          $expected = '${{ steps.meta.outputs.version }}'
+          New-Item -ItemType Directory -Force -Path staging-unsigned | Out-Null
+          Copy-Item "dist\VoxelHelm-v$expected-Setup-x64.exe" staging-unsigned\
+          Copy-Item "dist\VoxelHelm-v$expected-Portable-x64.exe" staging-unsigned\
+          Copy-Item "dist\win-unpacked\VoxelHelm.exe" staging-unsigned\
+
+      - name: Upload Unsigned First-Party Artifacts
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: voxelhelm-unsigned-${{ steps.meta.outputs.version }}
+          path: staging-unsigned/*.exe
+          retention-days: 7
+
+  sign-and-verify:
+    needs: build-and-test
+    # Production signing stays DISABLED until SignPath Foundation approves VoxelHelm
+    # and the maintainer explicitly sets SIGNPATH_ENABLED=true + real IDs/secrets.
+    if: vars.SIGNPATH_ENABLED == 'true' && github.event_name != 'pull_request'
+    environment: signpath-release
+    permissions:
+      contents: read
+      actions: read
+    runs-on: windows-latest
+    steps:
+      - name: Submit Signing Request to SignPath (Origin Verification)
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORG_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ needs.build-and-test.outputs.unsigned-artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-artifacts
+
+      - name: Verify Authenticode Signatures, Timestamps, and Metadata
+        shell: pwsh
+        run: |
+          $expected = '${{ needs.build-and-test.outputs.app-version }}'
+          $signed = Get-ChildItem signed-artifacts\*.exe
+          if ($signed.Count -lt 2) { throw "Expected signed EXE artifacts in signed-artifacts\" }
+          foreach ($f in $signed) {
+            $sig = Get-AuthenticodeSignature -FilePath $f.FullName
+            if ($sig.Status -ne 'Valid') {
+              throw "Authenticode signature invalid for $($f.Name): $($sig.Status) ($($sig.StatusMessage))"
+            }
+            if ($null -eq $sig.TimeStamperCertificate) {
+              throw "Missing RFC 3161 trusted timestamp on $($f.Name)"
+            }
+            $vi = $f.VersionInfo
+            if ($vi.ProductName -ne 'VoxelHelm' -or $vi.ProductVersion -ne $expected) {
+              throw "Version metadata mismatch on $($f.Name): ProductName=$($vi.ProductName) ProductVersion=$($vi.ProductVersion)"
+            }
+            Write-Host "VERIFIED: $($f.Name) Subject=$($sig.SignerCertificate.Subject) Timestamp=$($sig.TimeStamperCertificate.NotAfter)"
+          }
+
+      - name: Generate SHA256SUMS.txt After Signing
+        shell: pwsh
+        run: |
+          $releaseFiles = Get-ChildItem signed-artifacts\VoxelHelm-v*-x64.exe | Sort-Object Name
+          $lines = foreach ($f in $releaseFiles) {
+            $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($f.Name)"
+          }
+          $lines | Set-Content -Encoding ascii signed-artifacts\SHA256SUMS.txt
+          Get-Content signed-artifacts\SHA256SUMS.txt
+
+      - name: Upload Signed Artifacts and Post-Signing Checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: voxelhelm-signed-${{ needs.build-and-test.outputs.app-version }}
+          path: |
+            signed-artifacts/VoxelHelm-v*-Setup-x64.exe
+            signed-artifacts/VoxelHelm-v*-Portable-x64.exe
+            signed-artifacts/SHA256SUMS.txt

@@ -18,7 +18,7 @@
 - `VoxelHelm-v1.0.2-Portable-x64.exe` (`377,430,561` bytes, **unsigned**) — SHA-256: `f8175e3e14f555216228a85c6b93d51c003fb6e22c47fbfd0a6d01236d17abed`
 - `SHA256SUMS.txt` — Lowercase SHA-256 digests for all Windows release artifacts.
 
-> **Important:** Windows binaries are **unsigned**; verify checksums against `SHA256SUMS.txt`. No live Docker daemon, external SSH host, CurseForge API key, Discord bot token, `playit` binary, or live Ollama/Cloud AI endpoint existed on the build workstation; those integrations remain explicitly documented as **BLOCKED** for live external execution and verified via fail-closed controls / controlled fixtures only.
+> **Important:** Windows binaries are **unsigned** (SignPath Foundation acceptance is **pending**; see [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md) and [`PRIVACY.md`](PRIVACY.md)). Verify checksums against `SHA256SUMS.txt`. No live Docker daemon, external SSH host, CurseForge API key, Discord bot token, `playit` binary, or live Ollama/Cloud AI endpoint existed on the build workstation; those integrations remain explicitly documented as **BLOCKED** for live external execution and verified via fail-closed controls / controlled fixtures only.
 
 ---
 
