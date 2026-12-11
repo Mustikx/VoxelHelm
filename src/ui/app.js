@@ -1832,6 +1832,8 @@ export function initApp(options = {}) {
       securityJobId = null;
       if (securityResult) securityResult.textContent = '';
       if (automationRules) automationRules.replaceChildren();
+      recoveryJobId = null;
+      if (recoveryResult) recoveryResult.textContent = ''; 
       $('repairResults').replaceChildren();
       $('propertyKey').value = '';
       $('propertyValue').value = '';
@@ -2134,6 +2136,35 @@ export function initApp(options = {}) {
     if (currentFolderPath !== selectedAtStart) return;
     await api('automation-rule-create', data); await refreshAutomation();
   }, automationCreate);
+  let recoveryJobId = null;
+  const recoveryResult = $('recoveryResult');
+  function showRecovery(job) {
+    recoveryResult.textContent = [job.status, job.phase, job.errorCode, job.result?.destination, job.cleanupWarning ? 'cleanup-warning' : null].filter(Boolean).join(' · ');
+  }
+  const recoveryStart = $('recoveryStart');
+  if (recoveryStart) recoveryStart.onclick = () => run(async () => {
+    const selectedAtStart = currentFolderPath;
+    const data = { backupRoot: $('recoveryBackupRoot').value, recoveryRoot: $('recoveryRoot').value, snapshotName: $('recoverySnapshot').value, destinationName: $('recoveryName').value, confirmed: true };
+    if (!(await askConfirm(t('recoveryConfirm'), `${data.backupRoot} / ${data.snapshotName} → ${data.recoveryRoot} / ${data.destinationName}`, false))) return;
+    if (currentFolderPath !== selectedAtStart) return;
+    const job = await api('backup-recovery-start', data);
+    if (currentFolderPath !== selectedAtStart) return;
+    recoveryJobId = job.jobId; showRecovery(job);
+  }, recoveryStart);
+  const recoveryRefresh = $('recoveryRefresh');
+  if (recoveryRefresh) recoveryRefresh.onclick = () => run(async () => {
+    if (!recoveryJobId) { recoveryResult.textContent = t('recoveryNoJob'); return; }
+    const jobId = recoveryJobId, job = await api('backup-recovery-status', { jobId });
+    if (recoveryJobId === jobId) showRecovery(job);
+  }, recoveryRefresh);
+  const recoveryCancel = $('recoveryCancel');
+  if (recoveryCancel) recoveryCancel.onclick = () => run(async () => {
+    if (!recoveryJobId) { recoveryResult.textContent = t('recoveryNoJob'); return; }
+    const jobId = recoveryJobId; await api('backup-recovery-cancel', { jobId });
+    if (recoveryJobId !== jobId) return;
+    const job = await api('backup-recovery-status', { jobId });
+    if (recoveryJobId === jobId) showRecovery(job);
+  }, recoveryCancel);
   $('scheduleForm').onsubmit = (event) => {
     event.preventDefault();
     run(async () => {

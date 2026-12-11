@@ -194,7 +194,7 @@ function createDomHarness(t, apiHandler) {
     'propControlNum', 'propertyValue', 'propertySave', 'historyRefresh', 'propertyHistory', 'destination',
     'backup', 'backupWarnings', 'source', 'backupVerify', 'restore', 'backupVerifyResult', 'scheduleForm',
     'scheduleDestination', 'scheduleMinutes', 'scheduleManaged', 'scheduleSave', 'scheduleDisable',
-    'scheduleState', 'automationPreset', 'automationDestination', 'automationMinutes', 'automationManaged', 'automationCreate', 'automationRefresh', 'automationRules', 'backupListRefresh', 'backupList', 'sshHost', 'sshPort', 'sshUser', 'sshKnownHosts',
+    'scheduleState', 'automationPreset', 'automationDestination', 'automationMinutes', 'automationManaged', 'automationCreate', 'automationRefresh', 'automationRules', 'recoveryBackupRoot', 'recoveryRoot', 'recoverySnapshot', 'recoveryName', 'recoveryStart', 'recoveryRefresh', 'recoveryCancel', 'recoveryResult', 'backupListRefresh', 'backupList', 'sshHost', 'sshPort', 'sshUser', 'sshKnownHosts',
     'sshIdentity', 'remotePath', 'remoteLocalPath', 'remoteList', 'remoteDownload', 'remoteUpload',
     'service', 'remoteStatus', 'remoteStart', 'remoteStop', 'remoteRestart', 'remoteOutput', 'language',
     'theme', 'statusFooter', 'footerServer', 'footerBackend', 'main', 'confirmDialog', 'confirmTitle',
@@ -653,4 +653,20 @@ test('automation controls require managed backup confirmation and create the sel
   assert.equal(byId.get('confirmDialog').open, true);
   byId.get('confirmOk').click(); await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(calls, [{ confirmed: true, action: 'backup.create', params: { destination: 'C:\\backups', managedOnly: true }, trigger: { type: 'event', event: 'server.stopped' } }]);
+});
+
+test('verified recovery control asks for confirmation and displays job status', async t => {
+  const calls = [];
+  const { byId } = createDomHarness(t, async (action, data) => {
+    if (action === 'backup-recovery-start') { calls.push(data); return { result: { jobId: 'recovery-one', status: 'running', phase: 'queued' } }; }
+    if (action === 'backup-recovery-status') return { result: { status: 'succeeded', phase: 'completed', result: { destination: 'recovered-copy' } } };
+    return { result: {} };
+  });
+  for (const [id, value] of [['recoveryBackupRoot', 'backups'], ['recoveryRoot', 'recovery'], ['recoverySnapshot', 'snapshot'], ['recoveryName', 'copy']]) byId.get(id).value = value;
+  byId.get('recoveryStart').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(calls.length, 0); assert.equal(byId.get('confirmDialog').open, true);
+  byId.get('confirmOk').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(calls, [{ backupRoot: 'backups', recoveryRoot: 'recovery', snapshotName: 'snapshot', destinationName: 'copy', confirmed: true }]);
+  byId.get('recoveryRefresh').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(byId.get('recoveryResult').textContent, /succeeded.*recovered-copy/);
 });
