@@ -12,6 +12,7 @@ let lastInspection = null;
 let lastDiagnosis = null;
 let lastStatus = null;
 let currentFolderPath = '';
+let selectionVersion = 0, clearSelectedState = () => {};
 let modsFilterText = '';
 let compatFilterMode = 'all';
 let scheduleFolder;
@@ -1579,8 +1580,14 @@ function setPercentBar(id, percent) {
 }
 
 export async function refreshStatus() {
+  const version = selectionVersion;
   try {
     const s = await api('status');
+    if (version !== selectionVersion) return;
+    if (Object.hasOwn(s, 'selected')) {
+      const selected = typeof s.selected === 'string' ? s.selected : '';
+      if (selected !== currentFolderPath) { currentFolderPath = selected; selectionVersion++; clearSelectedState(); }
+    }
     lastStatus = s;
     renderSpark(s.tickMetrics, s.running);
     renderSchedule(s);
@@ -1821,8 +1828,10 @@ export function initApp(options = {}) {
 
   $('select').onclick = () =>
     run(async () => {
+      selectionVersion++;
       const folderPath = $('folder').value;
       const inspection = await api('select', { path: folderPath });
+      selectionVersion++;
       currentFolderPath = folderPath;
       $('folder').value = '';
       $('propertyHistory').replaceChildren();
@@ -2435,6 +2444,19 @@ export function initApp(options = {}) {
   $('collapse').onclick = () => {
     const collapsed = $('shell').classList.toggle('collapsed');
     $('collapse').setAttribute('aria-expanded', String(!collapsed));
+  };
+
+  clearSelectedState = () => {
+    securityJobId = null; if (securityResult) securityResult.textContent = '';
+    if (automationRules) automationRules.replaceChildren();
+    recoveryJobId = null; if (recoveryResult) recoveryResult.textContent = '';
+    retentionPlan = null; if (retentionResult) retentionResult.replaceChildren(); if (retentionQuarantines) retentionQuarantines.replaceChildren();
+    containerReview = null; if (containerResult) containerResult.textContent = '';
+    machineReview = null; if (machineReviewOutput) machineReviewOutput.textContent = ''; if (machineResults) machineResults.replaceChildren();
+    pluginJobId = null; if (pluginJob) pluginJob.textContent = ''; if (pluginResults) pluginResults.replaceChildren();
+    if (accessSecret) accessSecret.value = '';
+    if ($('benchmarkResult')) $('benchmarkResult').textContent = '';
+    if ($('memoryResult')) $('memoryResult').textContent = '';
   };
 
   translate();

@@ -775,3 +775,39 @@ test('trusted plugin controls confirm pinned peer and bind dispatch to the revie
   assert.equal(calls[0][1].confirmed, true); assert.equal(calls[1][1].expectedConnectionId, 'connection-one');
   assert.deepEqual(calls[1][1].payload, { x: 1 });
 });
+
+test('status restores selected-server context after a desktop reload', async t => {
+  const issued = [];
+  const { byId } = createDomHarness(t, async (action, data) => {
+    if (action === 'status') return { result: { selected: 'C:\\restored-server', running: false, serverState: 'stopped', lines: [], usage: { cpu: 0, ram: 0 }, processUsage: null, tickMetrics: null, backupSchedule: null, appMemory: 0 } };
+    if (action === 'access-context') return { result: { serverId: 'restored-id' } };
+    if (action === 'access-credential-create') { issued.push(data); return { result: { token: 'secret' } }; }
+    return { result: {} };
+  });
+  await refreshStatus();
+  byId.get('accessLabel').value = 'reader'; byId.get('accessRole').value = 'viewer'; byId.get('accessHours').value = '1';
+  byId.get('accessCreate').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(byId.get('confirmDialog').open, true);
+  byId.get('confirmOk').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(issued[0].grants[0].serverId, 'restored-id');
+});
+
+test('late status cannot overwrite a newer explicit server selection', async t => {
+  let finishStatus, entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const { byId } = createDomHarness(t, async action => {
+    if (action === 'status') { entered(); return new Promise(resolve => { finishStatus = resolve; }); }
+    if (action === 'access-context') return { result: { serverId: 'new-server-id' } };
+    if (action === 'properties-read') return { result: { exists: true, entries: [] } };
+    if (action === 'property-history') return { result: [] };
+    return { result: { ok: true } };
+  });
+  const status = refreshStatus(); await started;
+  byId.get('folder').value = 'C:\\new-server'; byId.get('select').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  finishStatus({ result: { selected: 'C:\\old-server', running: false, usage: { cpu: 0, ram: 0 }, lines: [], appMemory: 0 } }); await status;
+  byId.get('accessLabel').value = 'reader'; byId.get('accessRole').value = 'viewer'; byId.get('accessHours').value = '1';
+  byId.get('accessCreate').click(); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(byId.get('confirmDetail').textContent, /new-server/);
+  assert.doesNotMatch(byId.get('confirmDetail').textContent, /old-server/);
+  byId.get('confirmCancel').click();
+});
