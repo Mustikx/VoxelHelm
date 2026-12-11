@@ -144,3 +144,10 @@ test('revocation during an advisory query stops further pages and suppresses res
   await assert.rejects(f.scanner.scan({ ...request, allowNetwork: true }), { code: 'FORBIDDEN' });
   assert.equal(calls, 1);
 });
+
+test('inventory stops and withholds results when access is revoked mid-scan', async t => {
+  const f = await setup(t, async () => { throw Error('unexpected'); });
+  await assert.rejects(f.scanner.inventory(request, { onProgress(event) {
+    if (event.completed === 1) f.setPrincipal(denied);
+  } }), { code: 'FORBIDDEN' });
+});

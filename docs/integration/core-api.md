@@ -247,3 +247,5 @@ Disabled durable rules can be explicitly reactivated without restarting: `resume
 Desktop health selection changes are serialized, so overlapping selections stop the previous sampler before starting its replacement; shutdown closes selection immediately and waits for the current sampler to settle. A sampler that ignores abort can still delay shutdown.
 
 OSV scans recheck the initiating identity's current `security.read` permission immediately before every network batch and after each response. Revocation stops later pages and suppresses the result, but cannot retract coordinates already sent in an in-flight request.
+
+Local security inventory rechecks current `security.read` permission before each JAR and before returning results; a revocation during an individual read is detected at the next checkpoint.

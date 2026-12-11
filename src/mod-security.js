@@ -194,6 +194,9 @@ export function createModSecurityScanner({ resolveServerRoot, resolvePrincipal, 
     emit('inventory', 0, jars.length);
     for (const [index, entry] of jars.entries()) {
       cancelled(signal);
+      try { current = await resolvePrincipal(principal.id); } catch { throw failure('FORBIDDEN', 'Authorization unavailable'); }
+      if (!current || current.id !== principal.id) throw failure('FORBIDDEN', 'Authorization unavailable');
+      requirePermission(current, 'security.read', serverId);
       const file = path.join(mods, entry.name);
       try {
         const st = await fs.lstat(file);
@@ -209,6 +212,10 @@ export function createModSecurityScanner({ resolveServerRoot, resolvePrincipal, 
       }
       emit('inventory', index + 1, jars.length);
     }
+    try { current = await resolvePrincipal(principal.id); } catch { throw failure('FORBIDDEN', 'Authorization unavailable'); }
+    if (!current || current.id !== principal.id) throw failure('FORBIDDEN', 'Authorization unavailable');
+    requirePermission(current, 'security.read', serverId);
+    cancelled(signal);
     return { files, coordinates: [...unique.values()], coverage: 'partial', limitations: ['MAVEN_METADATA_ONLY', 'NESTED_JAR_SCAN_BOUNDED', 'NO_MALWARE_DETECTION'] };
   }
   return {
