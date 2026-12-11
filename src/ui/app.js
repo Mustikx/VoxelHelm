@@ -2327,8 +2327,8 @@ export function initApp(options = {}) {
     const selected = currentFolderPath, label = $('accessLabel').value.trim(), role = $('accessRole').value, hours = Number($('accessHours').value);
     if (!selected || !label || !['viewer', 'operator', 'administrator'].includes(role) || !Number.isInteger(hours) || hours < 1 || hours > 8760) { accessResults.textContent = t('accessInvalid'); return; }
     const context = await api('access-context');
-    if (!context.serverId || selected !== currentFolderPath) return;
-    if (!(await askConfirm(t('accessConfirm'), `${label} · ${role} · ${hours} h\n${selected}\n${context.serverId}`, role === 'administrator'))) return;
+    if (!context.serverId || !context.selected || selected !== currentFolderPath) return;
+    if (!(await askConfirm(t('accessConfirm'), `${label} · ${role} · ${hours} h\n${context.selected}\n${context.serverId}`, role === 'administrator'))) return;
     if (selected !== currentFolderPath) return;
     accessSecret.value = '';
     const credential = await api('access-credential-create', { label, grants: [{ role, serverId: context.serverId }], ttlSeconds: hours * 3600 });

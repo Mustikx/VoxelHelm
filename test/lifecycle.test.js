@@ -824,6 +824,7 @@ test('scoped desktop credentials enforce server permissions, expiry boundary and
     const response = await fetch(url.origin + '/api', { method: 'POST', headers: { origin: url.origin, 'x-vh-token': token, 'content-type': 'application/json', ...extra }, body: JSON.stringify({ action, data }) });
     return { status: response.status, body: response.status === 403 ? null : await response.json() };
   };
+  assert.equal('selected' in (await delegated('access-context')).body.result, false);
   const status = await delegated('status');
   assert.equal(status.status, 200);
   assert.deepEqual((await delegated('benchmark-list')).body.result, []);

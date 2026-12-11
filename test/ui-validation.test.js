@@ -743,7 +743,7 @@ test('machine enrollment confirms reviewed SSH identity and host-key fingerprint
 test('credential controls issue only after confirmation and show the token once', async t => {
   const issued = [];
   const { byId } = createDomHarness(t, async (action, data) => {
-    if (action === 'access-context') return { result: { serverId: 'server-one' } };
+    if (action === 'access-context') return { result: { serverId: 'server-one', selected: 'C:\\server-one' } };
     if (action === 'access-credential-create') { issued.push(data); return { result: { token: 'one-time-secret' } }; }
     if (action === 'properties-read') return { result: { exists: true, entries: [] } };
     if (action === 'property-history') return { result: [] };
@@ -780,7 +780,7 @@ test('status restores selected-server context after a desktop reload', async t =
   const issued = [];
   const { byId } = createDomHarness(t, async (action, data) => {
     if (action === 'status') return { result: { selected: 'C:\\restored-server', running: false, serverState: 'stopped', lines: [], usage: { cpu: 0, ram: 0 }, processUsage: null, tickMetrics: null, backupSchedule: null, appMemory: 0 } };
-    if (action === 'access-context') return { result: { serverId: 'restored-id' } };
+    if (action === 'access-context') return { result: { serverId: 'restored-id', selected: 'C:\\restored-server' } };
     if (action === 'access-credential-create') { issued.push(data); return { result: { token: 'secret' } }; }
     return { result: {} };
   });
@@ -797,7 +797,7 @@ test('late status cannot overwrite a newer explicit server selection', async t =
   const started = new Promise(resolve => { entered = resolve; });
   const { byId } = createDomHarness(t, async action => {
     if (action === 'status') { entered(); return new Promise(resolve => { finishStatus = resolve; }); }
-    if (action === 'access-context') return { result: { serverId: 'new-server-id' } };
+    if (action === 'access-context') return { result: { serverId: 'new-server-id', selected: 'C:\\new-server' } };
     if (action === 'properties-read') return { result: { exists: true, entries: [] } };
     if (action === 'property-history') return { result: [] };
     return { result: { ok: true } };

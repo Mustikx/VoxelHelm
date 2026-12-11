@@ -415,7 +415,7 @@ async function apiImpl(action, data, access) {
       appMemory: process.memoryUsage().rss,
     };
   }
-  if (action === 'access-context') return { serverId: desktopServerId(selected) };
+  if (action === 'access-context') return { serverId: desktopServerId(selected), ...(access?.owner ? { selected } : {}) };
   if (action === 'health-history') {
     const actor = access?.owner ? undefined : access?.resolvePrincipal();
     if (!access?.owner && !actor) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
