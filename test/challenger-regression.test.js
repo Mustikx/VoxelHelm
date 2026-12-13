@@ -205,6 +205,15 @@ async function pollStatus(call, pred, timeoutMs = 8000) {
   throw Error('pollStatus timeout: ' + JSON.stringify(last));
 }
 
+async function waitFor(pred, label = 'condition', timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await pred()) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw Error('waitFor timeout: ' + label);
+}
+
 function createMockElement(id = '', tagName = 'div') {
   const listeners = new Map();
   const attrs = new Map();
@@ -454,7 +463,12 @@ test('Live E2E: real ui/app.js wired to live desktop.js HTTP backend for propert
   // 1. Select server folder via UI -> live desktop.js properties-read + schema
   byId.get('folder').value = srvDir;
   byId.get('select').click();
-  await new Promise((r) => setTimeout(r, 450));
+  await waitFor(
+    () =>
+      byId.get('selectedName').textContent === 'ServerLive' &&
+      uiApp.getActivePropertySchema()?.booleanKeys?.has('pvp'),
+    'select server UI update'
+  );
   assert.equal(byId.get('selectedName').textContent, 'ServerLive');
   assert.equal(uiApp.getActivePropertySchema().booleanKeys.has('pvp'), true);
 
@@ -464,7 +478,7 @@ test('Live E2E: real ui/app.js wired to live desktop.js HTTP backend for propert
   byId.get('propControlNum').value = '99999';
   byId.get('propControlNum').dispatch('input');
   byId.get('propertySave').click();
-  await new Promise((r) => setTimeout(r, 30));
+  await waitFor(() => /outside supported range/.test(byId.get('notice').textContent), 'invalid port notice');
   assert.match(byId.get('notice').textContent, /outside supported range/);
 
   byId.get('propertyKey').value = 'custom.mod.flag';
@@ -474,16 +488,19 @@ test('Live E2E: real ui/app.js wired to live desktop.js HTTP backend for propert
   assert.equal(byId.get('propControlBool').hidden, true);
   byId.get('propertyValue').value = 'false';
   byId.get('propertySave').click();
-  await new Promise((r) => setTimeout(r, 20));
+  await waitFor(() => byId.get('confirmDialog').open === true, 'confirm property dialog');
   byId.get('confirmOk').click();
-  await new Promise((r) => setTimeout(r, 300));
+  await waitFor(
+    async () => /custom\.mod\.flag=false/.test(await fs.readFile(path.join(srvDir, 'server.properties'), 'utf8')),
+    'property saved'
+  );
   assert.match(await fs.readFile(path.join(srvDir, 'server.properties'), 'utf8'), /custom\.mod\.flag=false/);
 
   // 3. Backup, verify, list, and legacy restore gating through live desktop.js
   const snapPath = path.join(bakRoot, 'live-snap');
   byId.get('destination').value = snapPath;
   byId.get('backup').click();
-  await new Promise((r) => setTimeout(r, 400));
+  await waitFor(() => /live-snap/.test(byId.get('notice').textContent), 'backup notice');
   assert.match(byId.get('notice').textContent, /live-snap/);
 
   const legacySnap = path.join(bakRoot, 'legacy-snap');
@@ -491,7 +508,12 @@ test('Live E2E: real ui/app.js wired to live desktop.js HTTP backend for propert
   await fs.writeFile(path.join(legacySnap, 'world', 'level.dat'), 'old-data');
   byId.get('scheduleDestination').value = bakRoot;
   byId.get('backupListRefresh').click();
-  await new Promise((r) => setTimeout(r, 250));
+  await waitFor(
+    () =>
+      /legacy-snap/.test(byId.get('backupList').textContent) &&
+      /live-snap/.test(byId.get('backupList').textContent),
+    'backup list refresh'
+  );
   assert.match(byId.get('backupList').textContent, /legacy-snap/);
   assert.match(byId.get('backupList').textContent, /live-snap/);
 
@@ -499,18 +521,18 @@ test('Live E2E: real ui/app.js wired to live desktop.js HTTP backend for propert
   byId.get('source').value = legacySnap;
   byId.get('destination').value = restoreBlocked;
   byId.get('restore').click();
-  await new Promise((r) => setTimeout(r, 150));
+  await waitFor(() => byId.get('confirmDialog').open === true, 'restore confirm dialog');
   assert.equal(byId.get('confirmDialog').open, true);
   byId.get('confirmCancel').click();
-  await new Promise((r) => setTimeout(r, 50));
+  await waitFor(() => byId.get('confirmDialog').open === false, 'restore cancel closed');
   await assert.rejects(fs.lstat(restoreBlocked), { code: 'ENOENT' });
 
   const restoreAllowed = path.join(dir, 'restore-allowed');
   byId.get('destination').value = restoreAllowed;
   byId.get('restore').click();
-  await new Promise((r) => setTimeout(r, 150));
+  await waitFor(() => byId.get('confirmDialog').open === true, 'restore confirm dialog 2');
   byId.get('confirmOk').click();
-  await new Promise((r) => setTimeout(r, 300));
+  await waitFor(() => byId.get('backupWarnings').hidden === false, 'restore warnings visible');
   assert.equal(await fs.readFile(path.join(restoreAllowed, 'world', 'level.dat'), 'utf8'), 'old-data');
   assert.equal(byId.get('backupWarnings').hidden, false);
 
