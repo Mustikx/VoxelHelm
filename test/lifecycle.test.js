@@ -200,7 +200,8 @@ async function startDesktop(t, env = {}) {
     return { status: r.status, body: await r.json() };
   };
 
-  return { proc, url, call };
+  const getOutput = () => output;
+  return { proc, url, call, getOutput };
 }
 
 async function pollStatus(call, predicate, timeoutMs = 8000) {
@@ -400,7 +401,7 @@ test('desktop lifecycle: bad JAVA_HOME, corrupt/dir JAR, duplicate start, busy p
   // 2. Main lifecycle desktop with valid mock JAVA_HOME
   const homeDir = path.join(dir, 'home-valid');
   await fs.mkdir(homeDir);
-  const { call } = await startDesktop(t, { USERPROFILE: homeDir, HOME: homeDir, JAVA_HOME: javaHome });
+  const { call, getOutput } = await startDesktop(t, { USERPROFILE: homeDir, HOME: homeDir, JAVA_HOME: javaHome });
   assert.equal((await call('select', { path: serverDir })).status, 200);
 
   // Non-regular JAR (directory) & missing JAR
@@ -524,7 +525,7 @@ test('desktop lifecycle: bad JAVA_HOME, corrupt/dir JAR, duplicate start, busy p
     if (autoEvent) break;
     await new Promise(resolve => setTimeout(resolve, 30));
   } while (Date.now() < autoDeadline);
-  assert.ok(autoEvent, `clean stop should trigger the configured backup (events=${JSON.stringify(lastEvents)})`);
+  assert.ok(autoEvent, `clean stop should trigger the configured backup (events=${JSON.stringify(lastEvents)}, output=${JSON.stringify(getOutput().slice(-1500))})`);
   assert.equal((await call('backup-verify', { source: autoEvent.path })).body.result.verified, true);
   assert.equal((await call('automation-rule-remove', { ruleId: automatic.body.result.id, confirmed: true })).status, 200);
 

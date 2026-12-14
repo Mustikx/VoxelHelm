@@ -8,8 +8,10 @@ const distanceKeys = ['simulation-distance', 'view-distance'];
 
 export function readTuningHardware() {
   const threads = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
-  const total = os.totalmem(), limit = typeof process.constrainedMemory === 'function' ? process.constrainedMemory() : 0;
-  if (!Number.isSafeInteger(threads) || threads < 1 || !Number.isSafeInteger(total) || total < 1 || !Number.isSafeInteger(limit) || limit < 0) return null;
+  const total = os.totalmem();
+  const rawLimit = typeof process.constrainedMemory === 'function' ? process.constrainedMemory() : 0;
+  const limit = Number.isSafeInteger(rawLimit) && rawLimit > 0 ? rawLimit : 0;
+  if (!Number.isSafeInteger(threads) || threads < 1 || !Number.isSafeInteger(total) || total < 1) return null;
   return { logicalCpus: threads, memoryMiB: Math.floor(Math.min(total, limit || total) / (1024 * 1024)) };
 }
 

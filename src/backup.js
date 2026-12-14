@@ -82,21 +82,21 @@ async function scanTree(rootDir, { rejectRootManifest = false } = {}) {
       const childAbs = path.join(absDir, ent.name);
 
       if (ent.isSymbolicLink()) {
-        throw Error('Symlinks are not supported: ' + childAbs);
+        throw makeError('Symlinks are not supported: ' + childAbs, 'SYMLINK_UNSUPPORTED');
       }
 
       const st = await fs.lstat(childAbs);
       if (st.isSymbolicLink()) {
-        throw Error('Symlinks are not supported: ' + childAbs);
+        throw makeError('Symlinks are not supported: ' + childAbs, 'SYMLINK_UNSUPPORTED');
       }
 
       if (!relPosix && ent.name.toLowerCase() === BACKUP_MANIFEST_FILE && rejectRootManifest) {
-        throw Error('Source directory cannot already contain ' + BACKUP_MANIFEST_FILE);
+        throw makeError('Source directory cannot already contain ' + BACKUP_MANIFEST_FILE, 'UNEXPECTED_MANIFEST');
       }
 
       const lower = childPosix.toLowerCase();
       if (seenLower.has(lower)) {
-        throw Error('Backup verification failed: case-insensitive path collision at ' + childPosix);
+        throw makeError('Backup verification failed: case-insensitive path collision at ' + childPosix, 'CASE_COLLISION');
       }
       seenLower.add(lower);
 
@@ -110,7 +110,7 @@ async function scanTree(rootDir, { rejectRootManifest = false } = {}) {
         totalBytes += BigInt(st.size);
         files.set(childPosix, { path: childPosix, absPath: childAbs, size: st.size });
       } else {
-        throw Error('Special files are not supported: ' + childAbs);
+        throw makeError('Special files are not supported: ' + childAbs, 'UNSUPPORTED_FILE');
       }
     }
   }
@@ -391,27 +391,27 @@ export async function backup(source, destination, options = {}) {
   const src = await fs.realpath(source);
 
   if (typeof destination !== 'string' || !destination) {
-    throw Error('Enter an absolute new destination path');
+    throw makeError('Enter an absolute new destination path', 'INVALID_DESTINATION');
   }
   const dest = path.resolve(destination);
   const destBase = path.basename(dest);
   if (!destBase || destBase === '.' || destBase === '..' || destBase === BACKUP_MANIFEST_FILE) {
-    throw Error('Invalid backup destination name');
+    throw makeError('Invalid backup destination name', 'INVALID_DESTINATION');
   }
 
   const parentRaw = path.dirname(dest);
   const parentStat = await fs.lstat(parentRaw);
   if (!parentStat.isDirectory() && !parentStat.isSymbolicLink()) {
-    throw Error('Not a directory');
+    throw makeError('Not a directory', 'INVALID_DESTINATION');
   }
   const parent = await fs.realpath(parentRaw);
   if (!(await fs.stat(parent)).isDirectory()) {
-    throw Error('Not a directory');
+    throw makeError('Not a directory', 'INVALID_DESTINATION');
   }
 
   const actual = path.join(parent, destBase);
   if (isInsideOrEqual(src, actual)) {
-    throw Error('Backup destination must be outside the source');
+    throw makeError('Backup destination must be outside the source', 'INVALID_DESTINATION');
   }
   await assertDestinationAvailable(actual);
 

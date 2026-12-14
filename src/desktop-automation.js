@@ -90,6 +90,9 @@ export async function openDesktopAutomation({ stateDir, stateRoot, selectedServe
             hooks: { onStageCreated: check, beforeCopyEntry: check, beforeVerify: check, beforeWriteManifest: check, beforePromote: check },
           });
           record({ type: 'backup.created', serverId: requested, path: result });
+        } catch (err) {
+          if (!err?.code) console.error('Automation backup.create unexpected error:', err?.message || String(err));
+          throw err;
         } finally { try { await lock?.release(); } finally { release(); } }
       },
     },
