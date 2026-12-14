@@ -49,12 +49,47 @@ import { inspectServer } from './inspect.js';
 import { migrateLegacyData } from './migration.js';
 import { createExperienceRouter } from './experience-api.js';
 import { withServerOperationLock } from './operation-lock.js';
+import { resolveStateRoot, parseDesktopRuntimeArgs } from './state-root.js';
+import { openServerRegistry } from './server-registry.js';
+
+const runtimeOpts = parseDesktopRuntimeArgs();
+const appVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const token = randomBytes(24).toString('hex');
 const tokenBuffer = Buffer.from(token, 'utf8');
 let bootstrapCode = null;
 let bootstrapExpiresAt = 0;
+
+const authFailures = new Map();
+const MAX_AUTH_BUCKETS = 1024;
+const AUTH_WINDOW_MS = 60_000;
+const AUTH_MAX_FAILURES = 10;
+
+function checkAuthRateLimit(bucketKey) {
+  const now = Date.now();
+  const entry = authFailures.get(bucketKey);
+  if (!entry) return false;
+  if (now - entry.windowStart > AUTH_WINDOW_MS) {
+    authFailures.delete(bucketKey);
+    return false;
+  }
+  return entry.count >= AUTH_MAX_FAILURES;
+}
+
+function recordAuthFailure(bucketKey) {
+  const now = Date.now();
+  const existing = authFailures.get(bucketKey);
+  if (existing && now - existing.windowStart <= AUTH_WINDOW_MS) {
+    existing.count += 1;
+    return;
+  }
+  if (authFailures.size >= MAX_AUTH_BUCKETS) {
+    const oldest = authFailures.keys().next().value;
+    if (oldest !== undefined) authFailures.delete(oldest);
+  }
+  authFailures.set(bucketKey, { count: 1, windowStart: now });
+}
 
 const stopTimeoutEnv = Number(process.env.VOXELHELM_STOP_TIMEOUT_MS);
 const DEFAULT_STOP_TIMEOUT_MS =
@@ -215,8 +250,49 @@ const desktopHealth = createDesktopHealth({ onTransition: event => {
   return { state, started, processUsage, tickMetrics: child ? spark.read() : null };
 } });
 const legacyRoot = path.join(os.homedir(), '.mineserver-toolkit');
-const stateRoot = path.join(os.homedir(), '.voxelhelm');
-const migrationReady = migrateLegacyData(legacyRoot, stateRoot).catch(() => ({ migrated: false }));
+const stateRoot = resolveStateRoot();
+const defaultStateRoot = path.resolve(path.join(os.homedir(), '.voxelhelm'));
+const migrationReady =
+  stateRoot === defaultStateRoot
+    ? migrateLegacyData(legacyRoot, stateRoot).catch(() => ({ migrated: false }))
+    : fs.mkdir(stateRoot, { recursive: true, mode: 0o700 }).then(() => ({ migrated: false })).catch(() => ({ migrated: false }));
+let autoRestartTimer = null;
+let metricsHistory = [];
+const MAX_METRICS_HISTORY = 120;
+
+function recordMetricSample(usage, processUsage, tickMetrics) {
+  const sample = {
+    ts: Date.now(),
+    cpu: usage?.cpu ?? 0,
+    ram: usage?.ram ?? 0,
+    procCpu: processUsage?.cpu ?? null,
+    procRss: processUsage?.memory ?? null,
+    tps: tickMetrics?.tps5s ?? tickMetrics?.tps1m ?? null,
+    mspt: tickMetrics?.msptMed10s ?? tickMetrics?.mspt95_10s ?? null,
+  };
+  metricsHistory.push(sample);
+  if (metricsHistory.length > MAX_METRICS_HISTORY) metricsHistory.shift();
+  return sample;
+}
+
+const registryReady = migrationReady
+  .then(() => openServerRegistry(stateRoot))
+  .then(async (registry) => {
+    const candidate = registry.getSelected();
+    if (!selected && candidate && path.isAbsolute(candidate)) {
+      try {
+        const st = await fs.lstat(candidate);
+        if (st.isDirectory() && !st.isSymbolicLink()) {
+          const real = await fs.realpath(candidate);
+          selected = real;
+          lastStartedJar = registry.getLastStartedJar();
+          await schedule.select(real).catch(() => {});
+          await desktopHealth.select(desktopServerId(real)).catch(() => {});
+        }
+      } catch {}
+    }
+    return registry;
+  });
 let trustedAccessStore = null;
 const accessReady = migrationReady.then(() => openCredentialStore(path.join(stateRoot, 'access'))).then(store => { trustedAccessStore = store; return { store }; }, () => ({ store: null }));
 const pluginService = createDesktopPluginService({ selectedServer: () => selected, resolvePrincipal: id => trustedAccessStore?.resolve(id) || null });
@@ -402,6 +478,25 @@ async function handleApiOrStaticRequest(req, res, { isRemote = false } = {}) {
         return;
       }
 
+      if (req.method === 'GET' && u.pathname === '/healthz') {
+        res.setHeader('Content-Type', 'application/json');
+        res.end(
+          JSON.stringify({
+            ok: true,
+            version: appVersion,
+            platform: process.platform,
+            arch: process.arch,
+            pid: process.pid,
+            uptimeSec: Math.floor(process.uptime()),
+            headless: runtimeOpts.headless,
+            selectedServer: Boolean(selected),
+            serverState: child ? serverState : serverState === 'crashed' ? 'crashed' : 'stopped',
+            remoteListening: Boolean(remoteServer),
+          })
+        );
+        return;
+      }
+
       if (req.method === 'GET' && u.pathname === '/' && u.searchParams.has('launch')) {
         const code = u.searchParams.get('launch') || '';
         const codeBuf = Buffer.from(code, 'utf8');
@@ -477,6 +572,22 @@ async function handleApiOrStaticRequest(req, res, { isRemote = false } = {}) {
     const originValid = isRemote
       ? (!req.headers.origin || expectedOrigins.includes(req.headers.origin))
       : req.headers.origin === expectedOrigins[0];
+
+    if (req.method === 'POST' && u.pathname === '/api') {
+      const authBucket = `${isRemote ? 'remote' : 'local'}:${req.socket?.remoteAddress || 'unknown'}`;
+      if (checkAuthRateLimit(authBucket)) {
+        res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '60' });
+        res.end(JSON.stringify({ error: 'Too many failed authentication attempts; try again later', code: 'RATE_LIMITED' }));
+        return;
+      }
+      if (!owner && !principal) {
+        if (headerToken !== undefined) recordAuthFailure(authBucket);
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+      authFailures.delete(authBucket);
+    }
 
     if (req.method !== 'POST' || u.pathname !== '/api' || (!owner && !principal) || !originValid) {
       res.writeHead(403);
@@ -768,7 +879,7 @@ let interfaceLanguage = 'tr';
 const remoteActions = ['remote-list', 'remote-upload', 'remote-download', 'remote-service'];
 
 async function apiImpl(action, data, access) {
-  await migrationReady;
+  await Promise.all([migrationReady, registryReady]);
   if (access && !access.owner) {
     const current = access.resolvePrincipal();
     if (!current) throw Object.assign(Error('Permission denied'), { code: 'FORBIDDEN' });
@@ -792,6 +903,7 @@ async function apiImpl(action, data, access) {
     await schedule.select(d);
     if (selected !== d) {
       spark.reset();
+      metricsHistory = [];
       lines = [];
       pending = '';
       started = null;
@@ -800,9 +912,21 @@ async function apiImpl(action, data, access) {
       lastFailureCode = null;
     }
     selected = d;
+    if (autoRestartTimer) {
+      clearTimeout(autoRestartTimer);
+      autoRestartTimer = null;
+    }
     await desktopHealth.select(desktopServerId(d));
+    const reg = await registryReady;
+    await reg.markSelected(d, { name: data.name, group: data.group });
     return result;
   }
+  if (action === 'server-registry-list') return (await registryReady).list();
+  if (action === 'server-registry-upsert') return (await registryReady).upsertServer(data || {});
+  if (action === 'server-registry-remove') return (await registryReady).removeServer(data?.path);
+  if (action === 'auto-restart-get') return (await registryReady).getPolicy();
+  if (action === 'auto-restart-configure') return (await registryReady).configureAutoRestart(data || {});
+  if (action === 'metrics-history') return { serverId: desktopServerId(selected), samples: metricsHistory.slice() };
   if (action === 'choose') return nativeChoose('directory');
   if (action === 'choose-file') return nativeChoose('file');
   if (action === 'properties-schema') return serializePropertySchema();
@@ -831,6 +955,8 @@ async function apiImpl(action, data, access) {
     const processUsage = child === processAtStart ? sampledUsage : null;
     const state = child ? serverState : serverState === 'crashed' ? 'crashed' : 'stopped';
     const tickMetrics = child ? spark.read() : null;
+    const usage = systemUsage();
+    recordMetricSample(usage, processUsage, tickMetrics);
     return {
       selected,
       running: !!child,
@@ -839,9 +965,10 @@ async function apiImpl(action, data, access) {
       lastFailureCode,
       started,
       lines: lines.slice(-250),
-      usage: systemUsage(),
+      usage,
       processUsage,
       tickMetrics,
+      metricsHistory: metricsHistory.slice(-60),
       health: assessServerHealth({ state, started, processUsage, tickMetrics }),
       backupSchedule: schedule.status(),
       backupDeferred: !!child && !!schedule.due(),
@@ -1047,6 +1174,11 @@ async function apiImpl(action, data, access) {
       }
       const jar = cleanName(data.jar);
       lastStartedJar = jar;
+      if (autoRestartTimer) {
+        clearTimeout(autoRestartTimer);
+        autoRestartTimer = null;
+      }
+      await registryReady.then((reg) => reg.setLastJar(jar)).catch(() => {});
     let jarStat;
     try {
       jarStat = await fs.lstat(path.join(selected, jar));
@@ -1191,6 +1323,31 @@ async function apiImpl(action, data, access) {
             append('Unexpected server exit.\n');
             serverState = 'crashed';
             lastFailureCode = corruptJarDetected ? 'corrupt-jar' : 'unexpected-exit';
+            if (!corruptJarDetected && lastStartedJar) {
+              const crashedServer = selected;
+              const crashedJar = lastStartedJar;
+              void registryReady
+                .then((reg) => reg.recordCrash())
+                .then((decision) => {
+                  if (!decision.shouldRestart || selected !== crashedServer || child || serverState !== 'crashed') {
+                    if (decision.reason === 'crash-loop-limit') {
+                      append(`Auto-restart paused: crash limit (${decision.recentCrashes}) exceeded within policy window.\n`);
+                    }
+                    return;
+                  }
+                  append(`Auto-restart scheduled in ${decision.delayMs} ms (crash ${decision.recentCrashes}/${decision.maxRestarts}).\n`);
+                  if (autoRestartTimer) clearTimeout(autoRestartTimer);
+                  autoRestartTimer = setTimeout(() => {
+                    autoRestartTimer = null;
+                    if (selected !== crashedServer || child || serverState !== 'crashed') return;
+                    void apiImpl('start', { jar: crashedJar }).catch((err) => {
+                      append(`Auto-restart failed: ${err.message}\n`);
+                    });
+                  }, decision.delayMs);
+                  autoRestartTimer.unref();
+                })
+                .catch(() => {});
+            }
           } else {
             serverState = 'stopped';
             lastFailureCode = null;
@@ -1393,6 +1550,9 @@ async function api(action, data, access) {
   ].includes(action);
   const exclusive = (!access.owner && !selfManagedMutation) || [
     'select',
+    'server-registry-upsert',
+    'server-registry-remove',
+    'auto-restart-configure',
     'start',
     'restart',
     'stop',
@@ -1467,7 +1627,11 @@ export const hasRunningServer = () =>
   !!child || serverState === 'starting' || serverState === 'running' || serverState === 'stopping' || mutationInProgress;
 export const getInterfaceLanguage = () => interfaceLanguage;
 export async function shutdownManagedServer({ timeoutMs = 5000 } = {}) {
-  await Promise.all([labService.shutdown(), backupJobs.shutdown(), securityJobs.shutdown(), automationReady.then(({ service }) => service?.shutdown()), machinesReady.then(({ service }) => service?.close()), benchmarkReady.then(({ service }) => service?.close())]);
+  if (autoRestartTimer) {
+    clearTimeout(autoRestartTimer);
+    autoRestartTimer = null;
+  }
+  await Promise.all([registryReady.then((reg) => reg.flush()), labService.shutdown(), backupJobs.shutdown(), securityJobs.shutdown(), automationReady.then(({ service }) => service?.shutdown()), machinesReady.then(({ service }) => service?.close()), benchmarkReady.then(({ service }) => service?.close())]);
   clearStopTimer();
   const proc = child;
   if (!proc) {
@@ -1530,10 +1694,24 @@ export { token };
 
 export const server = http.createServer((req, res) => handleApiOrStaticRequest(req, res, { isRemote: false }));
 
-server.listen(0, '127.0.0.1', () => {
+server.listen(runtimeOpts.port, runtimeOpts.host, () => {
   if (process.versions.electron) return;
   const port = server.address().port;
-  if (process.argv.includes('--open')) {
+  if (runtimeOpts.headless) {
+    const fullUrl = `http://127.0.0.1:${port}/#${token}`;
+    const urlFile = path.join(stateRoot, 'headless-url.txt');
+    void fs
+      .mkdir(stateRoot, { recursive: true, mode: 0o700 })
+      .then(() => fs.writeFile(urlFile, fullUrl + '\n', { mode: 0o600 }))
+      .catch(() => {});
+    if (runtimeOpts.noTokenLog) {
+      console.log(`VoxelHelm headless: http://127.0.0.1:${port}/ (session URL written to ${urlFile})`);
+    } else {
+      console.log('VoxelHelm headless: ' + fullUrl);
+    }
+    return;
+  }
+  if (runtimeOpts.openBrowser || process.argv.includes('--open')) {
     bootstrapCode = randomBytes(16).toString('hex');
     bootstrapExpiresAt = Date.now() + 30_000;
     const launchUrl = `http://127.0.0.1:${port}/?launch=${bootstrapCode}`;
@@ -1552,7 +1730,12 @@ server.listen(0, '127.0.0.1', () => {
 });
 
 server.once('close', () => {
+  if (autoRestartTimer) {
+    clearTimeout(autoRestartTimer);
+    autoRestartTimer = null;
+  }
   clearInterval(scheduleTimer);
+  void registryReady.then((reg) => reg.flush()).catch(() => {});
   if (remoteServer) {
     remoteServer.close(() => {});
     remoteServer = null;

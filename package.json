@@ -17,11 +17,12 @@
     "start": "node src/cli.js",
     "desktop": "electron .",
     "desktop:web": "node src/desktop.js --open",
+    "headless": "node src/desktop.js --headless",
     "dist": "electron-builder --win nsis portable --x64 --publish never",
     "dist:win:arm64": "electron-builder --win nsis portable --arm64 --publish never",
-    "dist:linux": "electron-builder --linux AppImage tar.gz --x64 --arm64 --publish never",
-    "dist:linux:x64": "electron-builder --linux AppImage tar.gz --x64 --publish never",
-    "dist:linux:arm64": "electron-builder --linux AppImage tar.gz --arm64 --publish never"
+    "dist:linux": "electron-builder --linux AppImage deb rpm tar.gz --x64 --arm64 --publish never",
+    "dist:linux:x64": "electron-builder --linux AppImage deb rpm tar.gz --x64 --publish never",
+    "dist:linux:arm64": "electron-builder --linux AppImage deb rpm tar.gz --arm64 --publish never"
   },
   "license": "MIT",
   "devDependencies": {
@@ -74,9 +75,24 @@
       "icon": "build/icon.png",
       "category": "Utility",
       "maintainer": "VoxelHelm Maintainers",
+      "synopsis": "Local and headless Minecraft Java server manager",
       "target": [
         {
           "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "rpm",
           "arch": [
             "x64",
             "arm64"
@@ -91,6 +107,20 @@
         }
       ],
       "artifactName": "${productName}-v${version}-Linux-${arch}.${ext}"
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libsecret-1-0"
+      ]
+    },
+    "rpm": {
+      "packageCategory": "Applications/System"
     },
     "compression": "store"
   },

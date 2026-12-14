@@ -143,7 +143,23 @@ function parseTarNumber(buf, start, end) {
     return Number(val);
   }
   const str = readTarString(buf, start, end).trim();
-  return str ? parseInt(str, 8) : 0;
+  if (!str) return 0;
+  if (!/^[0-7]+$/.test(str)) throw Error('Invalid tar header field');
+  return parseInt(str, 8);
+}
+
+function verifyTarChecksum(header) {
+  const recorded = parseTarNumber(header, 148, 156);
+  let unsignedSum = 0;
+  let signedSum = 0;
+  for (let i = 0; i < 512; i++) {
+    const byte = i >= 148 && i < 156 ? 0x20 : header[i];
+    unsignedSum += byte;
+    signedSum += byte < 128 ? byte : byte - 256;
+  }
+  if (recorded !== unsignedSum && recorded !== signedSum) {
+    throw Error('Invalid tar header checksum');
+  }
 }
 
 function parsePaxHeaders(buf) {
@@ -151,9 +167,13 @@ function parsePaxHeaders(buf) {
   let offset = 0;
   while (offset < buf.length) {
     const space = buf.indexOf(0x20, offset);
-    if (space <= offset) break;
-    const len = parseInt(buf.subarray(offset, space).toString('utf8'), 10);
-    if (!Number.isInteger(len) || len <= 0 || offset + len > buf.length) break;
+    if (space <= offset) throw Error('Malformed PAX header record');
+    const lenStr = buf.subarray(offset, space).toString('utf8');
+    if (!/^\d+$/.test(lenStr)) throw Error('Invalid PAX header length');
+    const len = Number(lenStr);
+    if (!Number.isInteger(len) || len < 3 || offset + len > buf.length || buf[offset + len - 1] !== 0x0a) {
+      throw Error('Truncated or malformed PAX header');
+    }
     const record = buf.subarray(space + 1, offset + len - 1).toString('utf8');
     const eq = record.indexOf('=');
     if (eq > 0) records[record.slice(0, eq)] = record.slice(eq + 1);
@@ -162,25 +182,38 @@ function parsePaxHeaders(buf) {
   return records;
 }
 
-/** Extracts a POSIX/USTAR .tar.gz archive while rejecting traversal, links, and oversized payloads. */
+/** Extracts a POSIX/USTAR .tar.gz archive while rejecting traversal, links, checksum errors, collisions, and oversized payloads. */
 export async function extractTarGzSafely(tgzPath, destDir, { maxBytes = 768 * 1024 * 1024, maxEntries = 20_000 } = {}) {
   await fs.mkdir(destDir, { recursive: true });
   const resolvedDest = path.resolve(destDir);
-  const tarBuf = await gunzipAsync(await fs.readFile(tgzPath), { maxOutputLength: maxBytes });
+  let tarBuf;
+  try {
+    tarBuf = await gunzipAsync(await fs.readFile(tgzPath), { maxOutputLength: maxBytes });
+  } catch (err) {
+    if (err?.code === 'ERR_BUFFER_TOO_LARGE' || /maxOutputLength/i.test(String(err?.message || ''))) {
+      throw Error('Tar archive exceeds maximum extracted byte limit');
+    }
+    throw err;
+  }
 
   let offset = 0;
   let totalWritten = 0;
   let entryCount = 0;
   let nextPax = null;
   let nextLongName = null;
+  const seenFiles = new Set();
+  const seenDirs = new Set();
 
   while (offset + 512 <= tarBuf.length) {
     const header = tarBuf.subarray(offset, offset + 512);
     offset += 512;
     if (header.every((b) => b === 0)) break;
+    verifyTarChecksum(header);
 
     const rawSize = parseTarNumber(header, 124, 136);
-    if (!Number.isFinite(rawSize) || rawSize < 0) throw Error('Invalid tar entry size');
+    if (!Number.isSafeInteger(rawSize) || rawSize < 0 || rawSize > maxBytes) {
+      throw Error('Invalid tar entry size');
+    }
     const blocks = Math.ceil(rawSize / 512) * 512;
     if (offset + blocks > tarBuf.length) throw Error('Truncated tar archive entry');
 
@@ -190,11 +223,13 @@ export async function extractTarGzSafely(tgzPath, destDir, { maxBytes = 768 * 10
     const typeByte = header[156];
     const typeFlag = typeByte === 0 ? '0' : String.fromCharCode(typeByte);
     if (typeFlag === 'x') {
+      if (rawSize > 1024 * 1024) throw Error('PAX header exceeds size bound');
       nextPax = parsePaxHeaders(payload);
       continue;
     }
     if (typeFlag === 'g') continue;
     if (typeFlag === 'L') {
+      if (rawSize > 4096) throw Error('GNU LongName header exceeds length bound');
       nextLongName = payload.toString('utf8').replace(/\0+$/, '');
       continue;
     }
@@ -203,9 +238,12 @@ export async function extractTarGzSafely(tgzPath, destDir, { maxBytes = 768 * 10
     const shortName = readTarString(header, 0, 100);
     const headerName = prefix ? `${prefix}/${shortName}` : shortName;
     const rawName = (nextPax?.path ?? nextLongName ?? headerName).replace(/^\.\//, '');
-    const entrySize = nextPax?.size ? Number(nextPax.size) : rawSize;
+    const entrySize = nextPax?.size !== undefined ? Number(nextPax.size) : rawSize;
     nextPax = null;
     nextLongName = null;
+    if (!Number.isSafeInteger(entrySize) || entrySize < 0 || entrySize > maxBytes) {
+      throw Error('Tar entry declared size exceeds safe bounds');
+    }
 
     entryCount += 1;
     if (entryCount > maxEntries) throw Error('Tar archive exceeds maximum entry limit');
@@ -216,7 +254,7 @@ export async function extractTarGzSafely(tgzPath, destDir, { maxBytes = 768 * 10
     if (path.isAbsolute(rawName) || rawName.includes('\\') || segments.some((s) => s === '..' || /^[A-Za-z]:$/.test(s))) {
       throw Error(`Unsafe archive entry: ${rawName}`);
     }
-    if (['1', '2', '3', '4', '6'].includes(typeFlag)) {
+    if (['1', '2', '3', '4', '6', 'K'].includes(typeFlag)) {
       throw Error(`Unsupported link or device entry in Java archive: ${rawName}`);
     }
 
@@ -224,17 +262,25 @@ export async function extractTarGzSafely(tgzPath, destDir, { maxBytes = 768 * 10
     if (!target.startsWith(resolvedDest + path.sep) && target !== resolvedDest) {
       throw Error(`Path traversal in Java archive: ${rawName}`);
     }
+    const lowerKey = normalized.toLowerCase();
 
     if (typeFlag === '5') {
+      if (seenFiles.has(lowerKey)) throw Error(`Duplicate or colliding entry in Java archive: ${rawName}`);
+      seenDirs.add(lowerKey);
       await fs.mkdir(target, { recursive: true });
       continue;
     }
     if (typeFlag !== '0') continue;
 
-    totalWritten += entrySize;
+    if (seenFiles.has(lowerKey) || seenDirs.has(lowerKey)) {
+      throw Error(`Duplicate or colliding entry in Java archive: ${rawName}`);
+    }
+    seenFiles.add(lowerKey);
+
+    totalWritten += Math.max(entrySize, rawSize);
     if (totalWritten > maxBytes) throw Error('Tar archive exceeds maximum extracted byte limit');
     await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, payload);
+    await fs.writeFile(target, payload, { flag: 'wx' });
     if (process.platform !== 'win32') {
       const mode = parseTarNumber(header, 100, 108) & 0o777;
       await fs.chmod(target, mode ? (mode & 0o755) : 0o644);

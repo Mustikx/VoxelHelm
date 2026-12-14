@@ -1,0 +1,32 @@
+[Unit]
+Description=VoxelHelm Headless Minecraft Server Manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=voxelhelm
+Group=voxelhelm
+WorkingDirectory=/opt/voxelhelm
+Environment=NODE_ENV=production
+Environment=VOXELHELM_DATA_DIR=/var/lib/voxelhelm
+Environment=VOXELHELM_PORT=48721
+ExecStart=/usr/bin/node /opt/voxelhelm/src/desktop.js --headless --port=48721 --data-dir=/var/lib/voxelhelm
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=35
+KillSignal=SIGTERM
+
+# Least-privilege systemd hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/voxelhelm /opt/minecraft
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+MemoryAccounting=yes
+CPUAccounting=yes
+
+[Install]
+WantedBy=multi-user.target

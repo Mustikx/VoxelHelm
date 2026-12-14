@@ -1,0 +1,24 @@
+services:
+  voxelhelm:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: voxelhelm
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      # Localhost-only binding by default; expose via authenticated TLS reverse proxy if remote access is needed.
+      - "127.0.0.1:48721:48721"
+    environment:
+      VOXELHELM_DATA_DIR: /data
+      VOXELHELM_PORT: "48721"
+    volumes:
+      - voxelhelm_data:/data
+      - voxelhelm_servers:/servers
+    mem_limit: 2g
+    cpus: 2.0
+
+volumes:
+  voxelhelm_data:
+  voxelhelm_servers:

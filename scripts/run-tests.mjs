@@ -16,7 +16,13 @@ const files = readdirSync(testDir)
   .sort()
   .map((name) => path.join('test', name));
 
-const result = spawnSync(process.execPath, ['--test', ...files], {
+const rawConcurrency = Number(process.env.VOXELHELM_TEST_CONCURRENCY);
+const nodeArgs = ['--test'];
+if (Number.isInteger(rawConcurrency) && rawConcurrency >= 1 && rawConcurrency <= 16) {
+  nodeArgs.push(`--test-concurrency=${rawConcurrency}`);
+}
+
+const result = spawnSync(process.execPath, [...nodeArgs, ...files], {
   cwd: path.resolve(import.meta.dirname, '..'),
   stdio: 'inherit',
 });

@@ -107,6 +107,8 @@ test('package.json defines Linux (x64/arm64) and Windows (x64/arm64) packaging t
     pkg.build?.linux?.target?.map((t) => ({ target: t.target, arch: t.arch })),
     [
       { target: 'AppImage', arch: ['x64', 'arm64'] },
+      { target: 'deb', arch: ['x64', 'arm64'] },
+      { target: 'rpm', arch: ['x64', 'arm64'] },
       { target: 'tar.gz', arch: ['x64', 'arm64'] },
     ]
   );

@@ -1,0 +1,7 @@
+.git
+node_modules
+dist
+test
+docs/integration/v1.0.1-to-v1.0.2.diff
+*.tgz
+*.log
