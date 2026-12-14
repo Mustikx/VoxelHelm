@@ -1713,7 +1713,7 @@ export async function shutdownManagedServer({ timeoutMs = 5000 } = {}) {
     clearTimeout(autoRestartTimer);
     autoRestartTimer = null;
   }
-  await Promise.all([experienceRouter.shutdown(), registryReady.then((reg) => reg.flush()), labService.shutdown(), backupJobs.shutdown(), securityJobs.shutdown(), automationReady.then(({ service }) => service?.shutdown()), machinesReady.then(({ service }) => service?.close()), benchmarkReady.then(({ service }) => service?.close())]);
+  await Promise.allSettled([experienceRouter.shutdown(), registryReady.then((reg) => reg.flush()), labService.shutdown(), backupJobs.shutdown(), securityJobs.shutdown(), automationReady.then(({ service }) => service?.shutdown()), machinesReady.then(({ service }) => service?.close()), benchmarkReady.then(({ service }) => service?.close())]);
   clearStopTimer();
   const proc = child;
   if (!proc) {
@@ -1843,16 +1843,17 @@ let terminating = false;
 process.on('SIGTERM', () => {
   if (terminating) return;
   terminating = true;
+  const forceExit = setTimeout(() => process.exit(0), 2500);
+  forceExit.unref();
   Promise.resolve(shutdownManagedServer({ timeoutMs: 2000 }))
-    .then(() => {
+    .catch((error) => {
+      console.error(error?.message || String(error));
+    })
+    .finally(() => {
       remoteServer?.closeAllConnections?.();
       server.closeAllConnections?.();
       server.close(() => process.exit(0));
       setTimeout(() => process.exit(0), 500).unref();
-    })
-    .catch((error) => {
-      terminating = false;
-      console.error(error.message);
     });
 });
 process.on('SIGINT', () => {

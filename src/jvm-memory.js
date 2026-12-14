@@ -8,9 +8,14 @@ function validBytes(value) { return Number.isSafeInteger(value) && value >= 0; }
 
 /** A point-in-time reading; a JVM started later can see different available memory. */
 export function readHardwareMemory() {
-  const constrained = typeof process.constrainedMemory === 'function' ? process.constrainedMemory() : 0;
-  const available = typeof process.availableMemory === 'function' ? process.availableMemory() : null;
-  return { totalBytes: os.totalmem(), freeBytes: os.freemem(), constrainedBytes: constrained, availableBytes: available, measuredAt: Date.now() };
+  const totalBytes = os.totalmem();
+  const freeBytes = os.freemem();
+  const rawConstrained = typeof process.constrainedMemory === 'function' ? process.constrainedMemory() : 0;
+  // Unconstrained Linux cgroups v2 / libuv can report 0, undefined, or sentinel values > MAX_SAFE_INTEGER.
+  const constrained = Number.isSafeInteger(rawConstrained) && rawConstrained > 0 ? rawConstrained : 0;
+  const rawAvailable = typeof process.availableMemory === 'function' ? process.availableMemory() : null;
+  const available = rawAvailable !== null && Number.isSafeInteger(rawAvailable) && rawAvailable >= 0 ? rawAvailable : null;
+  return { totalBytes, freeBytes, constrainedBytes: constrained, availableBytes: available, measuredAt: Date.now() };
 }
 
 /** Advisory heap estimate, not a guarantee of capacity or a configuration change. */

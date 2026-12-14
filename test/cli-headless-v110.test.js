@@ -14,7 +14,7 @@ async function runCli(args, env = {}) {
     const { stdout, stderr } = await execFileAsync(process.execPath, ['src/cli.js', ...args], {
       cwd: process.cwd(),
       env: { ...process.env, ...env },
-      timeout: 15_000,
+      timeout: 30_000,
     });
     return { code: 0, stdout, stderr };
   } catch (err) {

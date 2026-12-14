@@ -14,6 +14,8 @@ export async function acquireServerLock(dir, stateRoot) {
     await fs.writeFile(lockPath, serialized, { flag: 'wx', mode: 0o600, flush: true });
   };
 
+  const serverLockedError = () => Object.assign(Error('Server folder is already locked by another VoxelHelm process'), { code: 'SERVER_LOCKED' });
+
   try {
     await tryAcquire();
   } catch (err) {
@@ -24,7 +26,7 @@ export async function acquireServerLock(dir, stateRoot) {
     try {
       recovery = await fs.open(recoveryPath, 'wx', 0o600);
     } catch (recoveryErr) {
-      if (recoveryErr.code === 'EEXIST') throw Error('Server folder is already locked by another VoxelHelm process');
+      if (recoveryErr.code === 'EEXIST') throw serverLockedError();
       throw recoveryErr;
     }
     try {
@@ -36,7 +38,7 @@ export async function acquireServerLock(dir, stateRoot) {
       }
       const pid = existing?.pid;
       if (!Number.isInteger(pid) || pid <= 0) {
-        throw Error('Server folder is already locked by another VoxelHelm process');
+        throw serverLockedError();
       }
       let alive = true;
       try {
@@ -45,25 +47,25 @@ export async function acquireServerLock(dir, stateRoot) {
         if (killErr.code === 'ESRCH') alive = false;
       }
       if (alive) {
-        throw Error('Server folder is already locked by another VoxelHelm process');
+        throw serverLockedError();
       }
       try {
         const verifyParsed = JSON.parse(await fs.readFile(lockPath, 'utf8'));
         if (verifyParsed?.pid !== existing.pid || verifyParsed?.startedAt !== existing.startedAt) {
-          throw Error('Server folder is already locked by another VoxelHelm process');
+          throw serverLockedError();
         }
         await fs.unlink(lockPath);
       } catch (unlinkErr) {
-        if (unlinkErr.message === 'Server folder is already locked by another VoxelHelm process') throw unlinkErr;
+        if (unlinkErr.code === 'SERVER_LOCKED') throw unlinkErr;
         if (unlinkErr.code !== 'ENOENT') {
-          throw Error('Server folder is already locked by another VoxelHelm process');
+          throw serverLockedError();
         }
       }
       try {
         await tryAcquire();
       } catch (retryErr) {
         if (retryErr.code === 'EEXIST') {
-          throw Error('Server folder is already locked by another VoxelHelm process');
+          throw serverLockedError();
         }
         throw retryErr;
       }

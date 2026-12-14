@@ -29,6 +29,7 @@ export function assertSafeFilename(name) {
     name.length > 255 ||
     name.includes('/') ||
     name.includes('\\') ||
+    /^[A-Za-z]:/.test(name) ||
     /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(name) ||
     name === '.' ||
     name === '..' ||

@@ -16,7 +16,7 @@ function jar(metadata) {
   return Buffer.concat([local,name,body,central,name,end]);
 }
 async function setup(t, fetcher) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vh-lab-desktop-'));
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'vh-lab-desktop-')));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const server = path.join(root, 'server'), stateRoot = path.join(root, 'state'), source = path.join(root, 'lib.jar');
   await Promise.all([fs.mkdir(server), fs.mkdir(stateRoot, { mode: 0o700 })]);

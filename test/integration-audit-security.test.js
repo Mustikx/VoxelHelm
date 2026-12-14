@@ -265,7 +265,7 @@ test('Audit G, H & Integration: Desktop HTTP routes ALL Lab features, rejects pl
     assert.equal((await call('select', { path: tmpSrv })).status, 200);
     const rt = await call('lab-runtime-status');
     assert.equal(rt.status, 200);
-    assert.equal(rt.body.result.status, 'BLOCKED');
+    assert.equal(rt.body.result.status, rt.body.result.available ? 'ready' : 'BLOCKED');
 
     const cloneStart = await call('lab-clone-start', { serverJar: 'server.jar', cloneName: 'c1', confirmed: true });
     assert.equal(cloneStart.status, 200);

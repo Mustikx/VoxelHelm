@@ -7,7 +7,7 @@ import path from 'node:path';
 import { openDesktopMachines } from '../src/desktop-machines.js';
 
 async function fixture(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vh-machines-desktop-'));
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'vh-machines-desktop-')));
   const server = path.join(root, 'server'), stateDir = path.join(root, 'machines');
   const knownHostsFile = path.join(root, 'known_hosts'), identityFile = path.join(root, 'identity');
   await fs.mkdir(server);

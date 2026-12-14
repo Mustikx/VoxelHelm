@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createDesktopDocker } from '../src/desktop-docker.js';
 
 async function setup(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vh-docker-desktop-'));
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'vh-docker-desktop-')));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const executable = path.join(root, process.platform === 'win32' ? 'docker.exe' : 'docker');
   await fs.writeFile(executable, 'controlled fixture', { mode: 0o700 });

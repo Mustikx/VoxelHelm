@@ -50,7 +50,7 @@ async function sha256File(filePath) {
 async function assertNonSymlinkDirectory(dirPath) {
   const st = await fs.lstat(dirPath);
   if (st.isSymbolicLink() || !st.isDirectory()) {
-    throw Error('Symlinks are not supported: ' + dirPath);
+    throw makeError('Symlinks are not supported: ' + dirPath, 'SYMLINK_UNSUPPORTED');
   }
   return st;
 }
@@ -199,7 +199,7 @@ export async function verifyCopy(source, destination) {
     }
   }
   if (a.size !== b.size || [...a].some(([name, hash]) => b.get(name) !== hash)) {
-    throw Error('Backup verification failed: contents differ');
+    throw makeError('Backup verification failed: contents differ', 'BACKUP_VERIFICATION_FAILED');
   }
   return {
     files: [...a.values()].filter((x) => x !== 'directory').length,
@@ -487,7 +487,7 @@ export async function backup(source, destination, options = {}) {
     return actual;
   } catch (error) {
     if (error.code === 'ENOSPC' || error.code === 'EEXIST') throw error;
-    throw makeError('Backup incomplete at ' + actual + ': ' + error.message, error.code);
+    throw makeError('Backup incomplete at ' + actual + ': ' + error.message, error.code || 'BACKUP_FAILED');
   } finally {
     if (!promoted) {
       await fs.rm(stage, { recursive: true, force: true }).catch(() => {});

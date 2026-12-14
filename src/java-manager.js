@@ -99,7 +99,7 @@ export async function discoverJavaInstallations({ stateRoot, env = process.env }
     }
   }
 
-  const found = [];
+  const realPaths = [];
   const seenReal = new Set();
   for (const candidate of candidates) {
     try {
@@ -107,13 +107,30 @@ export async function discoverJavaInstallations({ stateRoot, env = process.env }
       const norm = process.platform === 'win32' ? real.toLowerCase() : real;
       if (seenReal.has(norm)) continue;
       seenReal.add(norm);
-      const info = await probeJavaInstallation(real);
-      found.push({
-        ...info,
-        managed: Boolean(stateRoot && norm.startsWith((process.platform === 'win32' ? path.join(stateRoot, 'java').toLowerCase() : path.join(stateRoot, 'java')))),
-      });
+      realPaths.push({ real, norm });
     } catch {
       // Skip invalid/non-existent candidates
+    }
+  }
+
+  const managedPrefix = stateRoot
+    ? (process.platform === 'win32' ? path.join(stateRoot, 'java').toLowerCase() : path.join(stateRoot, 'java'))
+    : '';
+  const found = [];
+  const batchSize = 4;
+  for (let i = 0; i < realPaths.length; i += batchSize) {
+    const batch = realPaths.slice(i, i + batchSize);
+    const settled = await Promise.allSettled(
+      batch.map(async ({ real, norm }) => {
+        const info = await probeJavaInstallation(real);
+        return {
+          ...info,
+          managed: Boolean(managedPrefix && norm.startsWith(managedPrefix)),
+        };
+      })
+    );
+    for (const item of settled) {
+      if (item.status === 'fulfilled') found.push(item.value);
     }
   }
 

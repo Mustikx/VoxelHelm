@@ -17,7 +17,7 @@ import { inspectServer } from '../src/inspect.js';
 const execFileAsync = promisify(execFile);
 
 async function makeTempDir(t, prefix = 'vh-life-') {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), prefix)));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   return dir;
 }
