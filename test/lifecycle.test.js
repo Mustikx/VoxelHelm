@@ -424,9 +424,13 @@ test('desktop lifecycle: bad JAVA_HOME, corrupt/dir JAR, duplicate start, busy p
     if (!['EPERM', 'EACCES'].includes(err.code)) throw err;
   }
   if (symlinkCreated) {
-    const symRes = await call('start', { jar: 'sym.jar' });
-    assert.equal(symRes.status, 400);
-    assert.match(symRes.body.error, /regular file/);
+    try {
+      const symRes = await call('start', { jar: 'sym.jar' });
+      assert.equal(symRes.status, 400);
+      assert.match(symRes.body.error, /regular file/);
+    } finally {
+      await fs.unlink(symJarPath);
+    }
   }
 
   // 3. EULA untouched + eula-not-accepted + stopped + suppress Unexpected server exit
