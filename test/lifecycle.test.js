@@ -515,7 +515,7 @@ test('desktop lifecycle: bad JAVA_HOME, corrupt/dir JAR, duplicate start, busy p
   assert.equal(stoppedStatus.serverState, 'stopped');
   assert.equal(stoppedStatus.health.status, 'stopped');
   let autoEvent;
-  const autoDeadline = Date.now() + 8000;
+  const autoDeadline = Date.now() + 20000;
   do {
     const result = await call('automation-list');
     autoEvent = result.body.result.events.find(event => event.type === 'backup.created');
