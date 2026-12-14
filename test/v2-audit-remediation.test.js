@@ -274,7 +274,7 @@ test('Priority 4: Disposable real Vanilla Minecraft server sleep/wake E2E', asyn
 
   const javas = await discoverJavaInstallations();
   const java21 = javas.find((j) => (j.major || 0) >= 21);
-  const java8 = javas.find((j) => (j.major || 0) >= 8);
+  const java8 = javas.find((j) => (j.major || 0) >= 8 && (j.major || 0) <= 15);
   const chosenJava = java21 || java8;
   const targetMc = java21 ? '1.21.4' : '1.16.5';
   if (!chosenJava) {

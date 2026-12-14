@@ -1,5 +1,20 @@
 # Release notes
 
+## VoxelHelm 1.1.0 — 2026-12-14
+
+**VoxelHelm 1.1.0** adds Linux & ARM64 support, Electron-free headless web & CLI server management, a **106-rule Smart Server Doctor**, mod profiles & `.mrpack` export, weighted server health scoring, allowlisted JVM resource limits, cross-server file copy, event notifications, and comprehensive security & endurance hardening across **`1,003` deterministic automated tests + live integrations**.
+
+### Key Additions & Hardening in v1.1.0
+
+- **Headless Mode, Linux & ARM64 Support:** `voxelhelm headless` (`src/desktop.js --headless`) with configurable `--data-dir` / `VOXELHELM_DATA_DIR`, state recovery, `GET /healthz`, Prometheus `GET /metrics`, hardened `deploy/systemd/voxelhelm.service`, non-root `Dockerfile` + `docker-compose.yml`, pure-Node `extractTarGzSafely()`, and `linux/arm64` / `win32/arm64` packaging.
+- **106-Rule Offline Smart Server Doctor (`src/doctor-rules.js`, `src/doctor.js`):** Zero-AI ReDoS-safe diagnostic rule engine with literal prefiltering (~3.2x speedup on large logs), secret redaction, and `scoreDiagnostics()` advisory scoring.
+- **Server & Modpack Operations:** Multi-server groups & crash-loop-protected auto-restart policies, weighted server health scores (`0–100`), allowlisted JVM resource limits (`-Xms`/`-Xmx`/`-XX:` GC flags), mod profiles + native `.mrpack` export, pre-migration mod compatibility analysis, event notification feed, and registry-scoped cross-server file copy.
+- **Security Hardening:** Blocked `level-name` and `.`/`..` world region traversal vectors, global PAX archive path overrides, BiDi/control characters in content filenames, HTTP `/api` sliding-window brute-force rate limiting (`HTTP 429`), strict CSP (`style-src 'self'`), and resource cleanup on server/daemon shutdown.
+
+> **Important:** Release packages built by GitHub Actions are **unsigned** until SignPath Foundation approval completes (see [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md) and [`PRIVACY.md`](PRIVACY.md)). Verify all downloads against the published `SHA256SUMS` files.
+
+---
+
 ## VoxelHelm 1.0.2 — 2026-12-11
 
 **VoxelHelm 1.0.2 Stable** (Windows x64) integrates the complete VoxelHelm 2.0 feature architecture—all 35 Core, Sandbox Lab, and Experience feature groups—into one unified, hardened release candidate while maintaining non-destructive backward compatibility with **v1.0.1** installations.
