@@ -55,3 +55,80 @@ jobs:
             dist/VoxelHelm-v*-Setup-x64.exe
             dist/VoxelHelm-v*-Portable-x64.exe
             dist/SHA256SUMS.txt
+
+  test-linux-arm64:
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        node: [24, 26]
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - name: Install Playwright Chromium (Linux arm64)
+        run: npx playwright-core install --with-deps chromium
+      - run: npm audit --omit=dev
+      - run: npm run test:ci
+      - run: npm pack --dry-run
+
+  package-windows-arm64:
+    needs: test
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run dist:win:arm64
+      - name: Generate SHA256SUMS-win-arm64.txt
+        shell: pwsh
+        run: |
+          Get-ChildItem dist\VoxelHelm-v*-arm64.exe | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          } | Set-Content -Encoding ascii dist\SHA256SUMS-win-arm64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoxelHelm-Windows-arm64
+          path: |
+            dist/VoxelHelm-v*-Setup-arm64.exe
+            dist/VoxelHelm-v*-Portable-arm64.exe
+            dist/SHA256SUMS-win-arm64.txt
+
+  package-linux:
+    needs: [test, test-linux-arm64]
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            os: ubuntu-latest
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run dist:linux:${{ matrix.arch }}
+      - name: Generate SHA256SUMS-linux.txt
+        run: |
+          cd dist
+          sha256sum VoxelHelm-v*-Linux-${{ matrix.arch }}.* | sort > SHA256SUMS-linux-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoxelHelm-Linux-${{ matrix.arch }}
+          path: |
+            dist/VoxelHelm-v*-Linux-${{ matrix.arch }}.AppImage
+            dist/VoxelHelm-v*-Linux-${{ matrix.arch }}.tar.gz
+            dist/SHA256SUMS-linux-${{ matrix.arch }}.txt

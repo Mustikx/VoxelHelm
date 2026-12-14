@@ -17,7 +17,11 @@
     "start": "node src/cli.js",
     "desktop": "electron .",
     "desktop:web": "node src/desktop.js --open",
-    "dist": "electron-builder --win nsis portable --publish never"
+    "dist": "electron-builder --win nsis portable --x64 --publish never",
+    "dist:win:arm64": "electron-builder --win nsis portable --arm64 --publish never",
+    "dist:linux": "electron-builder --linux AppImage tar.gz --x64 --arm64 --publish never",
+    "dist:linux:x64": "electron-builder --linux AppImage tar.gz --x64 --publish never",
+    "dist:linux:arm64": "electron-builder --linux AppImage tar.gz --arm64 --publish never"
   },
   "license": "MIT",
   "devDependencies": {
@@ -45,13 +49,15 @@
         {
           "target": "nsis",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ]
         },
         {
           "target": "portable",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ]
         }
       ]
@@ -59,10 +65,32 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "${productName}-v${version}-Setup-x64.${ext}"
+      "artifactName": "${productName}-v${version}-Setup-${arch}.${ext}"
     },
     "portable": {
-      "artifactName": "${productName}-v${version}-Portable-x64.${ext}"
+      "artifactName": "${productName}-v${version}-Portable-${arch}.${ext}"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Utility",
+      "maintainer": "VoxelHelm Maintainers",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "${productName}-v${version}-Linux-${arch}.${ext}"
     },
     "compression": "store"
   },

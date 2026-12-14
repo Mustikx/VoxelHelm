@@ -4,10 +4,12 @@ import { promises as fs, createWriteStream } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { gunzip } from 'node:zlib';
 import yauzl from 'yauzl';
 import { verifyJavaExecutable } from './environment.js';
 
 const execute = promisify(execFile);
+const gunzipAsync = promisify(gunzip);
 const ADOPTIUM_API = 'https://api.adoptium.net/v3';
 const ALLOWED_JAVA_DOWNLOAD_HOSTS = new Set([
   'api.adoptium.net',
@@ -76,7 +78,10 @@ export async function discoverJavaInstallations({ stateRoot, env = process.env }
   } else if (process.platform === 'darwin') {
     searchRoots.push('/Library/Java/JavaVirtualMachines');
   } else {
-    searchRoots.push('/usr/lib/jvm');
+    searchRoots.push('/usr/lib/jvm', '/usr/lib64/jvm', '/usr/java', '/opt/java', '/opt/jdk');
+    if (env.HOME && path.isAbsolute(env.HOME)) {
+      searchRoots.push(path.join(env.HOME, '.sdkman', 'candidates', 'java'));
+    }
   }
 
   for (const root of searchRoots) {
@@ -115,13 +120,126 @@ export async function discoverJavaInstallations({ stateRoot, env = process.env }
   return found.sort((a, b) => (b.major || 0) - (a.major || 0));
 }
 
-function adoptiumPlatform() {
+export function adoptiumPlatform(platform = process.platform, arch = process.arch) {
   const osMap = { win32: 'windows', linux: 'linux', darwin: 'mac' };
   const archMap = { x64: 'x64', arm64: 'aarch64' };
-  const osName = osMap[process.platform];
-  const archName = archMap[process.arch];
-  if (!osName || !archName) throw Error(`Unsupported platform for automatic Java install: ${process.platform}/${process.arch}`);
+  const osName = osMap[platform];
+  const archName = archMap[arch];
+  if (!osName || !archName) throw Error(`Unsupported platform for automatic Java install: ${platform}/${arch}`);
   return { osName, archName };
+}
+
+function readTarString(buf, start, end) {
+  let stop = start;
+  while (stop < end && buf[stop] !== 0) stop += 1;
+  return buf.subarray(start, stop).toString('utf8');
+}
+
+function parseTarNumber(buf, start, end) {
+  if (buf[start] & 0x80) {
+    let val = BigInt(buf[start] & 0x7f);
+    for (let i = start + 1; i < end; i++) val = (val << 8n) | BigInt(buf[i]);
+    if (val > BigInt(Number.MAX_SAFE_INTEGER)) throw Error('Tar entry size exceeds safe bounds');
+    return Number(val);
+  }
+  const str = readTarString(buf, start, end).trim();
+  return str ? parseInt(str, 8) : 0;
+}
+
+function parsePaxHeaders(buf) {
+  const records = {};
+  let offset = 0;
+  while (offset < buf.length) {
+    const space = buf.indexOf(0x20, offset);
+    if (space <= offset) break;
+    const len = parseInt(buf.subarray(offset, space).toString('utf8'), 10);
+    if (!Number.isInteger(len) || len <= 0 || offset + len > buf.length) break;
+    const record = buf.subarray(space + 1, offset + len - 1).toString('utf8');
+    const eq = record.indexOf('=');
+    if (eq > 0) records[record.slice(0, eq)] = record.slice(eq + 1);
+    offset += len;
+  }
+  return records;
+}
+
+/** Extracts a POSIX/USTAR .tar.gz archive while rejecting traversal, links, and oversized payloads. */
+export async function extractTarGzSafely(tgzPath, destDir, { maxBytes = 768 * 1024 * 1024, maxEntries = 20_000 } = {}) {
+  await fs.mkdir(destDir, { recursive: true });
+  const resolvedDest = path.resolve(destDir);
+  const tarBuf = await gunzipAsync(await fs.readFile(tgzPath), { maxOutputLength: maxBytes });
+
+  let offset = 0;
+  let totalWritten = 0;
+  let entryCount = 0;
+  let nextPax = null;
+  let nextLongName = null;
+
+  while (offset + 512 <= tarBuf.length) {
+    const header = tarBuf.subarray(offset, offset + 512);
+    offset += 512;
+    if (header.every((b) => b === 0)) break;
+
+    const rawSize = parseTarNumber(header, 124, 136);
+    if (!Number.isFinite(rawSize) || rawSize < 0) throw Error('Invalid tar entry size');
+    const blocks = Math.ceil(rawSize / 512) * 512;
+    if (offset + blocks > tarBuf.length) throw Error('Truncated tar archive entry');
+
+    const payload = tarBuf.subarray(offset, offset + rawSize);
+    offset += blocks;
+
+    const typeByte = header[156];
+    const typeFlag = typeByte === 0 ? '0' : String.fromCharCode(typeByte);
+    if (typeFlag === 'x') {
+      nextPax = parsePaxHeaders(payload);
+      continue;
+    }
+    if (typeFlag === 'g') continue;
+    if (typeFlag === 'L') {
+      nextLongName = payload.toString('utf8').replace(/\0+$/, '');
+      continue;
+    }
+
+    const prefix = readTarString(header, 345, 500);
+    const shortName = readTarString(header, 0, 100);
+    const headerName = prefix ? `${prefix}/${shortName}` : shortName;
+    const rawName = (nextPax?.path ?? nextLongName ?? headerName).replace(/^\.\//, '');
+    const entrySize = nextPax?.size ? Number(nextPax.size) : rawSize;
+    nextPax = null;
+    nextLongName = null;
+
+    entryCount += 1;
+    if (entryCount > maxEntries) throw Error('Tar archive exceeds maximum entry limit');
+
+    const normalized = rawName.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!normalized || normalized === '.') continue;
+    const segments = normalized.split('/');
+    if (path.isAbsolute(rawName) || rawName.includes('\\') || segments.some((s) => s === '..' || /^[A-Za-z]:$/.test(s))) {
+      throw Error(`Unsafe archive entry: ${rawName}`);
+    }
+    if (['1', '2', '3', '4', '6'].includes(typeFlag)) {
+      throw Error(`Unsupported link or device entry in Java archive: ${rawName}`);
+    }
+
+    const target = path.resolve(resolvedDest, ...segments);
+    if (!target.startsWith(resolvedDest + path.sep) && target !== resolvedDest) {
+      throw Error(`Path traversal in Java archive: ${rawName}`);
+    }
+
+    if (typeFlag === '5') {
+      await fs.mkdir(target, { recursive: true });
+      continue;
+    }
+    if (typeFlag !== '0') continue;
+
+    totalWritten += entrySize;
+    if (totalWritten > maxBytes) throw Error('Tar archive exceeds maximum extracted byte limit');
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, payload);
+    if (process.platform !== 'win32') {
+      const mode = parseTarNumber(header, 100, 108) & 0o777;
+      await fs.chmod(target, mode ? (mode & 0o755) : 0o644);
+    }
+  }
 }
 
 async function extractZipSafely(zipPath, destDir) {
@@ -215,19 +333,29 @@ export async function installManagedJava(
       throw Error('Java archive SHA-256 checksum mismatch');
     }
 
-    const archivePath = path.join(staging, pkg.name || `temurin-${major}.zip`);
+    const defaultExt = osName === 'windows' ? 'zip' : 'tar.gz';
+    const archivePath = path.join(staging, pkg.name || `temurin-${major}.${defaultExt}`);
     await fs.writeFile(archivePath, buffer);
 
     onProgress({ phase: 'extract', message: `Extracting Temurin Java ${major}...` });
     const extractDir = path.join(staging, 'extracted');
-    if (!archivePath.toLowerCase().endsWith('.zip')) {
-      throw Error('Automatic extraction currently supports .zip archives; install tar.gz manually if needed');
+    const lowerArchive = archivePath.toLowerCase();
+    if (lowerArchive.endsWith('.zip')) {
+      await extractZipSafely(archivePath, extractDir);
+    } else if (lowerArchive.endsWith('.tar.gz') || lowerArchive.endsWith('.tgz')) {
+      await extractTarGzSafely(archivePath, extractDir);
+    } else {
+      throw Error(`Unsupported Java archive format: ${path.basename(archivePath)}`);
     }
-    await extractZipSafely(archivePath, extractDir);
 
     const extractedEntries = await fs.readdir(extractDir, { withFileTypes: true });
     const innerDir = extractedEntries.find((e) => e.isDirectory());
-    const sourceRoot = innerDir ? path.join(extractDir, innerDir.name) : extractDir;
+    let sourceRoot = innerDir ? path.join(extractDir, innerDir.name) : extractDir;
+    if (process.platform === 'darwin') {
+      const macHome = path.join(sourceRoot, 'Contents', 'Home');
+      const macStat = await fs.stat(macHome).catch(() => null);
+      if (macStat?.isDirectory()) sourceRoot = macHome;
+    }
 
     const finalDir = path.join(javaRoot, `temurin-${major}`);
     await fs.rm(finalDir, { recursive: true, force: true });

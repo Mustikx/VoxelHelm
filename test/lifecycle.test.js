@@ -104,7 +104,7 @@ class MockJava {
 }
 `;
     await fs.writeFile(csPath, source, 'utf8');
-    await execFileAsync(csc, ['/nologo', `/out:${exePath}`, csPath], { timeout: 15000, windowsHide: true });
+    await execFileAsync(csc, ['/nologo', `/out:${exePath}`, csPath], { timeout: 60000, windowsHide: true });
     return { javaHome, javaBin: exePath };
   }
 

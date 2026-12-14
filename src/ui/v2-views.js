@@ -167,9 +167,10 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
               ])
             ),
         });
-        const shots = (details.screenshots || []).slice(0, 4).map((s) =>
-          el('a', { href: s.url, target: '_blank', rel: 'noreferrer', text: s.title || 'Screenshot' })
-        );
+        const shots = (details.screenshots || [])
+          .filter((s) => s?.url && /^https?:\/\//i.test(s.url))
+          .slice(0, 4)
+          .map((s) => el('a', { href: s.url, target: '_blank', rel: 'noreferrer', text: s.title || 'Screenshot' }));
         detailBox.hidden = false;
         detailBox.replaceChildren(
           el('h3', { text: `${details.title} (${details.provider})` }),
@@ -457,11 +458,17 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
       text: t('v2ScanJavaBtn'),
       onClick: () =>
         run(async () => {
-          const res = await api('java-discover', { minecraftVersion: mcInput.value });
+          const [res, cur] = await Promise.all([
+            api('java-discover', { minecraftVersion: mcInput.value }),
+            api('java-get-server').catch(() => null),
+          ]);
           javaSelect.replaceChildren(
             ...(res.installations || []).map((j) => el('option', { value: j.path, text: `Java ${j.major} (${j.version}) - ${j.path}` }))
           );
-          notify(`Recommended Java: ${res.recommended}. Found ${res.installations?.length || 0} runtime(s).`);
+          if (cur?.javaPath && [...javaSelect.options].some((o) => o.value === cur.javaPath)) {
+            javaSelect.value = cur.javaPath;
+          }
+          notify(`Recommended Java: ${res.recommended}. Found ${res.installations?.length || 0} runtime(s).${cur?.javaPath ? ` Current: ${cur.javaPath}` : ''}`);
         }),
     });
     const javaUseBtn = el('button', {
@@ -533,6 +540,19 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
               }
             },
           });
+          const renameBtn = el('button', {
+            type: 'button',
+            'data-i': 'v2FilesRenameBtn',
+            text: t('v2FilesRenameBtn'),
+            onClick: () =>
+              run(async () => {
+                const targetName = entryNameInput.value.trim();
+                if (!targetName) throw Error('Enter the new name in the name field first.');
+                const to = currentRel ? `${currentRel}/${targetName}` : targetName;
+                await api('files-rename', { from: item.path, to });
+                await loadDir(currentRel);
+              }),
+          });
           const delBtn = el('button', {
             type: 'button',
             text: 'Delete',
@@ -544,7 +564,7 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
                 await loadDir(currentRel);
               }),
           });
-          rows.push(el('div', { className: 'settings-row' }, [openBtn, delBtn]));
+          rows.push(el('div', { className: 'settings-row' }, [openBtn, el('div', { className: 'path-group' }, [renameBtn, delBtn])]));
         }
         listBox.replaceChildren(...rows);
       });
@@ -635,6 +655,19 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
                   await loadPlayersList();
                 }),
               }),
+              ...(p.banned
+                ? [
+                    el('button', {
+                      type: 'button',
+                      'data-i': 'v2UnbanPlayerBtn',
+                      text: t('v2UnbanPlayerBtn'),
+                      onClick: () => run(async () => {
+                        await api('players-mutate', { listType: 'banned', op: 'remove', name: p.name, uuid: p.uuid });
+                        await loadPlayersList();
+                      }),
+                    }),
+                  ]
+                : []),
             ]),
           ])
         );
@@ -793,17 +826,34 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
           sshOut.textContent = res.stdout || res.stderr || 'Done.';
         }),
     });
+    const netStatusOut = el('pre', { className: 'confirm-detail', text: '' });
+    const netStatusBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2NetworkStatusBtn',
+      text: t('v2NetworkStatusBtn'),
+      onClick: () =>
+        run(async () => {
+          const [sleep, idle, playit] = await Promise.all([
+            api('sleep-status'),
+            api('sleep-idle-status'),
+            api('playit-status'),
+          ]);
+          netStatusOut.textContent = JSON.stringify({ sleep, idle, playit }, null, 2);
+        }),
+    });
     netMount.replaceChildren(
       el('div', { className: 'section-block' }, [
         el('h2', { 'data-i': 'v2NetworkTitle', text: t('v2NetworkTitle') }),
-        el('div', { className: 'path-group' }, [sleepPort, sleepStartBtn, sleepStopBtn, proxyBtn]),
+        el('div', { className: 'path-group' }, [sleepPort, sleepStartBtn, sleepStopBtn, proxyBtn, netStatusBtn]),
         el('div', { className: 'path-group' }, [idleEnableCheck, idleMinsInput, idleSaveBtn]),
         el('div', { className: 'path-group' }, [backendName, backendAddr, proxyAddBtn]),
         el('div', { className: 'path-group' }, [playitOptIn, el('label', { for: 'v2PlayitOptIn', text: 'Opt-in playit.gg' }), playitStartBtn, playitStopBtn]),
-        el('div', { className: 'path-group' }, [sshHost, sshUser, sshCmd, sshRunBtn]),
+        netStatusOut,
         sshOut,
       ])
     );
+    const sshRow = el('div', { className: 'path-group' }, [sshHost, sshUser, sshCmd, sshRunBtn]);
+    netMount.firstChild.insertBefore(sshRow, netStatusOut);
   }
 
   // 7. Discord
@@ -837,10 +887,22 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
         notify(`Received ${res.received} Discord message(s), forwarded ${res.forwarded?.length || 0}.`);
       }),
     });
+    const discordOut = el('pre', { className: 'confirm-detail', text: '' });
+    const statusBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2DiscordStatusBtn',
+      text: t('v2DiscordStatusBtn'),
+      onClick: () => run(async () => {
+        const st = await api('discord-status');
+        enableCheck.checked = Boolean(st?.enabled);
+        discordOut.textContent = JSON.stringify(st, null, 2);
+      }),
+    });
     discordMount.replaceChildren(
       el('div', { className: 'section-block' }, [
         el('h2', { 'data-i': 'v2DiscordTitle', text: t('v2DiscordTitle') }),
-        el('div', { className: 'path-group' }, [enableCheck, webhookInput, saveBtn, testBtn, pollBtn]),
+        el('div', { className: 'path-group' }, [enableCheck, webhookInput, saveBtn, testBtn, pollBtn, statusBtn]),
+        discordOut,
       ])
     );
   }
@@ -863,6 +925,8 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
                 type: 'button',
                 text: 'Delete',
                 onClick: () => run(async () => {
+                  const ok = await confirmAction('Delete Script', `Delete script ${s.name}?`);
+                  if (!ok) return;
                   await api('scripts-delete', { id: s.id, confirmed: true });
                   await refreshScripts();
                 }),
@@ -925,11 +989,31 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     };
 
     const refreshRemoteStatus = async () => {
-      const st = await api('remote-dashboard-status');
+      const [st, settings] = await Promise.all([
+        api('remote-dashboard-status'),
+        api('exp-settings-get').catch(() => null),
+      ]);
+      if (settings) cloudOptInCheck.checked = Boolean(settings.cloudAiOptIn);
       remoteOptInCheck.checked = Boolean(st?.optedIn);
       remoteAllowLanCheck.checked = Boolean(st?.listener?.allowLan);
       renderRemoteStatus(st);
     };
+    const cloudPromptInput = el('input', { type: 'text', id: 'v2CloudAiPrompt', 'data-placeholder': 'v2CloudAiPromptPh', placeholder: t('v2CloudAiPromptPh') });
+    const cloudAnswerBox = el('pre', { id: 'v2CloudAiOut', className: 'confirm-detail', text: '' });
+    const cloudAskBtn = el('button', {
+      type: 'button',
+      id: 'v2CloudAiSendBtn',
+      'data-i': 'v2CloudAiSendBtn',
+      text: t('v2CloudAiSendBtn'),
+      onClick: () => run(async () => {
+        const res = await api('ai-cloud-advice', {
+          enabled: cloudOptInCheck.checked,
+          cloudOptIn: cloudOptInCheck.checked,
+          prompt: cloudPromptInput.value,
+        });
+        cloudAnswerBox.textContent = res.answer || JSON.stringify(res, null, 2);
+      }),
+    });
 
     const applyRemoteConfig = async ({ rotateToken = false } = {}) => {
       if (remoteOptInCheck.checked && remoteAllowLanCheck.checked) {
@@ -1032,8 +1116,11 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
         ]),
         tokenOutput,
         statusBox,
+        el('div', { className: 'path-group' }, [cloudPromptInput, cloudAskBtn]),
+        cloudAnswerBox,
       ])
     );
+    refreshRemoteStatus().catch(() => {});
   }
 
   const sandboxMount = document.getElementById('v2SandboxMount');
@@ -1283,6 +1370,82 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
       }),
     });
 
+    const candInput = el('input', { type: 'text', 'data-placeholder': 'v2LabCandPathPh', placeholder: t('v2LabCandPathPh') });
+    const candImportBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabCandImportBtn',
+      text: t('v2LabCandImportBtn'),
+      onClick: () => run(async () => {
+        const source = candInput.value.trim();
+        if (!source) throw Error('Enter an absolute candidate JAR path.');
+        const candidateName = source.split(/[\\/]/).pop() || 'candidate.jar';
+        if (!(await confirmAction(t('v2LabCandImportBtn'), source))) return;
+        const job = await api('lab-candidate-import', { source, candidateName, confirmed: true });
+        labOutput.textContent = JSON.stringify(await pollLabJob(job), null, 2);
+        await refreshLab();
+      }),
+    });
+    const candDownloadBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabCandDownloadBtn',
+      text: t('v2LabCandDownloadBtn'),
+      onClick: () => run(async () => {
+        const projectId = candInput.value.trim();
+        if (!projectId) throw Error('Enter a Modrinth project ID.');
+        const opts = await api('lab-candidate-options', { projectId, minecraft: mcVerInput.value, allowNetwork: netOptCheck.checked });
+        const chosen = (opts || []).find((v) => v?.files?.some((f) => f.sha512)) || opts?.[0];
+        const file = chosen?.files?.find((f) => f.sha512) || chosen?.files?.[0];
+        if (!chosen || !file) throw Error('No compatible Modrinth candidate version found.');
+        if (!(await confirmAction(t('v2LabCandDownloadBtn'), `${file.filename} (${chosen.versionId})`))) return;
+        const job = await api('lab-candidate-download', {
+          projectId,
+          versionId: chosen.versionId,
+          minecraft: mcVerInput.value,
+          expectedSha512: file.sha512,
+          candidateName: file.filename,
+          allowNetwork: true,
+          confirmed: true,
+        });
+        candInput.value = file.filename;
+        labOutput.textContent = JSON.stringify(await pollLabJob(job), null, 2);
+        await refreshLab();
+      }),
+    });
+    const repairCandBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabRepairCandidateBtn',
+      text: t('v2LabRepairCandidateBtn'),
+      onClick: () => run(async () => {
+        const candidateName = candInput.value.trim();
+        if (!(await confirmAction(t('v2LabRepairCandidateBtn'), `${cloneInput.value} + ${candidateName} -> ${revInput.value}`))) return;
+        const job = await api('lab-repair-start', {
+          cloneName: cloneInput.value,
+          revisionName: revInput.value,
+          candidateName,
+          dependency: targetModInput.value.trim(),
+          confirmed: true,
+        });
+        labOutput.textContent = JSON.stringify(await pollLabJob(job), null, 2);
+      }),
+    });
+    const applyCandUpdateBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2LabApplyCandidateUpdateBtn',
+      text: t('v2LabApplyCandidateUpdateBtn'),
+      onClick: () => run(async () => {
+        const candidateName = candInput.value.trim();
+        if (!(await confirmAction(t('v2LabApplyCandidateUpdateBtn'), `${targetModInput.value} -> ${revInput.value}`))) return;
+        const job = await api('lab-update-start', {
+          cloneName: cloneInput.value,
+          revisionName: revInput.value,
+          targetName: targetModInput.value.trim(),
+          candidateName,
+          confirmed: true,
+        });
+        labOutput.textContent = JSON.stringify(await pollLabJob(job), null, 2);
+      }),
+    });
+
     const packInput = el('input', { type: 'text', placeholder: 'Absolute path to .mrpack or CurseForge zip' });
     const targetInput = el('input', { type: 'text', placeholder: 'Target folder for modpack install' });
     const inspectBtn = el('button', {
@@ -1302,6 +1465,7 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
       text: t('v2InstallModpackBtn'),
       onClick: () =>
         run(async () => {
+          if (!(await confirmAction(t('v2InstallModpackBtn'), `${packInput.value} -> ${targetInput.value}`))) return;
           const res = await api('modpack-install', { archivePath: packInput.value, targetDir: targetInput.value });
           notify(`Installed ${res.name}: ${res.installedFiles.length} files, ${res.overridesExtracted} overrides.`);
         }),
@@ -1313,6 +1477,7 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
         runtimeBanner,
         quotaBanner,
         el('div', { className: 'path-group' }, [jarInput, cloneInput, revInput, mcVerInput, targetModInput, verifInput, txInput]),
+        el('div', { className: 'path-group' }, [candInput, candImportBtn, candDownloadBtn, repairCandBtn, applyCandUpdateBtn]),
         el('div', { className: 'path-group' }, [netOptCheck, netOptLabel]),
         el('div', { className: 'path-group' }, [eulaCheck, eulaLabel]),
         el('div', { className: 'path-group' }, [
@@ -1385,10 +1550,20 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
           out.textContent = JSON.stringify(ctx, null, 2);
         }),
     });
+    const healthHistBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2HealthHistoryBtn',
+      text: t('v2HealthHistoryBtn'),
+      onClick: () =>
+        run(async () => {
+          const hist = await api('health-history');
+          out.textContent = JSON.stringify(hist, null, 2);
+        }),
+    });
     devMount.replaceChildren(
       el('div', { className: 'section-block' }, [
         el('h2', { 'data-i': 'v2DevToolsTitle', text: t('v2DevToolsTitle') }),
-        el('div', { className: 'path-group' }, [inspectContractBtn, inspectCtxBtn]),
+        el('div', { className: 'path-group' }, [inspectContractBtn, inspectCtxBtn, healthHistBtn]),
         out,
       ])
     );

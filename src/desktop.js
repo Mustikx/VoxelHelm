@@ -713,8 +713,40 @@ async function nativeChoose(kind) {
   if (dialogHandler) {
     return dialogHandler(kind);
   }
+  if (process.platform === 'linux') {
+    const runPicker = (bin, args) => new Promise((resolve, reject) => {
+      execFile(bin, args, { timeout: 120000, encoding: 'utf8', shell: false }, (e, out) => {
+        if (!e) return resolve({ path: String(out || '').trim() });
+        if (e.code === 1) return resolve({ path: '' });
+        reject(e);
+      });
+    });
+    const zenityArgs = kind === 'file' ? ['--file-selection'] : ['--file-selection', '--directory'];
+    try {
+      return await runPicker('zenity', zenityArgs);
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err;
+    }
+    const kdialogArgs = kind === 'file' ? ['--getopenfilename', os.homedir()] : ['--getexistingdirectory', os.homedir()];
+    try {
+      return await runPicker('kdialog', kdialogArgs);
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err;
+    }
+    throw Error('Folder chooser requires zenity or kdialog on Linux; enter the path manually');
+  }
+  if (process.platform === 'darwin') {
+    const script = kind === 'file' ? 'POSIX path of (choose file)' : 'POSIX path of (choose folder)';
+    return new Promise((resolve, reject) =>
+      execFile('osascript', ['-e', script], { timeout: 120000, encoding: 'utf8', shell: false }, (e, out) => {
+        if (!e) return resolve({ path: String(out || '').trim() });
+        if (/User canceled|-128/i.test(String(e.message || ''))) return resolve({ path: '' });
+        reject(e);
+      })
+    );
+  }
   if (process.platform !== 'win32') {
-    throw Error('Folder chooser is available on Windows; enter the path on other systems');
+    throw Error('Folder chooser is unavailable on this platform; enter the path manually');
   }
   const psScript =
     kind === 'file'

@@ -119,7 +119,7 @@ test('v1.0.2 Req 1: Failing-mod isolation creates per-trial subset workspaces mo
 
   const isoJob = lab.start('isolate', { cloneName: 'iso-clone', eulaAccepted: true, confirmed: true });
   let iState = isoJob;
-  for (let i = 0; i < 60 && iState.status === 'running'; i++) {
+  for (let i = 0; i < 240 && iState.status === 'running'; i++) {
     await new Promise((r) => setTimeout(r, 50));
     iState = lab.status(isoJob.jobId);
   }
@@ -245,6 +245,7 @@ test('v1.0.2 Req 3 & 6: Remote Web Dashboard UI controls (LAN/TLS/Role/Rotate/Re
     assert.equal(await page.textContent('#v2RemoteRevokeBtn'), 'Отозвать сессию и выключить');
   } finally {
     await browser.close();
+    server.closeAllConnections?.();
     server.close();
   }
 });

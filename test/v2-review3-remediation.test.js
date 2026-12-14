@@ -344,6 +344,7 @@ test('Defects #4 & #7: Remote dashboard authenticated listener + Real Chrome bro
     assert.equal(await page.textContent('[data-page="servers"] .nav-text'), 'Серверы');
   } finally {
     await browser.close();
+    server.closeAllConnections?.();
     server.close();
   }
 });

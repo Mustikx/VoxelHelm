@@ -360,7 +360,7 @@ export function createExperienceRouter({
       return {
         branch: 'dev/v2-experience',
         contractDoc: 'docs/integration/experience-api.md',
-        actionsCount: 48,
+        actionsCount: 65,
         providers: ['modrinth', 'curseforge'],
       };
     }

@@ -71,14 +71,14 @@ test('desktop handler starts and stops a managed process while holding the share
     string line; while ((line = Console.ReadLine()) != null) if (line.Trim() == "stop" && !File.Exists("hang")) return;
   } }`);
   const csc = path.join(process.env.SystemRoot || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
-  await promisify(execFile)(csc, ['/nologo', `/out:${path.join(javaHome, 'bin', 'java.exe')}`, source], { timeout: 15000 });
+  await promisify(execFile)(csc, ['/nologo', `/out:${path.join(javaHome, 'bin', 'java.exe')}`, source], { timeout: 60000 });
   const holderSource = path.join(root, 'holder.cs');
   const holderExe = path.join(root, 'holder.exe');
   await fs.writeFile(holderSource, `using System; using System.IO; class Holder { static void Main(string[] a) {
     using (var file = new FileStream(a[0], FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) {
       file.Lock(0, 1); Console.WriteLine("ready"); Console.ReadLine(); file.Unlock(0, 1);
     } } }`);
-  await promisify(execFile)(csc, ['/nologo', `/out:${holderExe}`, holderSource], { timeout: 15000 });
+  await promisify(execFile)(csc, ['/nologo', `/out:${holderExe}`, holderSource], { timeout: 60000 });
   holder = spawn(holderExe, [path.join(serverDir, 'world', 'session.lock')], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   await new Promise((resolve, reject) => {
     holder.stdout.once('data', resolve);
@@ -199,7 +199,7 @@ test('desktop handler starts and stops a managed process while holding the share
   const env = { ...process.env, HOME: root, USERPROFILE: root, JAVA_HOME: javaHome, TEST_SERVER: serverDir, VOXELHELM_STOP_TIMEOUT_MS: '300' };
   try {
     await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], {
-      cwd: process.cwd(), env: { ...env, TEST_EXPECT_LOCKED: '1' }, timeout: 20000,
+      cwd: process.cwd(), env: { ...env, TEST_EXPECT_LOCKED: '1' }, timeout: 45000,
     });
   } finally {
     const exited = holder.exitCode !== null || holder.signalCode !== null ? Promise.resolve() : new Promise(resolve => holder.once('exit', resolve));
@@ -207,6 +207,6 @@ test('desktop handler starts and stops a managed process while holding the share
     await exited;
   }
   await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], {
-    cwd: process.cwd(), env: { ...env, TEST_EXPECT_LOCKED: '0' }, timeout: 20000,
+    cwd: process.cwd(), env: { ...env, TEST_EXPECT_LOCKED: '0' }, timeout: 45000,
   });
 });

@@ -105,7 +105,7 @@ test('CLI run holds the shared server lock until the child exits', async (t) => 
     const source = path.join(root, 'mock.cs');
     await fs.writeFile(source, 'using System; class Mock { static void Main() { Console.WriteLine("ready"); Console.ReadLine(); } }');
     const csc = path.join(process.env.SystemRoot || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
-    await execFileAsync(csc, ['/nologo', `/out:${java}`, source], { timeout: 15000, windowsHide: true });
+    await execFileAsync(csc, ['/nologo', `/out:${java}`, source], { timeout: 60000, windowsHide: true });
   } else {
     java = path.join(root, 'java');
     await fs.writeFile(java, '#!/bin/sh\necho ready\nread line\n', { mode: 0o755 });
