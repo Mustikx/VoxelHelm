@@ -267,8 +267,8 @@ function recordMetricSample(usage, processUsage, tickMetrics) {
     ram: usage?.ram ?? 0,
     procCpu: processUsage?.cpu ?? null,
     procRss: processUsage?.memory ?? null,
-    tps: tickMetrics?.tps5s ?? tickMetrics?.tps1m ?? null,
-    mspt: tickMetrics?.msptMed10s ?? tickMetrics?.mspt95_10s ?? null,
+    tps: tickMetrics?.tps1m ?? tickMetrics?.tps5s ?? null,
+    mspt: tickMetrics?.medianMspt1m ?? tickMetrics?.msptMed10s ?? null,
   };
   metricsHistory.push(sample);
   if (metricsHistory.length > MAX_METRICS_HISTORY) metricsHistory.shift();
@@ -524,11 +524,18 @@ async function handleApiOrStaticRequest(req, res, { isRemote = false } = {}) {
         if (Number.isFinite(tick?.tps1m)) {
           linesOut.push('# HELP voxelhelm_tick_tps_1m Last observed 1-minute server TPS.', '# TYPE voxelhelm_tick_tps_1m gauge', `voxelhelm_tick_tps_1m ${tick.tps1m}`);
         }
-        if (Number.isFinite(tick?.msptMed10s)) {
-          linesOut.push('# HELP voxelhelm_tick_mspt_median Last observed median tick duration in ms.', '# TYPE voxelhelm_tick_mspt_median gauge', `voxelhelm_tick_mspt_median ${tick.msptMed10s}`);
+        const msptVal = tick?.medianMspt1m ?? tick?.msptMed10s;
+        if (Number.isFinite(msptVal)) {
+          linesOut.push('# HELP voxelhelm_tick_mspt_median Last observed median tick duration in ms.', '# TYPE voxelhelm_tick_mspt_median gauge', `voxelhelm_tick_mspt_median ${msptVal}`);
         }
         res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
         res.end(linesOut.join('\n') + '\n');
+        return;
+      }
+
+      if (req.method === 'GET' && u.pathname === '/favicon.ico') {
+        res.setHeader('Content-Type', 'image/png');
+        res.end(await fs.readFile(path.join(here, 'assets', 'icon.png')));
         return;
       }
 
@@ -1795,6 +1802,8 @@ process.on('SIGTERM', () => {
   terminating = true;
   Promise.resolve(shutdownManagedServer({ timeoutMs: 2000 }))
     .then(() => {
+      remoteServer?.closeAllConnections?.();
+      server.closeAllConnections?.();
       server.close(() => process.exit(0));
       setTimeout(() => process.exit(0), 500).unref();
     })

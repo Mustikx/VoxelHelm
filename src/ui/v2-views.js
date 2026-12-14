@@ -611,7 +611,7 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
     const pathLabel = el('strong', { text: '/' });
     const entryNameInput = el('input', { type: 'text', 'data-placeholder': 'v2EntryNamePlaceholder', placeholder: t('v2EntryNamePlaceholder') });
     const listBox = el('div', { className: 'v2-list' });
-    const editorArea = el('textarea', { rows: '14', style: 'width:100%;font-family:monospace;', 'data-placeholder': 'v2FileEditorPlaceholder', placeholder: t('v2FileEditorPlaceholder') });
+    const editorArea = el('textarea', { rows: '14', className: 'v2-code-area', 'data-placeholder': 'v2FileEditorPlaceholder', placeholder: t('v2FileEditorPlaceholder') });
     let editingPath = null;
 
     async function loadDir(rel = '') {
@@ -1010,7 +1010,7 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
   const autoMount = document.getElementById('v2AutomationMount');
   if (autoMount) {
     const nameInput = el('input', { type: 'text', placeholder: 'Script name' });
-    const cmdsInput = el('textarea', { rows: '5', style: 'width:100%;font-family:monospace;', placeholder: 'One server command per line (e.g. save-all)' });
+    const cmdsInput = el('textarea', { rows: '5', className: 'v2-code-area', placeholder: 'One server command per line (e.g. save-all)' });
     const listBox = el('div', { className: 'v2-list' });
     async function refreshScripts() {
       const scripts = await api('scripts-list');

@@ -1866,6 +1866,15 @@ body.light .seg-btn.active {
   background: var(--bg-surface);
 }
 
+.v2-code-area {
+  width: 100%;
+  font-family: var(--font-mono);
+}
+
+.pre-wrap {
+  white-space: pre-wrap;
+}
+
 .v2-group-badge {
   display: inline-block;
   padding: 2px 8px;

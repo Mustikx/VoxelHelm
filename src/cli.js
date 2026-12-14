@@ -77,10 +77,11 @@ try {
       }));
     }
   } else if (cmd === 'doctor' && a.length === 1) {
-    const inspected = await inspectServer(a[0]);
+    const targetDir = path.resolve(a[0]);
+    const inspected = await inspectServer(targetDir);
     const javaList = await discoverJavaInstallations({ stateRoot });
     let logFindings = [];
-    const latestLog = path.join(inspected.path, 'logs', 'latest.log');
+    const latestLog = path.join(targetDir, 'logs', 'latest.log');
     try {
       const logStat = await fs.lstat(latestLog);
       if (logStat.isFile() && !logStat.isSymbolicLink()) logFindings = await analyzeFile(latestLog);

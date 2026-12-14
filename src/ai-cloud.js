@@ -35,7 +35,7 @@ export async function cloudAiAdvice(
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey.trim()}`,
-      'User-Agent': 'VoxelHelm/1.0.2',
+      'User-Agent': 'VoxelHelm/1.1.0',
     },
     body: JSON.stringify({
       model: String(model || 'gpt-4o-mini').slice(0, 80),

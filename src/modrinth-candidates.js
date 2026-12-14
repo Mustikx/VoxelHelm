@@ -30,7 +30,7 @@ export function createModrinthCandidates({ fetcher = fetch } = {}) {
   if (typeof fetcher !== 'function') fail('INVALID_ARGUMENT', 'Invalid fetcher');
   async function request(url, signal, timeout) {
     check(signal);
-    const response = await fetcher(url, { headers: { 'User-Agent': 'VoxelHelm/1.0.2' }, credentials: 'omit', redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout) });
+    const response = await fetcher(url, { headers: { 'User-Agent': 'VoxelHelm/1.1.0' }, credentials: 'omit', redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout) });
     if (!response.ok || response.redirected || !response.body || (response.url && response.url !== String(url))) { await response.body?.cancel?.().catch(() => {}); fail('DOWNLOAD_FAILED', 'Modrinth request failed'); }
     return response;
   }

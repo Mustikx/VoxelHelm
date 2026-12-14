@@ -347,7 +347,7 @@ export async function installManagedJava(
 
   onProgress({ phase: 'query', message: `Querying Adoptium Temurin Java ${major}...` });
   const metaRes = await fetcher(apiUrl, {
-    headers: { 'User-Agent': 'VoxelHelm/1.0.2', Accept: 'application/json' },
+    headers: { 'User-Agent': 'VoxelHelm/1.1.0', Accept: 'application/json' },
     signal: signal || AbortSignal.timeout(15_000),
   });
   if (!metaRes.ok) throw Error(`Adoptium API HTTP ${metaRes.status}`);
@@ -369,7 +369,7 @@ export async function installManagedJava(
   try {
     onProgress({ phase: 'download', message: `Downloading Temurin Java ${major}...` });
     const dlRes = await fetcher(pkg.link, {
-      headers: { 'User-Agent': 'VoxelHelm/1.0.2' },
+      headers: { 'User-Agent': 'VoxelHelm/1.1.0' },
       signal: signal || AbortSignal.timeout(120_000),
     });
     if (!dlRes.ok) throw Error(`Java download failed with HTTP ${dlRes.status}`);

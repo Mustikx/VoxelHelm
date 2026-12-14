@@ -2,6 +2,20 @@
 
 All notable changes to **VoxelHelm** (formerly MineServer Toolkit) are documented in this file.
 
+## 1.1.0 — 2026-12-14
+
+### Linux, ARM64 & Headless Server Support
+- **Headless Mode & Configurable State Directory (`src/state-root.js`, `src/desktop.js`, `src/cli.js`):** Added `--headless`, `--port`, `--data-dir` / `VOXELHELM_DATA_DIR`, loopback `/healthz` and Prometheus OpenMetrics `/metrics` endpoints, `0600` headless session URL output (`headless-url.txt`), fast keep-alive closing on `SIGTERM`, and automatic state recovery (`desktop-state.json`) across daemon restarts.
+- **Terminal CLI Subcommands (`src/cli.js`):** Added `doctor`, `java-list`, `java-install`, `create`, `health-check` (loopback-only), and `headless` subcommands with localized `--help`.
+- **Hardened Linux Deployment (`deploy/systemd/voxelhelm.service`, `Dockerfile`, `docker-compose.yml`, `docs/LINUX_HEADLESS.md`):** Added non-root systemd unit (`NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateTmp=yes`), non-root Debian slim Docker container + `HEALTHCHECK`, and loopback-bound `docker-compose.yml`.
+- **Linux & ARM64 Java / Packaging / CI (`src/java-manager.js`, `package.json`, `.github/workflows/ci.yml`):** Expanded Linux JVM discovery (`/usr/lib64/jvm`, `/usr/java`, `/opt/java`, `/opt/jdk`, `$HOME/.sdkman/candidates/java`), exported `adoptiumPlatform()` (`linux/arm64` -> `linux/aarch64`), implemented pure-Node `extractTarGzSafely()` for `.tar.gz`/`.tgz` JRE archives, added Linux `zenity`/`kdialog` native picker support, and configured Windows `x64`/`arm64` + Linux `x64`/`arm64` (`AppImage`, `.deb`, `.rpm`, `.tar.gz`) packaging and GitHub Actions ARM64 runners.
+
+### Server Management, Security, UX & Performance
+- **Multi-Server Registry, Groups & Auto-Restart (`src/server-registry.js`, `src/ui/v2-views.js`):** Added persistent server list with named group filtering, crash auto-restart policy with sliding-window crash-loop limit (`maxRestarts`), metrics history persistence (`metrics-history` + JSON export), pre-migration mod/plugin compatibility check (`analyzeMigrationCompatibility`), and dismissible First-Run Setup Wizard + responsive small-screen CSS (`@media (max-width: 560px)`) and keyboard arrow navigation.
+- **Security Hardening:** Added brute-force authentication rate limiting (`HTTP 429` after 10 bad token attempts in 60s), strict TAR checksum verification, PAX/GNU LongName length bounds, duplicate/case-collision rejection, archive bomb `maxOutputLength` caps, and eliminated 7 CSP inline style violations + `/favicon.ico` 403 across Chrome UI views.
+- **Performance Optimization:** Replaced character-by-character log parsing in `src/doctor.js` with native `indexOf('\n')` chunk slicing (~3.1x faster on ~20 MiB logs) and bounded parallel `lstat` batches in `src/content-manager.js`.
+- **Full 1.0.2 Experience UI Wiring:** Exposed all 66 Experience actions and 92 Desktop actions cleanly with EN/TR/RU key parity.
+
 ## 1.0.2 — 2026-12-11
 
 ### Release Integration & Feature Highlights (35 Feature Groups)

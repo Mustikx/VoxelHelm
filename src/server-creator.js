@@ -85,7 +85,7 @@ async function fetchJson(url, fetcher = fetch, signal) {
     throw Error(`Refused untrusted distribution host: ${parsed.hostname}`);
   }
   const res = await fetcher(url, {
-    headers: { 'User-Agent': 'VoxelHelm/1.0.2' },
+    headers: { 'User-Agent': 'VoxelHelm/1.1.0' },
     redirect: 'error',
     signal: signal || AbortSignal.timeout(15_000),
   });
@@ -286,7 +286,7 @@ export async function createServerInstance(
       throw Error(`Refused untrusted download host: ${parsed.hostname}`);
     }
     const res = await fetcher(resolved.url, {
-      headers: { 'User-Agent': 'VoxelHelm/1.0.2' },
+      headers: { 'User-Agent': 'VoxelHelm/1.1.0' },
       signal: signal || AbortSignal.timeout(120_000),
     });
     if (!res.ok) throw Error(`Server JAR download failed with HTTP ${res.status}`);
@@ -739,7 +739,7 @@ export async function installModpack(
           }
 
           onProgress({ phase: 'downloading', current: i + 1, total, message: `Downloading ${path.basename(f.path)}...` });
-          const res = await fetcher(dlUrl, { headers: { 'User-Agent': 'VoxelHelm/1.0.2' }, redirect: 'error', signal });
+          const res = await fetcher(dlUrl, { headers: { 'User-Agent': 'VoxelHelm/1.1.0' }, redirect: 'error', signal });
           if (!res.ok) throw Error(`Failed to download modpack file ${f.path}: HTTP ${res.status}`);
           const buf = Buffer.from(await res.arrayBuffer());
           if (buf.length > 256 * 1024 * 1024) throw Error(`Modpack file ${f.path} exceeds 256 MiB limit`);
@@ -785,7 +785,7 @@ export async function installModpack(
             if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
             const entry = meta.files[i];
             const fileRes = await fetcher(`https://api.curseforge.com/v1/mods/${entry.projectID}/files/${entry.fileID}`, {
-              headers: { 'User-Agent': 'VoxelHelm/1.0.2', 'x-api-key': curseforgeApiKey, Accept: 'application/json' },
+              headers: { 'User-Agent': 'VoxelHelm/1.1.0', 'x-api-key': curseforgeApiKey, Accept: 'application/json' },
               redirect: 'error',
               signal,
             });
@@ -808,7 +808,7 @@ export async function installModpack(
               throw Error(`Refused untrusted CurseForge CDN host: ${parsed.hostname}`);
             }
             onProgress({ phase: 'downloading', current: i + 1, total, message: `Downloading ${fileMeta.fileName}...` });
-            const dlRes = await fetcher(fileMeta.downloadUrl, { headers: { 'User-Agent': 'VoxelHelm/1.0.2' }, redirect: 'error', signal });
+            const dlRes = await fetcher(fileMeta.downloadUrl, { headers: { 'User-Agent': 'VoxelHelm/1.1.0' }, redirect: 'error', signal });
             if (!dlRes.ok) throw Error(`Download failed for ${fileMeta.fileName}: HTTP ${dlRes.status}`);
             const buf = Buffer.from(await dlRes.arrayBuffer());
             const sha1 = Array.isArray(fileMeta.hashes) ? fileMeta.hashes.find((h) => h.algo === 1)?.value : null;

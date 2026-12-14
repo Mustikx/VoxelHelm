@@ -502,7 +502,7 @@ function validateDownloadUrl(rawUrl) {
 async function downloadAndVerify(url, destPath, expectedHashes = {}, { fetcher = fetch, signal } = {}) {
   validateDownloadUrl(url);
   const response = await fetcher(url, {
-    headers: { 'User-Agent': 'VoxelHelm/1.0.2' },
+    headers: { 'User-Agent': 'VoxelHelm/1.1.0' },
     redirect: 'error',
     signal,
   });
@@ -795,30 +795,39 @@ export async function listInstalledContent(serverDir) {
       throw err;
     }
 
+    const candidates = [];
     for (const entry of entries) {
       if (!entry.isFile()) continue;
       const name = entry.name;
       const isDisabled = name.endsWith('.disabled');
       const baseName = isDisabled ? name.slice(0, -'.disabled'.length) : name;
       if (!baseName.endsWith('.jar') && !baseName.endsWith('.zip')) continue;
+      candidates.push({ name, isDisabled, baseName });
+    }
 
-      const meta = byFile.get(baseName.toLowerCase()) || byFile.get(name.toLowerCase()) || null;
-      const stat = await fs.lstat(path.join(dir, name)).catch(() => null);
-
-      items.push({
-        contentType,
-        filename: name,
-        baseFilename: baseName,
-        enabled: !isDisabled,
-        manual: !meta,
-        pinned: Boolean(meta?.pinned),
-        provider: meta?.provider || null,
-        projectId: meta?.projectId || null,
-        title: meta?.title || baseName,
-        versionNumber: meta?.versionNumber || null,
-        versionId: meta?.versionId || null,
-        size: stat?.size || 0,
-      });
+    const STAT_CONCURRENCY = 4;
+    for (let i = 0; i < candidates.length; i += STAT_CONCURRENCY) {
+      const chunk = candidates.slice(i, i + STAT_CONCURRENCY);
+      const stats = await Promise.all(chunk.map((c) => fs.lstat(path.join(dir, c.name)).catch(() => null)));
+      for (let j = 0; j < chunk.length; j++) {
+        const { name, isDisabled, baseName } = chunk[j];
+        const stat = stats[j];
+        const meta = byFile.get(baseName.toLowerCase()) || byFile.get(name.toLowerCase()) || null;
+        items.push({
+          contentType,
+          filename: name,
+          baseFilename: baseName,
+          enabled: !isDisabled,
+          manual: !meta,
+          pinned: Boolean(meta?.pinned),
+          provider: meta?.provider || null,
+          projectId: meta?.projectId || null,
+          title: meta?.title || baseName,
+          versionNumber: meta?.versionNumber || null,
+          versionId: meta?.versionId || null,
+          size: stat?.size || 0,
+        });
+      }
     }
   }
 

@@ -97,7 +97,7 @@ export function createDiscordBridge(stateRoot) {
     if (config.webhookUrl) {
       const res = await fetcher(config.webhookUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'User-Agent': 'VoxelHelm/1.0.2' },
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'VoxelHelm/1.1.0' },
         body: JSON.stringify({ content: safeContent, username: 'VoxelHelm' }),
         signal: AbortSignal.timeout(8000),
       });
@@ -111,7 +111,7 @@ export function createDiscordBridge(stateRoot) {
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bot ${config.botToken}`,
-          'User-Agent': 'VoxelHelm/1.0.2',
+          'User-Agent': 'VoxelHelm/1.1.0',
         },
         body: JSON.stringify({ content: safeContent }),
         signal: AbortSignal.timeout(8000),
@@ -142,7 +142,7 @@ export function createDiscordBridge(stateRoot) {
     if (lastMessageId) url.searchParams.set('after', lastMessageId);
 
     const res = await fetcher(url.toString(), {
-      headers: { Authorization: `Bot ${config.botToken}`, 'User-Agent': 'VoxelHelm/1.0.2' },
+      headers: { Authorization: `Bot ${config.botToken}`, 'User-Agent': 'VoxelHelm/1.1.0' },
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) throw Error(`Discord poll HTTP ${res.status}`);

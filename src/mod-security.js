@@ -132,7 +132,7 @@ async function queryOsv(coordinates, fetcher, signal, emit, authorize) {
     const queries = batch.map(item => ({ package: { ecosystem: 'Maven', name: coordinates[item.index].name }, version: coordinates[item.index].version, ...(item.token ? { page_token: item.token } : {}) }));
     await authorize();
     cancelled(signal);
-    const response = await fetcher(ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'VoxelHelm/1.0.2' }, body: JSON.stringify({ queries }), redirect: 'error', credentials: 'omit', signal });
+    const response = await fetcher(ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'VoxelHelm/1.1.0' }, body: JSON.stringify({ queries }), redirect: 'error', credentials: 'omit', signal });
     if (!response.ok) { await response.body?.cancel?.().catch(() => {}); throw failure('ADVISORY_UNAVAILABLE', 'Advisory service unavailable'); }
     const data = await responseJson(response, signal);
     await authorize();

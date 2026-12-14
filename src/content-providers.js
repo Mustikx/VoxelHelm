@@ -1,6 +1,6 @@
 ﻿import { readBoundedJson } from './modrinth.js';
 
-const USER_AGENT = 'VoxelHelm/1.0.2 (local-server-manager)';
+const USER_AGENT = 'VoxelHelm/1.1.0 (local-server-manager)';
 const MODRINTH_API = 'https://api.modrinth.com/v2';
 const CURSEFORGE_API = 'https://api.curseforge.com/v1';
 

@@ -68,19 +68,36 @@ export async function diagnoseFile(file) {
   }
 
   function consume(text) {
-    for (const char of text) {
-      if (char === '\n') {
-        if (!dropping) processLine(pending.replace(/\r$/, ''));
-        else lineNo++;
-        pending = '';
-        dropping = false;
-      } else if (!dropping) {
-        if (pending.length < 65536) pending += char;
-        else {
-          pending = '';
-          dropping = true;
+    let pos = 0;
+    while (pos < text.length) {
+      const nl = text.indexOf('\n', pos);
+      if (nl === -1) {
+        if (!dropping) {
+          const rem = text.length - pos;
+          if (pending.length + rem <= 65536) {
+            pending += text.slice(pos);
+          } else {
+            pending = '';
+            dropping = true;
+          }
         }
+        break;
       }
+      if (!dropping) {
+        const segLen = nl - pos;
+        if (pending.length + segLen <= 65536) {
+          let line = pending ? pending + text.slice(pos, nl) : text.slice(pos, nl);
+          if (line.endsWith('\r')) line = line.slice(0, -1);
+          processLine(line);
+        } else {
+          lineNo++;
+        }
+      } else {
+        lineNo++;
+      }
+      pending = '';
+      dropping = false;
+      pos = nl + 1;
     }
   }
 

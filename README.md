@@ -8,12 +8,12 @@
 [![Downloads](https://img.shields.io/github/downloads/Mustikx/VoxelHelm/total?color=579B78)](https://github.com/Mustikx/VoxelHelm/releases)
 [![CI](https://github.com/Mustikx/VoxelHelm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Mustikx/VoxelHelm/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-579B78)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20x64-343A40)](RELEASE_READINESS.md)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20x64%2FARM64%20%7C%20macOS-343A40)](RELEASE_READINESS.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D24-579B78)](package.json)
 
-[English](#getting-started) · [Türkçe](#türkçe) · [Screenshots](#screenshots)
+[English](#getting-started) · [Türkçe](#türkçe) · [Linux & Headless](docs/LINUX_HEADLESS.md) · [Screenshots](#screenshots)
 
-VoxelHelm (formerly MineServer Toolkit) is a Windows x64 desktop management application for Minecraft Java Edition servers. It combines live console lifecycle controls, CPU/RAM & spark tick telemetry, offline log diagnostics, mod/plugin metadata inspection, SHA-256 verified backups, typed `server.properties` editing with rollback history, OpenSSH SFTP/systemd operations, and optional local Ollama troubleshooting in a single local workspace.
+VoxelHelm (formerly MineServer Toolkit) is a cross-platform desktop and headless management application for Minecraft Java Edition servers (Windows x64/ARM64, Linux x64/ARM64, macOS). It combines live console lifecycle controls, CPU/RAM & spark tick telemetry (`/metrics`), crash auto-restart & multi-server groups, offline log diagnostics, mod/plugin metadata inspection & pre-migration compatibility checks, SHA-256 verified backups, typed `server.properties` editing with rollback history, OpenSSH SFTP/systemd operations, and optional local Ollama troubleshooting in a single local workspace.
 
 The interface and CLI support **English**, **Turkish**, and **Russian** with dark and light themes.
 
@@ -21,19 +21,20 @@ The interface and CLI support **English**, **Turkish**, and **Russian** with dar
 
 ## Getting started
 
-### Download Windows packages
-For Windows x64, download `VoxelHelm-v1.0.2-Setup-x64.exe` (installer) or `VoxelHelm-v1.0.2-Portable-x64.exe` (portable) from [GitHub Releases](https://github.com/Mustikx/VoxelHelm/releases) and verify its SHA-256 digest against `SHA256SUMS.txt`. **Windows binaries are currently unsigned.**
+### Download & Build Packages
+For Windows x64/ARM64 (`VoxelHelm-v1.1.0-Setup-<arch>.exe`, `VoxelHelm-v1.1.0-Portable-<arch>.exe`) or Linux x64/ARM64 (`AppImage`, `.deb`, `.rpm`, `.tar.gz`), verify SHA-256 digests against `SHA256SUMS.txt`. **All release binaries are currently unsigned.**
 
-### Upgrade from v1.0.1
-Upgrading from **v1.0.1** (installer or portable) preserves `~/.voxelhelm/` (schedules, scoped credentials, durable automation/benchmarks/machines, property rollback histories, saved language/preferences) and existing server folders/worlds/backups without overwriting user files; legacy `~/.mineserver-toolkit` migration remains intact.
+### Upgrade from v1.0.x
+Upgrading from **v1.0.x** preserves `~/.voxelhelm/` (and `VOXELHELM_DATA_DIR`, schedules, scoped credentials, durable automation/benchmarks/machines, multi-server registry, property rollback histories, saved language/preferences) and existing server folders/worlds/backups without overwriting user files.
 
-### Build from source / Package Windows EXEs
-Requires **Node.js 24+** (`npm ci` and Windows x64 `electron-builder`) and a local Java runtime matching your Minecraft server version (set `JAVA_HOME` when using multiple Java installations). VoxelHelm does **not** bundle Java or Minecraft server JARs.
+### Build from source / Headless / Packaging
+Requires **Node.js 24+** (`npm ci`) and a local Java runtime matching your Minecraft server version (or use `voxelhelm java-install 21` for Temurin JRE `.zip` / `.tar.gz`). See [docs/LINUX_HEADLESS.md](docs/LINUX_HEADLESS.md) for systemd, Docker, and VPS reverse-proxy guides.
 
 ```powershell
 npm ci
-npm test
+npm run test:ci
 npm run desktop
+npm run headless
 npm run dist
 ```
 
@@ -73,9 +74,9 @@ See [docs/USAGE.md](docs/USAGE.md), [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTI
 
 ## Supported platforms and versions
 
-| Area | Supported in 1.0.2 | Notes |
+| Area | Supported in 1.1.0 | Notes |
 |---|---|---|
-| Desktop OS | Windows x64 (NSIS installer + portable EXE) | Linux/macOS desktop packages are not built or validated for 1.0.2 |
+| Desktop & Headless OS | Windows x64/ARM64, Linux x64/ARM64 (Ubuntu/Debian/Fedora/AppImage/tar.gz/systemd/Docker), macOS | Windows `Setup`/`Portable` x64 & ARM64 + Linux `tar.gz` x64/ARM64 built; native `.deb`/`.rpm`/`AppImage` build on Linux CI runners; **unsigned binaries** |
 | System Requirements | Windows 10/11 x64, 4+ GB RAM (8+ GB recommended with MC server), Node.js 24+ (from source), Java 8–21+ per server | Isolated container verification requires separately installed & approved Docker/Podman |
 | Minecraft Server Types | Vanilla, Paper, Purpur, Fabric, Forge, NeoForge, Quilt, Folia, Spigot/Bukkit, Bedrock, Velocity, BungeeCord | Users supply/approve trusted JARs & explicitly accept EULA |
 | Languages | Turkish (`tr`), English (`en`), Russian (`ru`) | UI + CLI + structured property help + 35-feature coverage |
