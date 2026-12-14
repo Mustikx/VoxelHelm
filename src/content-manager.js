@@ -1,6 +1,7 @@
 ﻿import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { crc32 as zlibCrc32, deflateRawSync } from 'node:zlib';
 import { inspectServer } from './inspect.js';
 import { readPropertyFile, findSimpleProperty, backup, verifyBackup } from './core.js';
 import { versionByHash } from './modrinth.js';
@@ -1047,4 +1048,188 @@ export async function analyzeMigrationCompatibility(
     incompatible,
     unverified,
   };
+}
+
+function assertSafeProfileName(name) {
+  const clean = String(name || '').trim();
+  if (!clean || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/.test(clean) || clean === '.' || clean === '..') {
+    throw Error('Profile name must use 1-63 safe alphanumeric, dot, underscore, or hyphen characters');
+  }
+  return clean;
+}
+
+function buildZipArchive(entries) {
+  const localChunks = [];
+  const centralChunks = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name, 'utf8');
+    const rawBuf = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(String(entry.data), 'utf8');
+    const compBuf = deflateRawSync(rawBuf);
+    const crc = zlibCrc32(rawBuf) >>> 0;
+
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(0x04034b50, 0);
+    lfh.writeUInt16LE(20, 4);
+    lfh.writeUInt16LE(0x0800, 6);
+    lfh.writeUInt16LE(8, 8);
+    lfh.writeUInt32LE(crc, 14);
+    lfh.writeUInt32LE(compBuf.length, 18);
+    lfh.writeUInt32LE(rawBuf.length, 22);
+    lfh.writeUInt16LE(nameBuf.length, 26);
+
+    localChunks.push(lfh, nameBuf, compBuf);
+
+    const cdh = Buffer.alloc(46);
+    cdh.writeUInt32LE(0x02014b50, 0);
+    cdh.writeUInt16LE(20, 4);
+    cdh.writeUInt16LE(20, 6);
+    cdh.writeUInt16LE(0x0800, 8);
+    cdh.writeUInt16LE(8, 10);
+    cdh.writeUInt32LE(crc, 16);
+    cdh.writeUInt32LE(compBuf.length, 20);
+    cdh.writeUInt32LE(rawBuf.length, 24);
+    cdh.writeUInt16LE(nameBuf.length, 28);
+    cdh.writeUInt32LE(offset, 42);
+
+    centralChunks.push(cdh, nameBuf);
+    offset += lfh.length + nameBuf.length + compBuf.length;
+  }
+
+  const centralSize = centralChunks.reduce((sum, b) => sum + b.length, 0);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralSize, 12);
+  eocd.writeUInt32LE(offset, 16);
+
+  return Buffer.concat([...localChunks, ...centralChunks, eocd]);
+}
+
+export async function saveModProfile(serverDir, name) {
+  const safeName = assertSafeProfileName(name);
+  const listed = await listInstalledContent(serverDir);
+  const profilesDir = path.join(serverDir, '.voxelhelm', 'profiles');
+  await fs.mkdir(profilesDir, { recursive: true });
+  const target = path.join(profilesDir, `${safeName}.json`);
+  const payload = {
+    name: safeName,
+    savedAt: new Date().toISOString(),
+    context: listed.context,
+    items: (listed.items || []).map((i) => ({
+      contentType: i.contentType,
+      filename: i.filename.replace(/\.disabled$/i, ''),
+      enabled: i.enabled,
+      pinned: Boolean(i.pinned),
+      provider: i.provider || 'manual',
+      projectId: i.projectId || null,
+      sha512: i.sha512 || null,
+    })),
+  };
+  const tmp = path.join(profilesDir, `.${safeName}.${randomUUID()}.tmp`);
+  await fs.writeFile(tmp, JSON.stringify(payload, null, 2), 'utf8');
+  await fs.rename(tmp, target);
+  return payload;
+}
+
+export async function listModProfiles(serverDir) {
+  const profilesDir = path.join(serverDir, '.voxelhelm', 'profiles');
+  const entries = await fs.readdir(profilesDir, { withFileTypes: true }).catch((e) => (e.code === 'ENOENT' ? [] : Promise.reject(e)));
+  const profiles = [];
+  for (const entry of entries) {
+    if (entry.isSymbolicLink() || !entry.isFile() || !entry.name.endsWith('.json')) continue;
+    const raw = await fs.readFile(path.join(profilesDir, entry.name), 'utf8').catch(() => null);
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw);
+      profiles.push({
+        name: parsed.name || entry.name.replace(/\.json$/i, ''),
+        savedAt: parsed.savedAt || null,
+        itemCount: Array.isArray(parsed.items) ? parsed.items.length : 0,
+      });
+    } catch {}
+  }
+  return { profiles };
+}
+
+export async function applyModProfile(serverDir, name, { serverRunning = false } = {}) {
+  if (serverRunning) throw Error('Stop the server before switching mod profiles');
+  const safeName = assertSafeProfileName(name);
+  const target = path.join(serverDir, '.voxelhelm', 'profiles', `${safeName}.json`);
+  const st = await fs.lstat(target);
+  if (st.isSymbolicLink() || !st.isFile()) throw Error('Profile file invalid');
+  const profile = JSON.parse(await fs.readFile(target, 'utf8'));
+  const desired = new Map();
+  for (const item of profile.items || []) {
+    desired.set(`${item.contentType}:${item.filename.replace(/\.disabled$/i, '')}`, Boolean(item.enabled));
+  }
+  const listed = await listInstalledContent(serverDir);
+  const toggled = [];
+  for (const cur of listed.items || []) {
+    const baseName = cur.filename.replace(/\.disabled$/i, '');
+    const key = `${cur.contentType}:${baseName}`;
+    if (!desired.has(key)) continue;
+    const targetEnabled = desired.get(key);
+    if (Boolean(cur.enabled) !== targetEnabled) {
+      const res = await toggleContentEnabled(serverDir, cur.contentType, cur.filename, targetEnabled, { serverRunning });
+      toggled.push({ contentType: cur.contentType, baseName, enabled: res.enabled });
+    }
+  }
+  return { profile: safeName, appliedChanges: toggled.length, changes: toggled };
+}
+
+export async function exportModrinthPack(serverDir, { name = 'voxelhelm-pack', versionId = '1.0.0', summary = '' } = {}) {
+  const safeName = assertSafeProfileName(name);
+  const listed = await listInstalledContent(serverDir);
+  const context = listed.context || (await detectServerContext(serverDir));
+  const files = [];
+  const manualRefs = [];
+
+  for (const item of listed.items || []) {
+    if (!item.enabled) continue;
+    const folder = item.contentType === 'plugin' ? 'plugins' : item.contentType === 'datapack' ? 'datapacks' : 'mods';
+    const relPath = `${folder}/${item.filename.replace(/\.disabled$/i, '')}`;
+    if (item.downloadUrl && item.sha512) {
+      files.push({
+        path: relPath,
+        hashes: { sha512: item.sha512, ...(item.sha1 ? { sha1: item.sha1 } : {}) },
+        env: { client: 'optional', server: 'required' },
+        downloads: [item.downloadUrl],
+        fileSize: item.fileSize || 0,
+      });
+    } else {
+      manualRefs.push({ path: relPath, sha512: item.sha512 || null, provider: item.provider || 'manual' });
+    }
+  }
+
+  const dependencies = {};
+  if (context.minecraftVersion) dependencies.minecraft = context.minecraftVersion;
+  if (context.loader === 'fabric') dependencies['fabric-loader'] = '*';
+  else if (context.loader === 'quilt') dependencies['quilt-loader'] = '*';
+  else if (context.loader === 'forge') dependencies.forge = '*';
+  else if (context.loader === 'neoforge') dependencies.neoforge = '*';
+
+  const indexJson = {
+    formatVersion: 1,
+    game: 'minecraft',
+    versionId: String(versionId || '1.0.0').slice(0, 32),
+    name: safeName,
+    summary: String(summary || `Exported by VoxelHelm for ${context.loader || 'minecraft'} ${context.minecraftVersion || ''}`).slice(0, 240),
+    files,
+    dependencies,
+  };
+
+  const exportsDir = path.join(serverDir, 'exports');
+  await fs.mkdir(exportsDir, { recursive: true });
+  const mrpackPath = path.join(exportsDir, `${safeName}.mrpack`);
+  const zipBuf = buildZipArchive([
+    { name: 'modrinth.index.json', data: JSON.stringify(indexJson, null, 2) },
+    { name: 'voxelhelm-export-manifest.json', data: JSON.stringify({ exportedAt: new Date().toISOString(), manualRefs }, null, 2) },
+  ]);
+  const tmp = path.join(exportsDir, `.${safeName}.${randomUUID()}.tmp`);
+  await fs.writeFile(tmp, zipBuf);
+  await fs.rename(tmp, mrpackPath);
+  return { path: mrpackPath, fileCount: files.length, manualRefCount: manualRefs.length, format: 'mrpack' };
 }

@@ -20,6 +20,10 @@ import {
   identifyManualContentByHash,
   checkContentUpdates,
   analyzeMigrationCompatibility,
+  saveModProfile,
+  listModProfiles,
+  applyModProfile,
+  exportModrinthPack,
 } from './content-manager.js';
 import {
   discoverJavaInstallations,
@@ -27,6 +31,8 @@ import {
   recommendedJavaForMinecraft,
   getServerJavaPreference,
   setServerJavaPreference,
+  getServerResourceLimits,
+  setServerResourceLimits,
 } from './java-manager.js';
 import {
   createServerInstance,
@@ -44,6 +50,7 @@ import {
   createEntry,
   renameEntry,
   deleteEntry,
+  copyFileBetweenServers,
 } from './file-manager.js';
 import { listPlayers, inspectPlayerProfile, mutatePlayerList } from './player-manager.js';
 import {
@@ -70,6 +77,7 @@ export function createExperienceRouter({
   getSelected,
   getChild,
   getSessionId = () => 'default-session',
+  getRegisteredServerDirs = async () => [],
   acquireMutation = () => () => {},
   configureRemoteListener = async () => ({ listening: false }),
   getRemoteListenerStatus = () => ({ listening: false, optedIn: false, host: '127.0.0.1', port: 0 }),
@@ -459,9 +467,10 @@ export function createExperienceRouter({
     const serverScoped = new Set([
       'content-context', 'content-plan', 'content-execute', 'content-installed',
       'content-toggle', 'content-remove', 'content-pin', 'content-identify', 'content-updates',
-      'java-get-server', 'java-set-server',
+      'mod-profile-save', 'mod-profile-list', 'mod-profile-apply', 'modpack-export',
+      'java-get-server', 'java-set-server', 'server-limits-get', 'server-limits-set',
       'server-migrate', 'server-migration-compatibility', 'docker-compose-write',
-      'files-list', 'files-read', 'files-write', 'files-create', 'files-rename', 'files-delete',
+      'files-list', 'files-read', 'files-write', 'files-create', 'files-rename', 'files-delete', 'files-copy-between',
       'players-list', 'players-profile', 'players-mutate',
       'proxy-inspect', 'proxy-upsert',
       'worlds-list', 'worlds-regions', 'worlds-region-delete',
@@ -556,9 +565,24 @@ export function createExperienceRouter({
       const apiKey = await getCurseForgeKey(data);
       return checkContentUpdates(selected, { curseforgeApiKey: apiKey });
     }
+    if (action === 'mod-profile-save') return saveModProfile(selected, data.name);
+    if (action === 'mod-profile-list') return listModProfiles(selected);
+    if (action === 'mod-profile-apply') {
+      const release = acquireMutation();
+      try {
+        return await withServerOperationLock(selected, 'mod-profile-apply', () =>
+          applyModProfile(selected, data.name, { serverRunning: running })
+        );
+      } finally {
+        release();
+      }
+    }
+    if (action === 'modpack-export') return exportModrinthPack(selected, data);
 
     if (action === 'java-get-server') return { javaPath: await getServerJavaPreference(selected) };
     if (action === 'java-set-server') return setServerJavaPreference(selected, data.javaPath ?? null);
+    if (action === 'server-limits-get') return getServerResourceLimits(selected);
+    if (action === 'server-limits-set') return setServerResourceLimits(selected, data || {});
     if (action === 'server-migration-compatibility') {
       const apiKey = await getCurseForgeKey(data);
       return analyzeMigrationCompatibility(selected, {
@@ -585,6 +609,25 @@ export function createExperienceRouter({
     if (action === 'files-create') return createEntry(selected, data.path, data.kind || 'file');
     if (action === 'files-rename') return renameEntry(selected, data.from, data.to);
     if (action === 'files-delete') return deleteEntry(selected, data.path, { confirmed: data.confirmed === true });
+    if (action === 'files-copy-between') {
+      const destRaw = String(data.targetServerDir || selected || '').trim();
+      if (!destRaw || !path.isAbsolute(destRaw)) {
+        throw Error('Target server must be selected or registered in Server Registry');
+      }
+      const destReal = await fs.realpath(destRaw).catch(() => path.resolve(destRaw));
+      const regDirs = await Promise.all(
+        [selected, ...(await getRegisteredServerDirs())].map((d) => fs.realpath(d).catch(() => path.resolve(d)))
+      );
+      if (!new Set(regDirs).has(destReal)) {
+        throw Error('Target server must be selected or registered in Server Registry');
+      }
+      const release = acquireMutation();
+      try {
+        return await copyFileBetweenServers(selected, data.from, destReal, data.to, { overwrite: data.overwrite === true });
+      } finally {
+        release();
+      }
+    }
 
     if (action === 'players-list') return listPlayers(selected);
     if (action === 'players-profile') return inspectPlayerProfile(selected, data.uuid);

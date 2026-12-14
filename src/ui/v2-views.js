@@ -330,11 +330,42 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
       }, updatesBtn)
     );
 
+    const profileNameInput = el('input', { type: 'text', id: 'v2ModProfileName', 'data-placeholder': 'v2ModProfilePh', placeholder: t('v2ModProfilePh') });
+    const saveProfileBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2SaveModProfileBtn',
+      text: t('v2SaveModProfileBtn'),
+      onClick: () => run(async () => {
+        const res = await api('mod-profile-save', { name: profileNameInput.value || 'default' });
+        notify(`Saved profile ${res.name} (${res.items?.length || 0} items)`);
+      }),
+    });
+    const applyProfileBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2ApplyModProfileBtn',
+      text: t('v2ApplyModProfileBtn'),
+      onClick: () => run(async () => {
+        const res = await api('mod-profile-apply', { name: profileNameInput.value || 'default' });
+        notify(`Applied profile ${res.profile}: ${res.appliedChanges} change(s)`);
+        await refreshInstalled();
+      }),
+    });
+    const exportMrpackBtn = el('button', {
+      type: 'button',
+      'data-i': 'v2ExportMrpackBtn',
+      text: t('v2ExportMrpackBtn'),
+      onClick: () => run(async () => {
+        const res = await api('modpack-export', { name: profileNameInput.value || 'voxelhelm-pack' });
+        notify(`Exported ${res.format}: ${res.path}`);
+      }),
+    });
+
     ccRoot.append(
       title,
       ctxBanner,
       controls,
       el('div', { className: 'path-group' }, [preBackupCheck, preBackupLabel]),
+      el('div', { className: 'path-group' }, [profileNameInput, saveProfileBtn, applyProfileBtn, exportMrpackBtn]),
       opBar,
       detailBox,
       resultsBox,
@@ -1078,6 +1109,25 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
         autoCoolInput.value = String(p.cooldownMs || 3000);
       }),
     });
+    const limitsMinInput = el('input', { type: 'number', id: 'v2LimitsMinMb', min: '128', max: '131072', 'data-placeholder': 'v2LimitsMinPh', placeholder: t('v2LimitsMinPh') });
+    const limitsMaxInput = el('input', { type: 'number', id: 'v2LimitsMaxMb', min: '256', max: '131072', 'data-placeholder': 'v2LimitsMaxPh', placeholder: t('v2LimitsMaxPh') });
+    const limitsFlagsInput = el('input', { type: 'text', id: 'v2LimitsFlags', 'data-placeholder': 'v2LimitsFlagsPh', placeholder: t('v2LimitsFlagsPh') });
+    const limitsSaveBtn = el('button', {
+      type: 'button',
+      className: 'primary',
+      'data-i': 'v2LimitsSaveBtn',
+      text: t('v2LimitsSaveBtn'),
+      onClick: () => run(async () => {
+        const flags = limitsFlagsInput.value.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
+        const saved = await api('server-limits-set', {
+          minMemoryMb: limitsMinInput.value ? Number(limitsMinInput.value) : null,
+          memoryMb: limitsMaxInput.value ? Number(limitsMaxInput.value) : null,
+          jvmFlags: flags,
+        });
+        notify(`Saved JVM limits: min=${saved.minMemoryMb || '-'}M max=${saved.memoryMb || '-'}M`);
+      }),
+    });
+
     autoMount.replaceChildren(
       el('div', { className: 'section-block' }, [
         el('h2', { 'data-i': 'v2AutoRestartTitle', text: t('v2AutoRestartTitle') }),
@@ -1090,6 +1140,10 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
           autoSaveBtn,
           autoLoadBtn,
         ]),
+      ]),
+      el('div', { className: 'section-block' }, [
+        el('h2', { 'data-i': 'v2LimitsTitle', text: t('v2LimitsTitle') }),
+        el('div', { className: 'path-group' }, [limitsMinInput, limitsMaxInput, limitsFlagsInput, limitsSaveBtn]),
       ]),
       el('div', { className: 'section-block' }, [nameInput, cmdsInput, el('div', { className: 'path-group' }, [saveBtn, loadScriptsBtn]), listBox])
     );
@@ -1735,10 +1789,30 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
           }
         }),
     });
+    const notifBtn = el('button', {
+      type: 'button',
+      id: 'v2NotificationsBtn',
+      'data-i': 'v2NotificationsBtn',
+      text: t('v2NotificationsBtn'),
+      onClick: () => run(async () => {
+        const res = await api('notifications-list');
+        out.textContent = JSON.stringify(res, null, 2);
+      }),
+    });
+    const notifClearBtn = el('button', {
+      type: 'button',
+      id: 'v2NotificationsClearBtn',
+      'data-i': 'v2NotificationsClearBtn',
+      text: t('v2NotificationsClearBtn'),
+      onClick: () => run(async () => {
+        await api('notifications-clear');
+        out.textContent = '[]';
+      }),
+    });
     devMount.replaceChildren(
       el('div', { className: 'section-block' }, [
         el('h2', { 'data-i': 'v2DevToolsTitle', text: t('v2DevToolsTitle') }),
-        el('div', { className: 'path-group' }, [inspectContractBtn, inspectCtxBtn, healthHistBtn, metricsHistBtn, metricsExportBtn]),
+        el('div', { className: 'path-group' }, [inspectContractBtn, inspectCtxBtn, healthHistBtn, metricsHistBtn, metricsExportBtn, notifBtn, notifClearBtn]),
         out,
       ])
     );

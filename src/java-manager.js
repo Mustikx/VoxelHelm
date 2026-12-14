@@ -419,26 +419,83 @@ export async function installManagedJava(
   }
 }
 
-export async function getServerJavaPreference(serverDir) {
+const ALLOWED_JVM_FLAG_RE = /^(?:-XX:\+(?:UseG1GC|UseZGC|UseShenandoahGC|ParallelRefProcEnabled|UnlockExperimentalVMOptions|AlwaysPreTouch|DisableExplicitGC|PerfDisableSharedMem)|-XX:(?:MaxGCPauseMillis|G1NewSizePercent|G1MaxNewSizePercent|G1HeapRegionSize|G1ReservePercent|InitiatingHeapOccupancyPercent|SurvivorRatio)=\d{1,6}[MGK]?|-Xmn\d{1,6}[MG])$/;
+
+async function readServerMeta(serverDir) {
   const prefFile = path.join(serverDir, '.voxelhelm-server.json');
   try {
     const data = JSON.parse(await fs.readFile(prefFile, 'utf8'));
-    return data?.javaPath || null;
+    return data && typeof data === 'object' ? data : {};
   } catch {
-    return null;
+    return {};
   }
 }
 
-export async function setServerJavaPreference(serverDir, javaPath) {
-  if (javaPath !== null) await verifyJavaExecutable(javaPath);
+async function writeServerMeta(serverDir, patch) {
+  const existing = await readServerMeta(serverDir);
+  const updated = { ...existing, ...patch };
   const prefFile = path.join(serverDir, '.voxelhelm-server.json');
-  let existing = {};
-  try {
-    existing = JSON.parse(await fs.readFile(prefFile, 'utf8'));
-  } catch {}
-  const updated = { ...existing, javaPath };
   const tmp = path.join(serverDir, `.voxelhelm-server.${randomUUID()}.tmp`);
   await fs.writeFile(tmp, JSON.stringify(updated, null, 2), 'utf8');
   await fs.rename(tmp, prefFile);
   return updated;
+}
+
+export async function getServerJavaPreference(serverDir) {
+  const data = await readServerMeta(serverDir);
+  return data.javaPath || null;
+}
+
+export async function setServerJavaPreference(serverDir, javaPath) {
+  if (javaPath !== null) await verifyJavaExecutable(javaPath);
+  return writeServerMeta(serverDir, { javaPath });
+}
+
+export async function getServerResourceLimits(serverDir) {
+  const data = await readServerMeta(serverDir);
+  return {
+    memoryMb: Number.isSafeInteger(data.memoryMb) ? data.memoryMb : null,
+    minMemoryMb: Number.isSafeInteger(data.minMemoryMb) ? data.minMemoryMb : null,
+    jvmFlags: Array.isArray(data.jvmFlags) ? data.jvmFlags.filter((f) => ALLOWED_JVM_FLAG_RE.test(String(f))) : [],
+  };
+}
+
+export async function setServerResourceLimits(serverDir, { memoryMb = null, minMemoryMb = null, jvmFlags = [] } = {}) {
+  let cleanMax = null;
+  if (memoryMb !== null && memoryMb !== '') {
+    const parsed = Number(memoryMb);
+    if (!Number.isSafeInteger(parsed) || parsed < 256 || parsed > 131072) {
+      throw Error('memoryMb must be an integer between 256 and 131072 MiB');
+    }
+    cleanMax = parsed;
+  }
+  let cleanMin = null;
+  if (minMemoryMb !== null && minMemoryMb !== '') {
+    const parsed = Number(minMemoryMb);
+    if (!Number.isSafeInteger(parsed) || parsed < 128 || parsed > 131072) {
+      throw Error('minMemoryMb must be an integer between 128 and 131072 MiB');
+    }
+    cleanMin = parsed;
+  }
+  if (cleanMax !== null && cleanMin !== null && cleanMin > cleanMax) {
+    throw Error('minMemoryMb cannot exceed memoryMb');
+  }
+  if (!Array.isArray(jvmFlags) || jvmFlags.length > 24) {
+    throw Error('jvmFlags must be an array of at most 24 allowlisted flags');
+  }
+  const cleanFlags = [];
+  for (const raw of jvmFlags) {
+    const flag = String(raw || '').trim();
+    if (!flag) continue;
+    if (!ALLOWED_JVM_FLAG_RE.test(flag)) {
+      throw Error(`JVM flag rejected by allowlist policy: ${flag}`);
+    }
+    if (!cleanFlags.includes(flag)) cleanFlags.push(flag);
+  }
+  await writeServerMeta(serverDir, {
+    memoryMb: cleanMax,
+    minMemoryMb: cleanMin,
+    jvmFlags: cleanFlags,
+  });
+  return getServerResourceLimits(serverDir);
 }

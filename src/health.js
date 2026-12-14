@@ -32,3 +32,48 @@ export function assessServerHealth({ state, started, processUsage, tickMetrics }
   if (Number.isFinite(tickMetrics.p95Mspt1m) && tickMetrics.p95Mspt1m > 50) reasons.push('HIGH_P95_MSPT');
   return { status: reasons.length ? 'degraded' : 'healthy', reasons };
 }
+
+/**
+ * Computes an overall weighted 0-100 operational server health score combining
+ * lifecycle state, tick TPS/MSPT, host memory pressure, and latest Smart Doctor findings.
+ */
+export function computeWeightedHealthScore({ state, health, usage, tickMetrics, doctorSummary } = {}) {
+  let score = state === 'crashed' ? 20 : state === 'running' ? 100 : 88;
+  const factors = [];
+
+  if (health?.status === 'degraded') {
+    score -= 20;
+    factors.push('health-degraded');
+  } else if (health?.status === 'critical') {
+    score -= 45;
+    factors.push('health-critical');
+  }
+
+  if (Number.isFinite(tickMetrics?.tps1m) && tickMetrics.tps1m < 19.5) {
+    const tpsPenalty = Math.min(25, Math.round((20 - tickMetrics.tps1m) * 4));
+    score -= tpsPenalty;
+    if (tpsPenalty > 0) factors.push('tps-drop');
+  }
+
+  if (Number.isFinite(tickMetrics?.p95Mspt1m) && tickMetrics.p95Mspt1m > 50) {
+    const msptPenalty = Math.min(15, Math.round((tickMetrics.p95Mspt1m - 50) / 5));
+    score -= msptPenalty;
+    if (msptPenalty > 0) factors.push('mspt-spike');
+  }
+
+  const memPct = Number.isFinite(usage?.memUsedPercent) ? usage.memUsedPercent : usage?.ram;
+  if (Number.isFinite(memPct) && memPct > 88) {
+    score -= 10;
+    factors.push('host-ram-pressure');
+  }
+
+  if (doctorSummary && Number.isFinite(doctorSummary.score) && doctorSummary.score < 100) {
+    const docPenalty = Math.round((100 - doctorSummary.score) * 0.3);
+    score -= docPenalty;
+    if (docPenalty > 0) factors.push('doctor-findings');
+  }
+
+  const bounded = Math.max(0, Math.min(100, Math.round(score)));
+  const grade = bounded >= 85 ? 'A' : bounded >= 70 ? 'B' : bounded >= 50 ? 'C' : 'D';
+  return { score: bounded, grade, factors };
+}

@@ -153,3 +153,44 @@ export async function deleteEntry(serverDir, relPath, { confirmed = false } = {}
   await fs.rm(target, { recursive: st.isDirectory(), force: false });
   return { deleted: relative };
 }
+
+const MAX_TRANSFER_BYTES = 64 * 1024 * 1024;
+
+export async function copyFileBetweenServers(
+  srcServerDir,
+  srcRelPath,
+  destServerDir,
+  destRelPath,
+  { overwrite = false, maxBytes = MAX_TRANSFER_BYTES } = {}
+) {
+  const src = await resolveSafeServerPath(srcServerDir, srcRelPath);
+  const dest = await resolveSafeServerPath(destServerDir, destRelPath || src.relative);
+  if (!src.relative || !dest.relative) throw Error('Invalid source or destination path');
+  if (src.realRoot === dest.realRoot && src.relative === dest.relative) {
+    throw Error('Source and destination paths refer to the same file');
+  }
+  const srcStat = await fs.lstat(src.target);
+  if (srcStat.isSymbolicLink() || !srcStat.isFile()) {
+    throw Error('Cross-server copy only supports regular non-symlink files');
+  }
+  if (srcStat.size > maxBytes) {
+    throw Error(`File exceeds ${Math.round(maxBytes / 1024 / 1024)} MiB cross-server transfer limit`);
+  }
+  const destExists = await fs.lstat(dest.target).catch((e) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+  if (destExists) {
+    if (destExists.isSymbolicLink() || destExists.isDirectory()) {
+      throw Error('Destination target must be a regular file');
+    }
+    if (!overwrite) throw Error('Destination file already exists');
+  }
+  await fs.mkdir(path.dirname(dest.target), { recursive: true });
+  const temp = path.join(path.dirname(dest.target), `.vh-copy-${randomUUID()}.tmp`);
+  try {
+    await fs.copyFile(src.target, temp);
+    await fs.rename(temp, dest.target);
+  } catch (err) {
+    await fs.rm(temp, { force: true }).catch(() => {});
+    throw err;
+  }
+  return { from: src.relative, to: dest.relative, size: srcStat.size };
+}

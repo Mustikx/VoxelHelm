@@ -8,7 +8,7 @@ import { spawn, execFile } from 'node:child_process';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { getProcessUsage } from './metrics.js';
-import { assessServerHealth } from './health.js';
+import { assessServerHealth, computeWeightedHealthScore } from './health.js';
 import { createDesktopHealth } from './desktop-health.js';
 import { createDesktopPluginService } from './desktop-plugin.js';
 import { createDesktopLab } from './desktop-lab.js';
@@ -31,7 +31,7 @@ import { remoteOperation } from './remote.js';
 import { aiAdvice, listOllamaModels } from './ai.js';
 import { compatibleVersions, versionByHash } from './modrinth.js';
 import { resolveJavaStrict, verifyJavaExecutable } from './environment.js';
-import { getServerJavaPreference } from './java-manager.js';
+import { getServerJavaPreference, getServerResourceLimits } from './java-manager.js';
 import { diagnoseFile, redact } from './doctor.js';
 import {
   PROPERTY_SCHEMA,
@@ -258,7 +258,22 @@ const migrationReady =
     : fs.mkdir(stateRoot, { recursive: true, mode: 0o700 }).then(() => ({ migrated: false })).catch(() => ({ migrated: false }));
 let autoRestartTimer = null;
 let metricsHistory = [];
+let lastDoctorSummary = null;
+const notifications = [];
 const MAX_METRICS_HISTORY = 120;
+const MAX_NOTIFICATIONS = 200;
+
+function pushNotification(level, category, message, meta = null) {
+  notifications.push({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    ts: new Date().toISOString(),
+    level,
+    category,
+    message: redact(String(message || '')).slice(0, 400),
+    meta: meta && typeof meta === 'object' ? meta : null,
+  });
+  while (notifications.length > MAX_NOTIFICATIONS) notifications.shift();
+}
 
 function recordMetricSample(usage, processUsage, tickMetrics) {
   const sample = {
@@ -783,6 +798,7 @@ const experienceRouter = createExperienceRouter({
   getSelected: () => selected,
   getChild: () => child,
   getSessionId: () => token,
+  getRegisteredServerDirs: async () => (await registryReady).list().servers.map((s) => s.path),
   acquireMutation: acquireDesktopMutation,
   sendServerCommand: (cmd) => writeServerCommand(child, cmd),
   configureRemoteListener,
@@ -946,6 +962,7 @@ async function apiImpl(action, data, access) {
     if (selected !== d) {
       spark.reset();
       metricsHistory = [];
+    lastDoctorSummary = null;
       lines = [];
       pending = '';
       started = null;
@@ -969,6 +986,11 @@ async function apiImpl(action, data, access) {
   if (action === 'auto-restart-get') return (await registryReady).getPolicy();
   if (action === 'auto-restart-configure') return (await registryReady).configureAutoRestart(data || {});
   if (action === 'metrics-history') return { serverId: desktopServerId(selected), samples: metricsHistory.slice() };
+  if (action === 'notifications-list') return { items: notifications.slice().reverse() };
+  if (action === 'notifications-clear') {
+    notifications.length = 0;
+    return { cleared: true };
+  }
   if (action === 'choose') return nativeChoose('directory');
   if (action === 'choose-file') return nativeChoose('file');
   if (action === 'properties-schema') return serializePropertySchema();
@@ -999,6 +1021,7 @@ async function apiImpl(action, data, access) {
     const tickMetrics = child ? spark.read() : null;
     const usage = systemUsage();
     recordMetricSample(usage, processUsage, tickMetrics);
+    const health = assessServerHealth({ state, started, processUsage, tickMetrics });
     return {
       selected,
       running: !!child,
@@ -1011,7 +1034,8 @@ async function apiImpl(action, data, access) {
       processUsage,
       tickMetrics,
       metricsHistory: metricsHistory.slice(-60),
-      health: assessServerHealth({ state, started, processUsage, tickMetrics }),
+      health,
+      healthScore: computeWeightedHealthScore({ state, health, usage, tickMetrics, doctorSummary: lastDoctorSummary }),
       backupSchedule: schedule.status(),
       backupDeferred: !!child && !!schedule.due(),
       appMemory: process.memoryUsage().rss,
@@ -1201,13 +1225,17 @@ async function apiImpl(action, data, access) {
     const logsDir = path.join(selected, 'logs');
     const dirStat = await fs.lstat(logsDir);
     if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) throw Error('Expected a regular log or report file');
-    return diagnoseFile(path.join(logsDir, 'latest.log'));
+    const report = await diagnoseFile(path.join(logsDir, 'latest.log'));
+    lastDoctorSummary = report.summary || null;
+    return report;
   }
   if (action === 'analyze-file') {
     if (typeof data.path !== 'string' || !path.isAbsolute(data.path)) {
       throw Error('Enter an absolute log or crash report path');
     }
-    return diagnoseFile(data.path);
+    const report = await diagnoseFile(data.path);
+    lastDoctorSummary = report.summary || null;
+    return report;
   }
   if (action === 'start') {
     return withServerOperationLock(selected, 'server-start', async () => {
@@ -1274,7 +1302,13 @@ async function apiImpl(action, data, access) {
         throw err;
       }
 
-      proc = spawn(java, ['-jar', jar, 'nogui'], {
+      const limits = await getServerResourceLimits(selected);
+      const jvmArgs = [];
+      if (limits.minMemoryMb) jvmArgs.push(`-Xms${limits.minMemoryMb}M`);
+      if (limits.memoryMb) jvmArgs.push(`-Xmx${limits.memoryMb}M`);
+      if (Array.isArray(limits.jvmFlags) && limits.jvmFlags.length) jvmArgs.push(...limits.jvmFlags);
+
+      proc = spawn(java, [...jvmArgs, '-jar', jar, 'nogui'], {
         cwd: selected,
         stdio: ['pipe', 'pipe', 'pipe'],
         shell: false,
@@ -1361,10 +1395,12 @@ async function apiImpl(action, data, access) {
           } else if (portBindFailed) {
             serverState = 'crashed';
             lastFailureCode = 'port-in-use';
+            pushNotification('error', 'lifecycle', 'Server crashed: port already in use');
           } else if (!wasStopping && (code !== 0 || Boolean(signal))) {
             append('Unexpected server exit.\n');
             serverState = 'crashed';
             lastFailureCode = corruptJarDetected ? 'corrupt-jar' : 'unexpected-exit';
+            pushNotification('critical', 'lifecycle', `Unexpected server exit (${lastFailureCode}, exit=${code ?? signal})`);
             if (!corruptJarDetected && lastStartedJar) {
               const crashedServer = selected;
               const crashedJar = lastStartedJar;
@@ -1373,11 +1409,15 @@ async function apiImpl(action, data, access) {
                 .then((decision) => {
                   if (!decision.shouldRestart || selected !== crashedServer || child || serverState !== 'crashed') {
                     if (decision.reason === 'crash-loop-limit') {
-                      append(`Auto-restart paused: crash limit (${decision.recentCrashes}) exceeded within policy window.\n`);
+                      const msg = `Auto-restart paused: crash limit (${decision.recentCrashes}) exceeded within policy window.`;
+                      append(msg + '\n');
+                      pushNotification('critical', 'auto-restart', msg);
                     }
                     return;
                   }
-                  append(`Auto-restart scheduled in ${decision.delayMs} ms (crash ${decision.recentCrashes}/${decision.maxRestarts}).\n`);
+                  const schedMsg = `Auto-restart scheduled in ${decision.delayMs} ms (crash ${decision.recentCrashes}/${decision.maxRestarts}).`;
+                  append(schedMsg + '\n');
+                  pushNotification('warn', 'auto-restart', schedMsg);
                   if (autoRestartTimer) clearTimeout(autoRestartTimer);
                   autoRestartTimer = setTimeout(() => {
                     autoRestartTimer = null;
@@ -1745,12 +1785,14 @@ server.listen(runtimeOpts.port, runtimeOpts.host, () => {
     void fs
       .mkdir(stateRoot, { recursive: true, mode: 0o700 })
       .then(() => fs.writeFile(urlFile, fullUrl + '\n', { mode: 0o600 }))
-      .catch(() => {});
-    if (runtimeOpts.noTokenLog) {
-      console.log(`VoxelHelm headless: http://127.0.0.1:${port}/ (session URL written to ${urlFile})`);
-    } else {
-      console.log('VoxelHelm headless: ' + fullUrl);
-    }
+      .catch(() => {})
+      .finally(() => {
+        if (runtimeOpts.noTokenLog) {
+          console.log(`VoxelHelm headless: http://127.0.0.1:${port}/ (session URL written to ${urlFile})`);
+        } else {
+          console.log('VoxelHelm headless: ' + fullUrl);
+        }
+      });
     return;
   }
   if (runtimeOpts.openBrowser || process.argv.includes('--open')) {
