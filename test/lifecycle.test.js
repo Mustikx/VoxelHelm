@@ -515,14 +515,16 @@ test('desktop lifecycle: bad JAVA_HOME, corrupt/dir JAR, duplicate start, busy p
   assert.equal(stoppedStatus.serverState, 'stopped');
   assert.equal(stoppedStatus.health.status, 'stopped');
   let autoEvent;
+  let lastEvents = [];
   const autoDeadline = Date.now() + 20000;
   do {
     const result = await call('automation-list');
-    autoEvent = result.body.result.events.find(event => event.type === 'backup.created');
+    lastEvents = result.body.result.events || [];
+    autoEvent = lastEvents.find(event => event.type === 'backup.created');
     if (autoEvent) break;
     await new Promise(resolve => setTimeout(resolve, 30));
   } while (Date.now() < autoDeadline);
-  assert.ok(autoEvent, 'clean stop should trigger the configured backup');
+  assert.ok(autoEvent, `clean stop should trigger the configured backup (events=${JSON.stringify(lastEvents)})`);
   assert.equal((await call('backup-verify', { source: autoEvent.path })).body.result.verified, true);
   assert.equal((await call('automation-rule-remove', { ruleId: automatic.body.result.id, confirmed: true })).status, 200);
 

@@ -153,7 +153,7 @@ test('Live 2 (experience): Real PaperMC + Mojang API lookup, live desktop HTTP s
 
     const chromePath = findBrowserExecutable();
     assert.ok(chromePath, 'Chrome/Chromium binary required for live UI check');
-    const browser = await chromium.launch({ executablePath: chromePath, headless: true });
+    const browser = await chromium.launch({ executablePath: chromePath, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
     try {
       const page = await browser.newPage();
       await page.goto(localOrigin + '/#' + token, { waitUntil: 'domcontentloaded' });

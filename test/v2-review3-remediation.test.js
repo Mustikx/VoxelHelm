@@ -319,7 +319,7 @@ test('Defects #4 & #7: Remote dashboard authenticated listener + Real Chrome bro
     return;
   }
 
-  const browser = await chromium.launch({ executablePath: chromePath, headless: true });
+  const browser = await chromium.launch({ executablePath: chromePath, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   try {
     const page = await browser.newPage();
     await page.goto(`${localOrigin}/#${token}`, { waitUntil: 'domcontentloaded' });

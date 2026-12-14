@@ -195,7 +195,7 @@ test('v1.0.2 Req 3 & 6: Remote Web Dashboard UI controls (LAN/TLS/Role/Rotate/Re
   const chromePath = findBrowserExecutable();
   assert.ok(chromePath, 'Chromium/Chrome binary required for UI check');
 
-  const browser = await chromium.launch({ executablePath: chromePath, headless: true });
+  const browser = await chromium.launch({ executablePath: chromePath, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   try {
     const page = await browser.newPage();
     await page.goto(`${origin}/#${token}`, { waitUntil: 'domcontentloaded' });

@@ -154,9 +154,12 @@ test('endurance: 2,000 loopback /healthz, /metrics, and /api requests keep RSS b
     }
     assert.ok(lastRss - firstRss < 64 * 1024 * 1024, `Unexpected RSS growth: ${(lastRss - firstRss) / 1024 / 1024} MiB`);
   } finally {
-    const exited = new Promise((r) => daemon.child.once('exit', r));
-    daemon.child.kill();
-    await exited;
-    await fs.rm(root, { recursive: true, force: true });
+    if (daemon.child.exitCode === null && daemon.child.signalCode === null) {
+      const exited = new Promise((r) => daemon.child.once('exit', r));
+      daemon.child.kill('SIGTERM');
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))]);
+      if (daemon.child.exitCode === null) daemon.child.kill('SIGKILL');
+    }
+    await fs.rm(root, { recursive: true, force: true }).catch(() => {});
   }
 });

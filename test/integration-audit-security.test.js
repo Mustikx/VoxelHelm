@@ -306,7 +306,7 @@ test('Audit G, H & Integration: Desktop HTTP routes ALL Lab features, rejects pl
     // Real Chrome/Chromium check that Sandbox Lab view renders all wired controls and translates TR/EN/RU
     const chromePath = findBrowserExecutable();
     if (chromePath) {
-      const browser = await chromium.launch({ executablePath: chromePath, headless: true });
+      const browser = await chromium.launch({ executablePath: chromePath, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
       try {
         const page = await browser.newPage();
         await page.goto(`${origin}/#${token}`, { waitUntil: 'domcontentloaded' });

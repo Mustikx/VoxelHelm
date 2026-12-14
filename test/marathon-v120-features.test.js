@@ -205,10 +205,13 @@ test('headless desktop HTTP API integrates notifications, limits, cross-server c
 
     assert.equal((await apiPost(daemon.baseUrl, daemon.token, 'notifications-clear')).body.cleared, true);
   } finally {
-    const exited = new Promise((r) => daemon.child.once('exit', r));
-    daemon.child.kill();
-    await exited;
-    await fs.rm(root, { recursive: true, force: true });
+    if (daemon.child.exitCode === null && daemon.child.signalCode === null) {
+      const exited = new Promise((r) => daemon.child.once('exit', r));
+      daemon.child.kill('SIGTERM');
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))]);
+      if (daemon.child.exitCode === null) daemon.child.kill('SIGKILL');
+    }
+    await fs.rm(root, { recursive: true, force: true }).catch(() => {});
   }
 });
 
@@ -283,9 +286,12 @@ test('Chrome E2E verifies Mod Profiles, .mrpack Export, JVM Resource Limits & Ev
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close?.().catch(() => {});
-    const exited = new Promise((r) => daemon.child.once('exit', r));
-    daemon.child.kill();
-    await exited;
-    await fs.rm(root, { recursive: true, force: true });
+    if (daemon.child.exitCode === null && daemon.child.signalCode === null) {
+      const exited = new Promise((r) => daemon.child.once('exit', r));
+      daemon.child.kill('SIGTERM');
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))]);
+      if (daemon.child.exitCode === null) daemon.child.kill('SIGKILL');
+    }
+    await fs.rm(root, { recursive: true, force: true }).catch(() => {});
   }
 });

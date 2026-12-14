@@ -243,8 +243,12 @@ test('Headless desktop mode exposes /healthz, rate limits brute-force tokens (42
     }
     assert.equal(got429, true, 'Repeated bad token attempts must trigger HTTP 429');
   } finally {
-    d1.child.kill('SIGTERM');
-    await new Promise((r) => d1.child.once('exit', r));
+    if (d1.child.exitCode === null && d1.child.signalCode === null) {
+      const exited = new Promise((r) => d1.child.once('exit', r));
+      d1.child.kill('SIGTERM');
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))]);
+      if (d1.child.exitCode === null) d1.child.kill('SIGKILL');
+    }
   }
 
   // Restart daemon against same dataDir and verify selected server is automatically recovered
@@ -260,8 +264,12 @@ test('Headless desktop mode exposes /healthz, rate limits brute-force tokens (42
     assert.ok(Array.isArray(st.result.metricsHistory));
     assert.ok(st.result.metricsHistory.length >= 1);
   } finally {
-    d2.child.kill('SIGTERM');
-    await new Promise((r) => d2.child.once('exit', r));
+    if (d2.child.exitCode === null && d2.child.signalCode === null) {
+      const exited = new Promise((r) => d2.child.once('exit', r));
+      d2.child.kill('SIGTERM');
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))]);
+      if (d2.child.exitCode === null) d2.child.kill('SIGKILL');
+    }
   }
 
   // Keep desktopUrl referenced cleanly
