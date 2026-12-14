@@ -68,18 +68,27 @@ test('ci.yml uses least-privilege permissions and tests Ubuntu, Windows, macOS o
   assert.deepEqual(parsed.permissions, {});
 
   const testJob = parsed.jobs?.test;
+  const macosJob = parsed.jobs?.['test-macos'];
+  const armJob = parsed.jobs?.['test-linux-arm64'];
   const packageJob = parsed.jobs?.['package-windows'];
 
   assert.ok(testJob && typeof testJob === 'object', 'test job must be defined');
+  assert.ok(macosJob && typeof macosJob === 'object', 'test-macos job must be defined');
+  assert.ok(armJob && typeof armJob === 'object', 'test-linux-arm64 job must be defined');
   assert.ok(packageJob && typeof packageJob === 'object', 'package-windows job must be defined');
 
-  assert.deepEqual(testJob.permissions, { contents: 'read' });
-  assert.deepEqual(packageJob.permissions, { contents: 'read' });
+  for (const [name, job] of Object.entries(parsed.jobs || {})) {
+    assert.deepEqual(job?.permissions, { contents: 'read' }, `${name} must use least-privilege contents:read`);
+  }
 
   const matrix = testJob.strategy?.matrix;
   assert.ok(matrix && typeof matrix === 'object', 'test job must define strategy.matrix');
-  assert.deepEqual([...(matrix.os || [])].sort(), ['macos-latest', 'ubuntu-latest', 'windows-latest']);
+  assert.deepEqual([...(matrix.os || [])].sort(), ['ubuntu-latest', 'windows-latest']);
   assert.deepEqual([...(matrix.node || [])].map(Number).sort((a, b) => a - b), [24, 26]);
+  assert.match(String(macosJob['runs-on'] || ''), /^macos-/);
+  assert.deepEqual([...(macosJob.strategy?.matrix?.node || [])].map(Number).sort((a, b) => a - b), [24, 26]);
+  assert.equal(armJob['runs-on'], 'ubuntu-24.04-arm');
+  assert.deepEqual([...(armJob.strategy?.matrix?.node || [])].map(Number).sort((a, b) => a - b), [24, 26]);
 });
 
 test('1.1.0 version parity across package manifests, UI badges, and User-Agent headers', async () => {
