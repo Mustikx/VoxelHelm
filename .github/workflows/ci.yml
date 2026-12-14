@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         node: [24, 26]
     runs-on: ${{ matrix.os }}
     steps:
@@ -29,6 +29,32 @@ jobs:
         run: npx playwright-core install --with-deps chromium
       - name: Install Playwright Chromium (Windows/macOS)
         if: runner.os != 'Linux'
+        run: npx playwright-core install chromium
+      - run: npm audit --omit=dev
+      - run: npm run test:ci
+        env:
+          VOXELHELM_TEST_CONCURRENCY: 2
+      - run: npm pack --dry-run
+
+  test-macos:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - run: npm ci
+      - name: Install Playwright Chromium (macOS)
         run: npx playwright-core install chromium
       - run: npm audit --omit=dev
       - run: npm run test:ci
