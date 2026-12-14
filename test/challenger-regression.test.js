@@ -158,10 +158,16 @@ async function startDesktop(t, env = {}) {
     cwd: process.cwd(),
     env: { ...process.env, ...env },
   });
-  t.after(() => {
-    try {
-      proc.kill();
-    } catch {}
+  const exited = new Promise((resolve) => proc.once('exit', resolve));
+  t.after(async () => {
+    try { proc.kill('SIGTERM'); } catch {}
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))]);
+    if (proc.exitCode === null && proc.signalCode === null) {
+      try { proc.kill('SIGKILL'); } catch {}
+    }
+    proc.stdout?.destroy();
+    proc.stderr?.destroy();
+    proc.stdin?.destroy();
   });
   let out = '';
   const url = await new Promise((resolve, reject) => {
@@ -579,7 +585,7 @@ test('HTTP security: missing Host (HTTP/1.0), localhost/IPv6 Host, Origin bypass
   const http = await import('node:http');
   const rawReq = (opts, body = null) =>
     new Promise((resolve, reject) => {
-      const req = http.request({ host: '127.0.0.1', port, ...opts }, (res) => {
+      const req = http.request({ host: '127.0.0.1', port, agent: false, ...opts }, (res) => {
         const chunks = [];
         res.on('data', (d) => chunks.push(d));
         res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
@@ -736,10 +742,13 @@ test('Lifecycle & concurrency: active PID / corrupt lock non-eviction, case-vari
 
   // Active non-dead PID lock is NOT evicted
   const idleChild = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { cwd: process.cwd() });
-  t.after(() => {
-    try {
-      idleChild.kill();
-    } catch {}
+  const idleExited = new Promise((resolve) => idleChild.once('exit', resolve));
+  t.after(async () => {
+    try { idleChild.kill('SIGKILL'); } catch {}
+    await Promise.race([idleExited, new Promise((r) => setTimeout(r, 1000))]);
+    idleChild.stdout?.destroy();
+    idleChild.stderr?.destroy();
+    idleChild.stdin?.destroy();
   });
   await fs.mkdir(path.dirname(lockPath), { recursive: true });
   await fs.writeFile(lockPath, JSON.stringify({ pid: idleChild.pid, startedAt: new Date().toISOString() }), 'utf8');

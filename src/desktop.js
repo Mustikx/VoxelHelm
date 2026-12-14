@@ -652,14 +652,27 @@ async function handleApiOrStaticRequest(req, res, { isRemote = false } = {}) {
       return;
     }
 
-    const chunks = [];
-    let size = 0;
-    for await (const c of req) {
-      size += c.length;
-      if (size > 16384) throw Error('Request too large');
-      chunks.push(c);
-    }
-    const input = JSON.parse(Buffer.concat(chunks).toString());
+    const bodyBuf = await new Promise((resolve, reject) => {
+      const chunks = [];
+      let size = 0;
+      let rejected = false;
+      req.on('data', (c) => {
+        if (rejected) return;
+        size += c.length;
+        if (size > 16384) {
+          rejected = true;
+          chunks.length = 0;
+          reject(Object.assign(Error('Request too large'), { closeConnection: true }));
+          return;
+        }
+        chunks.push(c);
+      });
+      req.on('end', () => {
+        if (!rejected) resolve(Buffer.concat(chunks));
+      });
+      req.on('error', reject);
+    });
+    const input = JSON.parse(bodyBuf.toString());
     if (
       input === null ||
       typeof input !== 'object' ||
@@ -696,8 +709,12 @@ async function handleApiOrStaticRequest(req, res, { isRemote = false } = {}) {
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ result }));
   } catch (e) {
-    res.writeHead(400, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: e.message, code: e.code }));
+    const headers = { 'Content-Type': 'application/json' };
+    if (e?.closeConnection) headers.Connection = 'close';
+    if (!res.headersSent) res.writeHead(400, headers);
+    res.end(JSON.stringify({ error: e.message, code: e.code }), () => {
+      if (e?.closeConnection && !req.destroyed) req.destroy();
+    });
   }
 }
 
