@@ -145,7 +145,10 @@ export function createDiscordBridge(stateRoot) {
       headers: { Authorization: `Bot ${config.botToken}`, 'User-Agent': 'VoxelHelm/1.1.0' },
       signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) throw Error(`Discord poll HTTP ${res.status}`);
+    if (!res.ok) {
+      await res.body?.cancel?.().catch(() => {});
+      throw Error(`Discord poll HTTP ${res.status}`);
+    }
     const msgs = await res.json();
     if (!Array.isArray(msgs) || msgs.length === 0) return [];
 

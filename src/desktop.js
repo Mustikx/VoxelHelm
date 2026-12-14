@@ -1673,7 +1673,7 @@ export async function shutdownManagedServer({ timeoutMs = 5000 } = {}) {
     clearTimeout(autoRestartTimer);
     autoRestartTimer = null;
   }
-  await Promise.all([registryReady.then((reg) => reg.flush()), labService.shutdown(), backupJobs.shutdown(), securityJobs.shutdown(), automationReady.then(({ service }) => service?.shutdown()), machinesReady.then(({ service }) => service?.close()), benchmarkReady.then(({ service }) => service?.close())]);
+  await Promise.all([experienceRouter.shutdown(), registryReady.then((reg) => reg.flush()), labService.shutdown(), backupJobs.shutdown(), securityJobs.shutdown(), automationReady.then(({ service }) => service?.shutdown()), machinesReady.then(({ service }) => service?.close()), benchmarkReady.then(({ service }) => service?.close())]);
   clearStopTimer();
   const proc = child;
   if (!proc) {
@@ -1778,6 +1778,7 @@ server.once('close', () => {
   }
   clearInterval(scheduleTimer);
   void registryReady.then((reg) => reg.flush()).catch(() => {});
+  void experienceRouter.shutdown().catch(() => {});
   if (remoteServer) {
     remoteServer.close(() => {});
     remoteServer = null;

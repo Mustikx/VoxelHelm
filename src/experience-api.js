@@ -63,6 +63,7 @@ import { withServerOperationLock } from './operation-lock.js';
 
 const PLAN_TTL_MS = 15 * 60 * 1000;
 const MAX_STORED_PLANS = 100;
+const MAX_ACTIVE_OPS = 100;
 
 export function createExperienceRouter({
   stateRoot,
@@ -107,6 +108,24 @@ export function createExperienceRouter({
       }
     },
   });
+
+  function pruneCompletedOps() {
+    while (activeOps.size >= MAX_ACTIVE_OPS) {
+      let removed = false;
+      for (const [id, entry] of activeOps.entries()) {
+        if (entry.status !== 'running') {
+          activeOps.delete(id);
+          removed = true;
+          break;
+        }
+      }
+      if (!removed) {
+        const oldest = activeOps.keys().next().value;
+        if (oldest !== undefined) activeOps.delete(oldest);
+        else break;
+      }
+    }
+  }
 
   function pruneExpiredPlans() {
     const now = Date.now();
@@ -478,6 +497,7 @@ export function createExperienceRouter({
       const release = acquireMutation();
       const opId = randomUUID();
       const controller = new AbortController();
+      pruneCompletedOps();
       const op = {
         controller,
         status: 'running',
@@ -592,7 +612,18 @@ export function createExperienceRouter({
     return undefined;
   }
 
+  async function shutdown() {
+    idleMonitor.stop();
+    discord.stopPolling();
+    playit.stop();
+    if (sleepProxy) {
+      await sleepProxy.stop().catch(() => {});
+      sleepProxy = null;
+    }
+  }
+
   handleExperienceAction.onServerLine = onServerLine;
   handleExperienceAction.onServerStateChange = onServerStateChange;
+  handleExperienceAction.shutdown = shutdown;
   return handleExperienceAction;
 }

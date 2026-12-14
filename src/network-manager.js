@@ -135,6 +135,7 @@ export function createSleepWakeProxy({ port = 25565, host = '0.0.0.0', motd, onW
         openSockets.add(socket);
         socket.once('close', () => openSockets.delete(socket));
         socket.setTimeout(5000);
+        socket.on('timeout', () => socket.destroy());
         socket.once('data', (chunk) => {
           // Parse Handshake packet: [length][packetId=0x00][protocol][hostLen][host][port][nextState]
           const lenInfo = readVarInt(chunk, 0);
