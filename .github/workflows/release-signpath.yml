@@ -59,7 +59,7 @@ jobs:
           $appExe = 'dist\win-unpacked\VoxelHelm.exe'
           if (-not (Test-Path $appExe)) { throw "Missing $appExe" }
           $vi = (Get-Item $appExe).VersionInfo
-          if ($vi.ProductName -ne 'VoxelHelm' -or $vi.ProductVersion -ne $expected) {
+          if ($vi.ProductName -ne 'VoxelHelm' -or ($vi.ProductVersion -notin @($expected, "$expected.0"))) {
             throw "$appExe metadata mismatch: ProductName='$($vi.ProductName)' ProductVersion='$($vi.ProductVersion)'"
           }
           New-Item -ItemType Directory -Force -Path staging-inner | Out-Null
@@ -128,7 +128,7 @@ jobs:
             throw "Inner VoxelHelm.exe signer mismatch: $($sig.SignerCertificate.Subject)"
           }
           $vi = (Get-Item $inner).VersionInfo
-          if ($vi.ProductName -ne 'VoxelHelm' -or $vi.ProductVersion -ne $expected) {
+          if ($vi.ProductName -ne 'VoxelHelm' -or ($vi.ProductVersion -notin @($expected, "$expected.0"))) {
             throw "Inner VoxelHelm.exe metadata mismatch"
           }
           Copy-Item -Force $inner dist\win-unpacked\VoxelHelm.exe
@@ -175,7 +175,7 @@ jobs:
           function Assert-SignedBinary($path, [bool]$requireSig) {
             if (-not (Test-Path $path)) { throw "Missing expected binary: $path" }
             $vi = (Get-Item $path).VersionInfo
-            if ($vi.ProductName -ne 'VoxelHelm' -or $vi.ProductVersion -ne $expected) {
+            if ($vi.ProductName -ne 'VoxelHelm' -or ($vi.ProductVersion -notin @($expected, "$expected.0"))) {
               throw "$path metadata mismatch: ProductName='$($vi.ProductName)' ProductVersion='$($vi.ProductVersion)'"
             }
             if ($requireSig) {
