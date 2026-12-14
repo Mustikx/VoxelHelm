@@ -2434,8 +2434,17 @@ export function initApp(options = {}) {
     updateThemeButtonLabel();
   };
 
-  for (const button of document.querySelectorAll('[data-page]')) {
+  const navButtons = [...document.querySelectorAll('[data-page]')];
+  for (const button of navButtons) {
     button.addEventListener('click', () => switchPage(button.dataset.page));
+    button.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const idx = navButtons.indexOf(button);
+      if (idx < 0) return;
+      e.preventDefault();
+      const next = navButtons[(idx + (e.key === 'ArrowDown' ? 1 : -1) + navButtons.length) % navButtons.length];
+      next?.focus?.();
+    });
   }
 
   document.querySelectorAll('[data-jump]').forEach((btn) => {

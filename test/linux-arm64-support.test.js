@@ -159,9 +159,13 @@ test('v1.0.2 UI wiring exposes all experience actions and enforces safe http/htt
     'lab-update-start',
     'health-history',
     'exp-contract-info',
+    'server-migration-compatibility',
+    'server-registry-list',
+    'auto-restart-configure',
+    'metrics-history',
   ]) {
     assert.equal(viewsSrc.includes(`'${action}'`), true, `v2-views.js must wire '${action}'`);
   }
   assert.match(viewsSrc, /\^https\?:\\\/\\\//);
-  assert.match(expSrc, /actionsCount:\s*65/);
+  assert.match(expSrc, /actionsCount:\s*66/);
 });

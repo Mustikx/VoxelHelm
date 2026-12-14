@@ -413,6 +413,99 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
         }),
     });
 
+    const compatMigrationBtn = el('button', {
+      type: 'button',
+      id: 'v2CheckMigrationCompatBtn',
+      'data-i': 'v2CheckMigrationCompatBtn',
+      text: t('v2CheckMigrationCompatBtn'),
+      onClick: () =>
+        run(async () => {
+          const res = await api('server-migration-compatibility', {
+            targetLoader: distSelect.value,
+            targetMinecraftVersion: mcInput.value,
+          });
+          migrationOut.textContent = JSON.stringify(res, null, 2);
+          notify(res.safeToMigrate
+            ? `Compatible: ${res.compatible.length} (${res.unverified.length} unverified)`
+            : `Incompatible mods found: ${res.incompatible.length}`);
+        }),
+    });
+    const migrationOut = el('pre', { className: 'confirm-detail', text: '' });
+
+    const regNameInput = el('input', { type: 'text', id: 'v2RegNameInput', 'data-placeholder': 'v2RegNamePh', placeholder: t('v2RegNamePh') });
+    const regGroupInput = el('input', { type: 'text', id: 'v2RegGroupInput', 'data-placeholder': 'v2RegGroupPh', placeholder: t('v2RegGroupPh') });
+    const regFilterSelect = el('select', { id: 'v2RegGroupFilter', 'aria-label': 'Server Group' });
+    const regListBox = el('div', { id: 'v2RegListBox', className: 'v2-list' });
+    const renderRegistry = async () => {
+      const reg = await api('server-registry-list');
+      const prevFilter = regFilterSelect.value || '';
+      regFilterSelect.replaceChildren(
+        el('option', { value: '', 'data-i': 'v2GroupFilterAll', text: t('v2GroupFilterAll') }),
+        ...(reg.groups || []).map((g) => el('option', { value: g, text: g }))
+      );
+      if ([...regFilterSelect.options].some((o) => o.value === prevFilter)) regFilterSelect.value = prevFilter;
+      const activeGroup = regFilterSelect.value;
+      const items = (reg.servers || []).filter((s) => !activeGroup || s.group === activeGroup);
+      regListBox.replaceChildren(
+        ...items.map((s) =>
+          el('div', { className: 'settings-row' }, [
+            el('div', {}, [
+              el('strong', { text: s.name }),
+              el('span', { className: 'v2-group-badge', text: s.group || 'default' }),
+              el('p', { className: 'muted', text: s.path }),
+            ]),
+            el('div', { className: 'path-group' }, [
+              el('button', {
+                type: 'button',
+                className: reg.selected === s.path ? 'primary' : '',
+                'data-i': 'v2SwitchServerBtn',
+                text: t('v2SwitchServerBtn'),
+                onClick: () => run(async () => {
+                  await api('select', { path: s.path, group: s.group, name: s.name });
+                  const folderEl = document.getElementById('folder');
+                  if (folderEl) folderEl.value = s.path;
+                  notify(`Selected ${s.name}`);
+                  await renderRegistry();
+                }),
+              }),
+              el('button', {
+                type: 'button',
+                'data-i': 'v2RemoveServerBtn',
+                text: t('v2RemoveServerBtn'),
+                onClick: () => run(async () => {
+                  await api('server-registry-remove', { path: s.path });
+                  await renderRegistry();
+                }),
+              }),
+            ]),
+          ])
+        )
+      );
+    };
+    regFilterSelect.addEventListener('change', () => run(renderRegistry));
+    const regSaveBtn = el('button', {
+      type: 'button',
+      id: 'v2RegisterServerBtn',
+      'data-i': 'v2RegisterServerBtn',
+      text: t('v2RegisterServerBtn'),
+      onClick: () =>
+        run(async () => {
+          const targetPath = dirInput.value.trim() || importSrcInput.value.trim() || document.getElementById('folder')?.value?.trim() || '';
+          await api('server-registry-upsert', {
+            path: targetPath,
+            name: regNameInput.value.trim(),
+            group: regGroupInput.value.trim() || 'default',
+          });
+          await renderRegistry();
+        }),
+    });
+    const regRefreshBtn = el('button', {
+      type: 'button',
+      'data-i': 'refresh',
+      text: t('refresh'),
+      onClick: () => run(renderRegistry),
+    });
+
     const tplSelect = el('select', { 'aria-label': 'Server Template' });
     const loadTplBtn = el('button', {
       type: 'button',
@@ -498,9 +591,15 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
         el('h2', { 'data-i': 'v2ServersTitle', text: t('v2ServersTitle') }),
         el('div', { className: 'path-group' }, [dirInput, distSelect, mcInput, createBtn]),
         el('div', { className: 'settings-row' }, [el('div', {}, [eulaCheck, eulaLabel])]),
-        el('div', { className: 'path-group' }, [importSrcInput, importBtn, migrateBtn]),
+        el('div', { className: 'path-group' }, [importSrcInput, importBtn, compatMigrationBtn, migrateBtn]),
+        migrationOut,
         el('div', { className: 'path-group' }, [tplSelect, loadTplBtn, applyTplBtn, saveTplBtn]),
         el('div', { className: 'path-group' }, [javaSelect, javaBtn, javaUseBtn, javaInstallBtn]),
+      ]),
+      el('div', { className: 'section-block' }, [
+        el('h2', { 'data-i': 'v2RegListTitle', text: t('v2RegListTitle') }),
+        el('div', { className: 'path-group' }, [regNameInput, regGroupInput, regSaveBtn, regFilterSelect, regRefreshBtn]),
+        regListBox,
       ])
     );
   }
@@ -948,7 +1047,52 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
           await refreshScripts();
         }),
     });
-    autoMount.replaceChildren(el('div', { className: 'section-block' }, [nameInput, cmdsInput, el('div', { className: 'path-group' }, [saveBtn, loadScriptsBtn]), listBox]));
+    const autoEnableCheck = el('input', { type: 'checkbox', id: 'v2AutoRestartCheck' });
+    const autoMaxInput = el('input', { type: 'number', id: 'v2AutoRestartMax', min: '1', max: '20', value: '3', 'data-placeholder': 'v2AutoRestartMaxPh', placeholder: t('v2AutoRestartMaxPh') });
+    const autoWinInput = el('input', { type: 'number', id: 'v2AutoRestartWindow', min: '60', max: '86400', value: '600', 'data-placeholder': 'v2AutoRestartWindowPh', placeholder: t('v2AutoRestartWindowPh') });
+    const autoCoolInput = el('input', { type: 'number', id: 'v2AutoRestartCooldown', min: '100', max: '300000', value: '3000', 'data-placeholder': 'v2AutoRestartCooldownPh', placeholder: t('v2AutoRestartCooldownPh') });
+    const autoSaveBtn = el('button', {
+      type: 'button',
+      id: 'v2AutoRestartSaveBtn',
+      'data-i': 'v2AutoRestartSaveBtn',
+      text: t('v2AutoRestartSaveBtn'),
+      onClick: () => run(async () => {
+        const res = await api('auto-restart-configure', {
+          enabled: autoEnableCheck.checked,
+          maxRestarts: Number(autoMaxInput.value) || 3,
+          windowMs: Math.max(60_000, (Number(autoWinInput.value) || 600) * 1000),
+          cooldownMs: Number(autoCoolInput.value) || 3000,
+        });
+        notify(`Auto-restart ${res.enabled ? 'enabled' : 'disabled'} (max ${res.maxRestarts}).`);
+      }),
+    });
+    const autoLoadBtn = el('button', {
+      type: 'button',
+      'data-i': 'refresh',
+      text: t('refresh'),
+      onClick: () => run(async () => {
+        const p = await api('auto-restart-get');
+        autoEnableCheck.checked = Boolean(p.enabled);
+        autoMaxInput.value = String(p.maxRestarts || 3);
+        autoWinInput.value = String(Math.round((p.windowMs || 600_000) / 1000));
+        autoCoolInput.value = String(p.cooldownMs || 3000);
+      }),
+    });
+    autoMount.replaceChildren(
+      el('div', { className: 'section-block' }, [
+        el('h2', { 'data-i': 'v2AutoRestartTitle', text: t('v2AutoRestartTitle') }),
+        el('div', { className: 'path-group' }, [
+          autoEnableCheck,
+          el('label', { for: 'v2AutoRestartCheck', 'data-i': 'v2AutoRestartEnable', text: t('v2AutoRestartEnable') }),
+          autoMaxInput,
+          autoWinInput,
+          autoCoolInput,
+          autoSaveBtn,
+          autoLoadBtn,
+        ]),
+      ]),
+      el('div', { className: 'section-block' }, [nameInput, cmdsInput, el('div', { className: 'path-group' }, [saveBtn, loadScriptsBtn]), listBox])
+    );
   }
 
   // 9. Security, Sandbox, Docker, DevTools
@@ -1560,12 +1704,68 @@ export function initV2Views({ api, run, notify, confirmAction, t = (k) => k }) {
           out.textContent = JSON.stringify(hist, null, 2);
         }),
     });
+    const metricsHistBtn = el('button', {
+      type: 'button',
+      id: 'v2MetricsHistoryBtn',
+      'data-i': 'v2MetricsHistoryBtn',
+      text: t('v2MetricsHistoryBtn'),
+      onClick: () =>
+        run(async () => {
+          const hist = await api('metrics-history');
+          out.textContent = JSON.stringify(hist, null, 2);
+        }),
+    });
+    const metricsExportBtn = el('button', {
+      type: 'button',
+      id: 'v2MetricsExportBtn',
+      'data-i': 'v2MetricsExportBtn',
+      text: t('v2MetricsExportBtn'),
+      onClick: () =>
+        run(async () => {
+          const hist = await api('metrics-history');
+          out.textContent = JSON.stringify(hist, null, 2);
+          if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+            const blob = new Blob([JSON.stringify(hist, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = el('a', { href: url, download: 'voxelhelm-metrics.json' });
+            document.body?.appendChild?.(a);
+            a.click();
+            a.remove?.();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          }
+        }),
+    });
     devMount.replaceChildren(
       el('div', { className: 'section-block' }, [
         el('h2', { 'data-i': 'v2DevToolsTitle', text: t('v2DevToolsTitle') }),
-        el('div', { className: 'path-group' }, [inspectContractBtn, inspectCtxBtn, healthHistBtn]),
+        el('div', { className: 'path-group' }, [inspectContractBtn, inspectCtxBtn, healthHistBtn, metricsHistBtn, metricsExportBtn]),
         out,
       ])
     );
+  }
+
+  // First-Run Setup Wizard (unobtrusive, dismissible, keyboard-friendly)
+  const overviewEmpty = document.getElementById('overviewEmpty');
+  const wizardHidden = typeof localStorage !== 'undefined' && localStorage.vhWizardHidden === '1';
+  if (overviewEmpty && typeof overviewEmpty.appendChild === 'function' && typeof document.createTextNode === 'function' && !wizardHidden && !document.getElementById('v2SetupWizard')) {
+    const goPage = (pageName) => document.querySelector(`[data-page="${pageName}"]`)?.click?.();
+    const wizardCard = el('div', { id: 'v2SetupWizard', className: 'v2-wizard', role: 'region', 'aria-label': t('v2WizardTitle') }, [
+      el('h3', { 'data-i': 'v2WizardTitle', text: t('v2WizardTitle') }),
+      el('p', { className: 'muted', 'data-i': 'v2WizardDesc', text: t('v2WizardDesc') }),
+      el('div', { className: 'row-actions' }, [
+        el('button', { type: 'button', className: 'primary', 'data-i': 'v2WizardOpenServersBtn', text: t('v2WizardOpenServersBtn'), onClick: () => goPage('servers') }),
+        el('button', { type: 'button', 'data-i': 'v2WizardSecurityBtn', text: t('v2WizardSecurityBtn'), onClick: () => goPage('security') }),
+        el('button', {
+          type: 'button',
+          'data-i': 'v2WizardDismissBtn',
+          text: t('v2WizardDismissBtn'),
+          onClick: () => {
+            if (typeof localStorage !== 'undefined') localStorage.vhWizardHidden = '1';
+            wizardCard.hidden = true;
+          },
+        }),
+      ]),
+    ]);
+    overviewEmpty.appendChild(wizardCard);
   }
 }

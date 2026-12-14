@@ -19,6 +19,7 @@ import {
   pinContent,
   identifyManualContentByHash,
   checkContentUpdates,
+  analyzeMigrationCompatibility,
 } from './content-manager.js';
 import {
   discoverJavaInstallations,
@@ -360,7 +361,7 @@ export function createExperienceRouter({
       return {
         branch: 'dev/v2-experience',
         contractDoc: 'docs/integration/experience-api.md',
-        actionsCount: 65,
+        actionsCount: 66,
         providers: ['modrinth', 'curseforge'],
       };
     }
@@ -440,7 +441,7 @@ export function createExperienceRouter({
       'content-context', 'content-plan', 'content-execute', 'content-installed',
       'content-toggle', 'content-remove', 'content-pin', 'content-identify', 'content-updates',
       'java-get-server', 'java-set-server',
-      'server-migrate', 'docker-compose-write',
+      'server-migrate', 'server-migration-compatibility', 'docker-compose-write',
       'files-list', 'files-read', 'files-write', 'files-create', 'files-rename', 'files-delete',
       'players-list', 'players-profile', 'players-mutate',
       'proxy-inspect', 'proxy-upsert',
@@ -538,6 +539,14 @@ export function createExperienceRouter({
 
     if (action === 'java-get-server') return { javaPath: await getServerJavaPreference(selected) };
     if (action === 'java-set-server') return setServerJavaPreference(selected, data.javaPath ?? null);
+    if (action === 'server-migration-compatibility') {
+      const apiKey = await getCurseForgeKey(data);
+      return analyzeMigrationCompatibility(selected, {
+        targetMinecraftVersion: data.targetMinecraftVersion,
+        targetLoader: data.targetLoader || data.distribution,
+        curseforgeApiKey: apiKey,
+      });
+    }
     if (action === 'server-migrate') {
       const release = acquireMutation();
       try {

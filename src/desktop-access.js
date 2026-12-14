@@ -4,6 +4,7 @@ import { requirePermission } from './authorization.js';
 const scoped = Object.freeze({
   'access-context': ['server.read'],
   'exp-contract-info': ['server.read'],
+  'server-migration-compatibility': ['server.read'],
   'status': ['server.read'],
   'health-history': ['server.read'],
   'metrics-history': ['server.read'],

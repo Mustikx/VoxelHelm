@@ -954,3 +954,88 @@ export async function checkContentUpdates(serverDir, { curseforgeApiKey = '', fe
 
   return { context, updates };
 }
+
+/** Checks installed mods/plugins for target Minecraft/loader compatibility before migrating server version. */
+export async function analyzeMigrationCompatibility(
+  serverDir,
+  { targetMinecraftVersion = '', targetLoader = '', curseforgeApiKey = '', fetcher = fetch, signal } = {}
+) {
+  const context = await detectServerContext(serverDir);
+  const mcVer = String(targetMinecraftVersion || context.minecraftVersion || '').trim();
+  const loader = String(targetLoader || context.loader || '').trim().toLowerCase();
+  const listed = await listInstalledContent(serverDir);
+  const compatible = [];
+  const incompatible = [];
+  const unverified = [];
+
+  for (const item of listed.items || []) {
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    if (item.manual) {
+      unverified.push({
+        filename: item.filename,
+        title: item.title,
+        contentType: item.contentType,
+        reason: 'Manual JAR cannot be verified automatically against remote registries.',
+      });
+      continue;
+    }
+    try {
+      let versions = [];
+      const itemLoader = item.contentType === 'mod' || item.contentType === 'plugin' ? loader : '';
+      if (item.provider === 'modrinth') {
+        versions = await getModrinthProjectVersions(
+          item.projectId,
+          { loader: itemLoader, minecraftVersion: mcVer },
+          { fetcher, signal }
+        );
+      } else if (item.provider === 'curseforge') {
+        if (!curseforgeApiKey) {
+          unverified.push({
+            filename: item.filename,
+            title: item.title,
+            contentType: item.contentType,
+            reason: 'CurseForge API key required to verify target version compatibility.',
+          });
+          continue;
+        }
+        versions = await getCurseForgeProjectFiles(
+          item.projectId,
+          { loader: itemLoader, minecraftVersion: mcVer, apiKey: curseforgeApiKey },
+          { fetcher, signal }
+        );
+      }
+      const best = selectBestCompatibleVersion(versions, { loader: itemLoader, minecraftVersion: mcVer });
+      if (best) {
+        compatible.push({
+          filename: item.filename,
+          title: item.title,
+          provider: item.provider,
+          availableVersion: best.versionNumber,
+        });
+      } else {
+        incompatible.push({
+          filename: item.filename,
+          title: item.title,
+          provider: item.provider,
+          reason: `No release matching ${loader || 'any'} / ${mcVer || 'any'}`,
+        });
+      }
+    } catch (err) {
+      unverified.push({
+        filename: item.filename,
+        title: item.title,
+        contentType: item.contentType,
+        reason: err?.message || 'Compatibility lookup failed',
+      });
+    }
+  }
+
+  return {
+    safeToMigrate: incompatible.length === 0,
+    targetMinecraftVersion: mcVer || null,
+    targetLoader: loader || null,
+    compatible,
+    incompatible,
+    unverified,
+  };
+}

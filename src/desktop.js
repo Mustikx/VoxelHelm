@@ -497,6 +497,41 @@ async function handleApiOrStaticRequest(req, res, { isRemote = false } = {}) {
         return;
       }
 
+      if (req.method === 'GET' && u.pathname === '/metrics') {
+        const usage = systemUsage();
+        const tick = child ? spark.read() : null;
+        const latest = metricsHistory[metricsHistory.length - 1] || null;
+        const linesOut = [
+          '# HELP voxelhelm_server_up Managed server running state (1=running/starting, 0=stopped).',
+          '# TYPE voxelhelm_server_up gauge',
+          `voxelhelm_server_up ${child ? 1 : 0}`,
+          '# HELP voxelhelm_system_cpu_percent Host CPU utilization percentage.',
+          '# TYPE voxelhelm_system_cpu_percent gauge',
+          `voxelhelm_system_cpu_percent ${usage.cpu}`,
+          '# HELP voxelhelm_system_ram_percent Host RAM utilization percentage.',
+          '# TYPE voxelhelm_system_ram_percent gauge',
+          `voxelhelm_system_ram_percent ${usage.ram}`,
+          '# HELP voxelhelm_app_rss_bytes VoxelHelm daemon resident set size in bytes.',
+          '# TYPE voxelhelm_app_rss_bytes gauge',
+          `voxelhelm_app_rss_bytes ${process.memoryUsage().rss}`,
+          '# HELP voxelhelm_metrics_history_samples Retained historical telemetry samples.',
+          '# TYPE voxelhelm_metrics_history_samples gauge',
+          `voxelhelm_metrics_history_samples ${metricsHistory.length}`,
+        ];
+        if (latest?.procRss !== null && latest?.procRss !== undefined) {
+          linesOut.push('# HELP voxelhelm_process_rss_bytes Last measured Minecraft process RSS in bytes.', '# TYPE voxelhelm_process_rss_bytes gauge', `voxelhelm_process_rss_bytes ${latest.procRss}`);
+        }
+        if (Number.isFinite(tick?.tps1m)) {
+          linesOut.push('# HELP voxelhelm_tick_tps_1m Last observed 1-minute server TPS.', '# TYPE voxelhelm_tick_tps_1m gauge', `voxelhelm_tick_tps_1m ${tick.tps1m}`);
+        }
+        if (Number.isFinite(tick?.msptMed10s)) {
+          linesOut.push('# HELP voxelhelm_tick_mspt_median Last observed median tick duration in ms.', '# TYPE voxelhelm_tick_mspt_median gauge', `voxelhelm_tick_mspt_median ${tick.msptMed10s}`);
+        }
+        res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+        res.end(linesOut.join('\n') + '\n');
+        return;
+      }
+
       if (req.method === 'GET' && u.pathname === '/' && u.searchParams.has('launch')) {
         const code = u.searchParams.get('launch') || '';
         const codeBuf = Buffer.from(code, 'utf8');
