@@ -227,3 +227,65 @@ test('copyFileBetweenServers blocks path traversal and self-overwrite', async ()
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test('Chrome E2E verifies Mod Profiles, .mrpack Export, JVM Resource Limits & Event Notifications UI', { timeout: 60_000 }, async (t) => {
+  const { chromium } = await import('playwright-core');
+  const { findBrowserExecutable } = await import('./helpers/browser.js');
+  const executablePath = findBrowserExecutable();
+  if (!executablePath) return t.skip('Chrome/Chromium binary not found');
+
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vh-chrome-v120-'));
+  const srv = path.join(root, 'srv');
+  await fs.mkdir(path.join(srv, 'mods'), { recursive: true });
+  await fs.writeFile(path.join(srv, 'mods', 'demo.jar'), 'PK\x03\x04dummy');
+  await fs.writeFile(path.join(srv, 'fabric-server-launch.jar'), 'PK\x03\x04');
+
+  const dataDir = path.join(root, 'data');
+  const daemon = await startHeadlessDesktop(dataDir);
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true, executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+
+    await page.goto(`${daemon.baseUrl}/#${daemon.token}`, { waitUntil: 'networkidle' });
+
+    // Select server cleanly
+    await page.fill('#folder', srv);
+    await page.click('#select');
+    await page.waitForFunction(() => (document.getElementById('selected')?.textContent || '').length > 0 && !document.getElementById('select')?.disabled);
+
+    // 1. Mods page -> save profile + export .mrpack
+    await page.click('[data-page="mods"]');
+    await page.fill('#v2ModProfileName', 'e2e-profile');
+    await page.click('[data-i="v2SaveModProfileBtn"]');
+    await page.waitForFunction(() => (document.getElementById('notice')?.textContent || '').includes('e2e-profile'));
+    await page.click('[data-i="v2ExportMrpackBtn"]');
+    await page.waitForFunction(() => (document.getElementById('notice')?.textContent || '').includes('mrpack'));
+
+    // 2. Automation page -> save JVM limits
+    await page.click('[data-page="automation"]');
+    await page.fill('#v2LimitsMinMb', '512');
+    await page.fill('#v2LimitsMaxMb', '2048');
+    await page.fill('#v2LimitsFlags', '-XX:+UseG1GC');
+    await page.click('[data-i="v2LimitsSaveBtn"]');
+    await page.waitForFunction(() => (document.getElementById('notice')?.textContent || '').includes('max=2048M'));
+
+    // 3. DevTools page -> notifications list & clear
+    await page.click('[data-page="devtools"]');
+    await page.click('#v2NotificationsBtn');
+    await page.waitForFunction(() => (document.getElementById('v2DevToolsMount')?.textContent || '').includes('items'));
+    await page.click('#v2NotificationsClearBtn');
+    await page.waitForFunction(() => (document.getElementById('v2DevToolsMount')?.textContent || '').includes('[]'));
+
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close?.().catch(() => {});
+    const exited = new Promise((r) => daemon.child.once('exit', r));
+    daemon.child.kill();
+    await exited;
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

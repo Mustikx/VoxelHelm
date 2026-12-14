@@ -135,6 +135,10 @@ export function validatePropertyValue(key, value) {
     if (!Number.isSafeInteger(num) || num < min || num > max) {
       throw Error('Integer property value is outside supported range');
     }
+  } else if (key === 'level-name') {
+    if (!value || value.length > 128 || /[\\/:]/.test(value) || value === '.' || value === '..') {
+      throw Error('level-name must be a single safe folder name without path separators');
+    }
   }
 }
 

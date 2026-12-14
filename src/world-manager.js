@@ -5,6 +5,14 @@ import { parseNbt } from './nbt-reader.js';
 const SAFE_WORLD_NAME = /^[A-Za-z0-9._ -]{1,64}$/;
 const SAFE_MCA_NAME = /^r\.-?\d+\.-?\d+\.mca$/;
 
+function assertSafeWorldFolder(worldFolder) {
+  const s = String(worldFolder || '');
+  if (!SAFE_WORLD_NAME.test(s) || s === '.' || s === '..') {
+    throw Error('Invalid world folder name');
+  }
+  return s;
+}
+
 async function dirSizeBytes(dir) {
   let total = 0;
   const stack = [dir];
@@ -66,7 +74,7 @@ export async function listWorlds(serverDir) {
 }
 
 export async function inspectWorldRegions(serverDir, worldFolder, dimension = 'overworld') {
-  if (!SAFE_WORLD_NAME.test(String(worldFolder || ''))) throw Error('Invalid world folder name');
+  assertSafeWorldFolder(worldFolder);
   const dimSubdir =
     dimension === 'nether' ? path.join('DIM-1', 'region') : dimension === 'end' ? path.join('DIM1', 'region') : 'region';
   const regionDir = path.join(serverDir, worldFolder, dimSubdir);
@@ -122,7 +130,7 @@ export async function inspectWorldRegions(serverDir, worldFolder, dimension = 'o
 export async function deleteWorldRegion(serverDir, worldFolder, dimension, regionFile, { confirmed = false, serverRunning = false } = {}) {
   if (serverRunning) throw Error('Stop the server before modifying world region files');
   if (confirmed !== true) throw Error('Explicit confirmation is required to delete a region file');
-  if (!SAFE_WORLD_NAME.test(String(worldFolder || ''))) throw Error('Invalid world folder name');
+  assertSafeWorldFolder(worldFolder);
   if (!SAFE_MCA_NAME.test(String(regionFile || ''))) throw Error('Invalid region filename');
 
   const dimSubdir =

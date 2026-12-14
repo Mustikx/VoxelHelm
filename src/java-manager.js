@@ -227,7 +227,16 @@ export async function extractTarGzSafely(tgzPath, destDir, { maxBytes = 768 * 10
       nextPax = parsePaxHeaders(payload);
       continue;
     }
-    if (typeFlag === 'g') continue;
+    if (typeFlag === 'g') {
+      if (rawSize > 1024 * 1024) throw Error('Global PAX header exceeds size bound');
+      if (rawSize > 0) {
+        const globalPax = parsePaxHeaders(payload);
+        if (globalPax.path !== undefined || globalPax.linkpath !== undefined) {
+          throw Error('Global PAX header cannot override archive paths');
+        }
+      }
+      continue;
+    }
     if (typeFlag === 'L') {
       if (rawSize > 4096) throw Error('GNU LongName header exceeds length bound');
       nextLongName = payload.toString('utf8').replace(/\0+$/, '');

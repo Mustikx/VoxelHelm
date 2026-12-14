@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { readPropertyFile, findSimpleProperty } from './core.js';
@@ -35,12 +36,14 @@ export async function listPlayers(serverDir) {
     readJsonArray(path.join(serverDir, 'banned-players.json')),
   ]);
 
+  const NULL_UUID = '00000000-0000-0000-0000-000000000000';
   const byUuid = new Map();
   const upsert = (entry, role) => {
-    const uuid = String(entry?.uuid || '').toLowerCase();
+    const rawUuid = String(entry?.uuid || '').toLowerCase();
+    const uuid = rawUuid && rawUuid !== NULL_UUID ? rawUuid : '';
     const name = String(entry?.name || '');
     if (!uuid && !name) return;
-    const key = uuid || name.toLowerCase();
+    const key = uuid || `name:${name.toLowerCase()}`;
     const current = byUuid.get(key) || {
       uuid: uuid || null,
       name: name || uuid,
@@ -195,6 +198,17 @@ export async function mutatePlayerList(serverDir, listType, action, { uuid, name
     throw Error('Unsupported action');
   }
 
-  await fs.writeFile(filePath, JSON.stringify(updated, null, 2), 'utf8');
+  const existing = await fs.lstat(filePath).catch((e) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+  if (existing && (existing.isSymbolicLink() || !existing.isFile())) {
+    throw Error(`Refused to overwrite non-regular player list file: ${filename}`);
+  }
+  const tmp = path.join(serverDir, `.${filename}.${randomUUID()}.tmp`);
+  try {
+    await fs.writeFile(tmp, JSON.stringify(updated, null, 2), { encoding: 'utf8', flush: true });
+    await fs.rename(tmp, filePath);
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
   return { listType, action, name, count: updated.length };
 }
