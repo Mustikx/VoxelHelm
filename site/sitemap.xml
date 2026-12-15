@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://mustikx.github.io/VoxelHelm/</loc>
-    <lastmod>2026-12-11</lastmod>
-    <changefreq>monthly</changefreq>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
     <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mustikx.github.io/VoxelHelm/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://mustikx.github.io/VoxelHelm/?lang=tr"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://mustikx.github.io/VoxelHelm/?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mustikx.github.io/VoxelHelm/"/>
   </url>
 </urlset>

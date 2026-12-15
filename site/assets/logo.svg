@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="VoxelHelm Logo">
+  <defs>
+    <linearGradient id="vhTop" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="vhLeft" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="24" fill="#0B0F12" stroke="#1E2D27" stroke-width="3"/>
+  <polygon points="64,20 106,44 64,68 22,44" fill="url(#vhTop)"/>
+  <polygon points="22,44 64,68 64,110 22,86" fill="url(#vhLeft)"/>
+  <polygon points="106,44 64,68 64,110 106,86" fill="#065F46"/>
+  <polygon points="36,59 58,72 58,83 36,70" fill="#0B0F12" opacity="0.9"/>
+  <polygon points="92,59 70,72 70,83 92,70" fill="#0B0F12" opacity="0.9"/>
+</svg>

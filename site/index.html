@@ -1,23 +1,29 @@
 <!DOCTYPE html>
-<html lang="en" data-lang="en">
+<html lang="en" data-lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>VoxelHelm — Open-Source Minecraft Java Server Manager for Windows</title>
-  <meta name="description" content="VoxelHelm (formerly MineServer Toolkit) is an open-source, offline-capable Windows x64 desktop application for managing Minecraft Java Edition servers with live console, CPU/RAM &amp; spark telemetry, SHA-256 verified backups, and typed server.properties editing." />
-  <meta name="keywords" content="VoxelHelm, MineServer Toolkit, Minecraft Java server manager, Windows x64, Electron, SHA-256 backups, spark TPS, server.properties editor, Minecraft server GUI" />
+  <title>VoxelHelm — Open-Source Minecraft Java Server Manager (Desktop, Headless &amp; CLI)</title>
+  <meta name="description" content="VoxelHelm is a free, MIT-licensed Minecraft Java Edition server manager for Windows, Linux, and Docker. Includes 106-rule offline crash doctor, binary-search mod isolation lab, SHA-256 verified backups, and zero telemetry." />
+  <meta name="keywords" content="Minecraft server manager, Free Minecraft server manager, Minecraft server GUI, Minecraft server control panel, Pterodactyl alternative, Crafty Controller alternative, Minecraft server manager Windows, Minecraft server manager Linux, Minecraft crash analyzer, Minecraft mod manager server, Minecraft sunucu yönetim programı" />
   <link rel="canonical" href="https://mustikx.github.io/VoxelHelm/" />
+  <link rel="alternate" hreflang="en" href="https://mustikx.github.io/VoxelHelm/?lang=en" />
+  <link rel="alternate" hreflang="tr" href="https://mustikx.github.io/VoxelHelm/?lang=tr" />
+  <link rel="alternate" hreflang="ru" href="https://mustikx.github.io/VoxelHelm/?lang=ru" />
+  <link rel="alternate" hreflang="x-default" href="https://mustikx.github.io/VoxelHelm/" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <link rel="icon" type="image/png" href="assets/icon.png" />
   <link rel="shortcut icon" href="assets/icon.ico" />
 
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="VoxelHelm — Minecraft Java Server Manager (v1.0.1)" />
-  <meta property="og:description" content="Offline-capable Windows x64 desktop app for Minecraft Java Edition servers: live console, real telemetry &amp; spark TPS/MSPT, SHA-256 verified backups, and typed configuration." />
+  <meta property="og:site_name" content="VoxelHelm" />
+  <meta property="og:title" content="VoxelHelm v1.1.0 — Open-Source Minecraft Java Server Manager" />
+  <meta property="og:description" content="Desktop, headless web daemon (~65 MiB RAM), and CLI for Minecraft Java servers. 106-rule crash doctor, mod isolation lab, SHA-256 verified backups, zero telemetry." />
   <meta property="og:url" content="https://mustikx.github.io/VoxelHelm/" />
   <meta property="og:image" content="https://mustikx.github.io/VoxelHelm/assets/screenshots/overview.png" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="VoxelHelm — Minecraft Java Server Manager (v1.0.1)" />
-  <meta name="twitter:description" content="Open-source Windows x64 desktop manager for Minecraft Java Edition servers." />
+  <meta name="twitter:title" content="VoxelHelm v1.1.0 — Open-Source Minecraft Java Server Manager" />
+  <meta name="twitter:description" content="Free MIT-licensed Minecraft Java server manager for Windows, Linux, and Docker with zero telemetry." />
   <meta name="twitter:image" content="https://mustikx.github.io/VoxelHelm/assets/screenshots/overview.png" />
 
   <script type="application/ld+json">
@@ -27,267 +33,479 @@
     "name": "VoxelHelm",
     "alternateName": "MineServer Toolkit",
     "applicationCategory": "UtilitiesApplication",
-    "operatingSystem": "Windows 10, Windows 11 (x64)",
-    "softwareVersion": "1.0.1",
+    "operatingSystem": "Windows 10, Windows 11 (x64, ARM64), Linux (x64, ARM64), macOS",
+    "softwareVersion": "1.1.0",
     "license": "https://github.com/Mustikx/VoxelHelm/blob/main/LICENSE",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
     "url": "https://mustikx.github.io/VoxelHelm/",
-    "downloadUrl": "https://github.com/Mustikx/VoxelHelm/releases/download/v1.0.1/VoxelHelm.Setup.1.0.1.exe",
+    "downloadUrl": "https://github.com/Mustikx/VoxelHelm/releases/tag/v1.1.0",
     "codeRepository": "https://github.com/Mustikx/VoxelHelm",
-    "description": "Open-source, offline-capable Windows x64 desktop application for managing local Minecraft Java Edition servers."
+    "description": "Open-source desktop, headless web, and CLI manager for Minecraft Java Edition servers with 106-rule offline diagnostics, SHA-256 verified backups, and zero telemetry."
   }
   </script>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <a class="skip-link" href="#main" data-en="Skip to content" data-tr="İçeriğe atla" data-ru="Перейти к содержимому">Skip to content</a>
+
   <header class="topbar">
     <div class="container topbar-inner">
       <a class="brand" href="#top">
-        <img src="assets/icon.png" alt="VoxelHelm logo" width="32" height="32" />
-        <span class="brand-text">
-          <strong>VoxelHelm</strong>
-          <small>v1.0.1</small>
-        </span>
+        <img src="assets/logo.svg" alt="VoxelHelm logo" width="32" height="32" />
+        <span class="brand-name">VoxelHelm</span>
+        <span class="brand-ver" id="live-release-tag">v1.1.0</span>
       </a>
       <nav class="nav" aria-label="Primary">
-        <a href="#features" data-en="Features" data-tr="Özellikler">Features</a>
-        <a href="#screenshots" data-en="Screenshots" data-tr="Ekran Görüntüleri">Screenshots</a>
-        <a href="#downloads" data-en="Downloads" data-tr="İndir">Downloads</a>
+        <a href="#features" data-en="Features" data-tr="Özellikler" data-ru="Функции">Features</a>
+        <a href="#demo" data-en="Interactive Tour" data-tr="Etkileşimli Tur" data-ru="Обзор">Interactive Tour</a>
+        <a href="#compare" data-en="Compare" data-tr="Karşılaştır" data-ru="Сравнение">Compare</a>
+        <a href="#downloads" data-en="Downloads" data-tr="İndir" data-ru="Скачать">Downloads</a>
+        <a href="#docs" data-en="Docs" data-tr="Belgeler" data-ru="Документация">Docs</a>
         <a href="https://github.com/Mustikx/VoxelHelm" target="_blank" rel="noopener noreferrer">GitHub</a>
       </nav>
-      <div class="lang-switch" role="group" aria-label="Language">
-        <button type="button" class="lang-btn active" data-set-lang="en">EN</button>
-        <button type="button" class="lang-btn" data-set-lang="tr">TR</button>
+      <div class="controls">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn active" data-set-lang="en">EN</button>
+          <button type="button" class="lang-btn" data-set-lang="tr">TR</button>
+          <button type="button" class="lang-btn" data-set-lang="ru">RU</button>
+        </div>
+        <button type="button" class="theme-btn" id="theme-toggle" aria-pressed="false">Light</button>
       </div>
     </div>
   </header>
 
-  <main id="top">
-    <section class="hero">
+  <main id="main">
+    <!-- 1. HERO -->
+    <section id="top" class="hero">
       <div class="container hero-grid">
-        <div class="hero-copy">
+        <div>
           <div class="pill-row">
-            <span class="pill accent" data-en="Latest Published Release · v1.0.1" data-tr="Son Yayınlanan Sürüm · v1.0.1">Latest Published Release · v1.0.1</span>
-            <span class="pill">Windows x64 · MIT</span>
+            <span class="pill accent" data-en="v1.1.0 · MIT Open Source" data-tr="v1.1.0 · MIT Açık Kaynak" data-ru="v1.1.0 · MIT Open Source">v1.1.0 · MIT Open Source</span>
+            <span class="pill" data-en="Desktop + Headless + CLI" data-tr="Masaüstü + Headless + CLI" data-ru="Desktop + Headless + CLI">Desktop + Headless + CLI</span>
+            <span class="pill" data-en="Zero Telemetry" data-tr="Sıfır Telemetri" data-ru="Без телеметрии">Zero Telemetry</span>
           </div>
-          <h1 data-en="Local Minecraft Java server control, diagnostics, and verified backups." data-tr="Minecraft Java sunucuları için yerel yönetim, tanılama ve doğrulanmış yedekleme.">
-            Local Minecraft Java server control, diagnostics, and verified backups.
+          <h1 data-en="Minecraft Java server management without database bloat." data-tr="Veritabanı yükü olmadan Minecraft Java sunucu yönetimi." data-ru="Управление сервером Minecraft Java без лишних баз данных.">
+            Minecraft Java server management without database bloat.
           </h1>
-          <p class="lead" data-en="VoxelHelm (formerly MineServer Toolkit) brings live console lifecycle controls, real CPU/RAM &amp; spark telemetry, SHA-256 verified backups, typed server.properties editing with rollback, offline log doctor, and optional OpenSSH / local Ollama tools into one offline-capable desktop workspace." data-tr="VoxelHelm (eski adıyla MineServer Toolkit); canlı sunucu konsolu, gerçek CPU/RAM ve spark ölçümleri, SHA-256 doğrulamalı yedekleme, geri almalı server.properties editörü, çevrimdışı günlük doktoru ve isteğe bağlı OpenSSH / yerel Ollama araçlarını tek yerel masaüstü çalışma alanında toplar.">
-            VoxelHelm (formerly MineServer Toolkit) brings live console lifecycle controls, real CPU/RAM &amp; spark telemetry, SHA-256 verified backups, typed server.properties editing with rollback, offline log doctor, and optional OpenSSH / local Ollama tools into one offline-capable desktop workspace.
+          <p class="lead" data-en="VoxelHelm combines a sandboxed desktop app, an Electron-free headless web daemon (~65 MiB RAM), and a full CLI. Diagnose crashes with 106 offline rules, isolate faulty mods by binary search, and protect worlds with SHA-256 verified atomic backups." data-tr="VoxelHelm; korumalı masaüstü uygulamasını, Electron gerektirmeyen headless web daemon'unu (~65 MiB RAM) ve tam CLI'ı bir araya getirir. 106 çevrimdışı kuralla çökmeleri teşhis edin, ikili arama ile bozuk modları bulun ve dünyaları SHA-256 doğrulamalı atomik yedeklerle koruyun." data-ru="VoxelHelm объединяет настольное приложение, headless веб-демон (~65 МиБ ОЗУ) и CLI. Диагностируйте сбои по 106 офлайн-правилам, находите проблемные моды бинарным поиском и защищайте миры атомарными бэкапами с SHA-256.">
+            VoxelHelm combines a sandboxed desktop app, an Electron-free headless web daemon (~65 MiB RAM), and a full CLI. Diagnose crashes with 106 offline rules, isolate faulty mods by binary search, and protect worlds with SHA-256 verified atomic backups.
           </p>
           <div class="cta-row">
-            <a class="btn primary" href="https://github.com/Mustikx/VoxelHelm/releases/download/v1.0.1/VoxelHelm.Setup.1.0.1.exe" data-en="Download Installer (v1.0.1)" data-tr="Kurulum İndir (v1.0.1)">Download Installer (v1.0.1)</a>
-            <a class="btn secondary" href="https://github.com/Mustikx/VoxelHelm/releases/download/v1.0.1/VoxelHelm.1.0.1.exe" data-en="Portable EXE (v1.0.1)" data-tr="Taşınabilir EXE (v1.0.1)">Portable EXE (v1.0.1)</a>
-            <a class="btn ghost" href="https://github.com/Mustikx/VoxelHelm/releases/tag/v1.0.1" target="_blank" rel="noopener noreferrer" data-en="Release Notes" data-tr="Sürüm Notları">Release Notes</a>
+            <a class="btn primary" href="#downloads" data-en="Download v1.1.0" data-tr="v1.1.0 İndir" data-ru="Скачать v1.1.0">Download v1.1.0</a>
+            <a class="btn secondary" href="#install" data-en="Headless &amp; Docker Guide" data-tr="Headless ve Docker Rehberi" data-ru="Headless и Docker">Headless &amp; Docker Guide</a>
+            <a class="btn ghost" href="https://github.com/Mustikx/VoxelHelm" target="_blank" rel="noopener noreferrer" data-en="View on GitHub" data-tr="GitHub'da İncele" data-ru="Открыть на GitHub">View on GitHub</a>
           </div>
-          <p class="micro-note" data-en="Zero telemetry · Windows binaries are unsigned (verify SHA-256 with SHA256SUMS.txt) · English, Turkish &amp; Russian UI" data-tr="Sıfır telemetri · Windows paketleri imzasızdır (SHA256SUMS.txt ile doğrulayın) · Türkçe, İngilizce ve Rusça arayüz">
-            Zero telemetry · Windows binaries are unsigned (verify SHA-256 with SHA256SUMS.txt) · English, Turkish &amp; Russian UI
+          <p class="micro-note" data-en="Windows x64/ARM64 · Linux x64/ARM64 · Unsigned binaries (verify SHA-256) · EN / TR / RU" data-tr="Windows x64/ARM64 · Linux x64/ARM64 · İmzasız paketler (SHA-256 doğrulayın) · EN / TR / RU" data-ru="Windows x64/ARM64 · Linux x64/ARM64 · Без подписи (проверяйте SHA-256) · EN / TR / RU">
+            Windows x64/ARM64 · Linux x64/ARM64 · Unsigned binaries (verify SHA-256) · EN / TR / RU
           </p>
         </div>
         <div class="hero-shot">
-          <button type="button" class="shot-trigger" data-shot="assets/screenshots/overview.png" data-caption="VoxelHelm v1.0.1 — Workspace Overview">
-            <img src="assets/screenshots/overview.png" alt="VoxelHelm desktop overview showing Paper 26.3 server status, Java runtime, and workspace summary" />
+          <button type="button" class="shot-trigger" data-shot="assets/screenshots/overview.png" data-caption="VoxelHelm — Server Overview">
+            <img src="assets/screenshots/overview.png" alt="VoxelHelm desktop overview showing server status, Java runtime, and quick actions" />
           </button>
         </div>
       </div>
     </section>
 
-    <section class="upgrade-banner">
-      <div class="container banner-box">
-        <strong data-en="Published Release v1.0.1 (v1.0.2 Candidate In Review):" data-tr="Yayınlanan Sürüm v1.0.1 (v1.0.2 Adayı İncelemede):">Published Release v1.0.1 (v1.0.2 Candidate In Review):</strong>
-        <span data-en="Downloads below point to the published v1.0.1 release. v1.0.2 (Content Center, Sandbox Lab, TLS Remote Dashboard) is currently in release-candidate review and not yet published." data-tr="Aşağıdaki indirmeler yayınlanmış v1.0.1 sürümüne yönlendirir. v1.0.2 (İçerik Merkezi, Sandbox Lab, TLS Uzak Panel) şu an sürüm adayı incelemesindedir ve henüz yayınlanmamıştır.">
-          Downloads below point to the published v1.0.1 release. v1.0.2 (Content Center, Sandbox Lab, TLS Remote Dashboard) is currently in release-candidate review and not yet published.
-        </span>
-      </div>
-    </section>
-
+    <!-- 2. FEATURES -->
     <section id="features" class="section">
       <div class="container">
         <div class="section-head">
-          <h2 data-en="Core Capabilities" data-tr="Temel Özellikler">Core Capabilities</h2>
-          <p data-en="Built for local Vanilla, Fabric, and Paper Minecraft Java servers with strict safety boundaries." data-tr="Yerel Vanilla, Fabric ve Paper Minecraft Java sunucuları için katı güvenlik sınırlarıyla tasarlandı.">
-            Built for local Vanilla, Fabric, and Paper Minecraft Java servers with strict safety boundaries.
-          </p>
+          <h2 data-en="Built for reliability, diagnostics, and control" data-tr="Güvenilirlik, tanılama ve tam kontrol için tasarlandı" data-ru="Создано для надёжности, диагностики и контроля">Built for reliability, diagnostics, and control</h2>
+          <p data-en="Every capability below is verified in the v1.1.0 codebase across deterministic and live Minecraft server tests." data-tr="Aşağıdaki tüm özellikler v1.1.0 kod tabanında deterministik ve canlı Minecraft sunucu testleriyle doğrulanmıştır." data-ru="Каждая функция ниже проверена в кодовой базе v1.1.0 автотестами и реальными серверами Minecraft.">Every capability below is verified in the v1.1.0 codebase across deterministic and live Minecraft server tests.</p>
         </div>
         <div class="cards">
           <article class="card">
-            <h3 data-en="Hardened Lifecycle &amp; Console" data-tr="Güçlendirilmiş Yaşam Döngüsü ve Konsol">Hardened Lifecycle &amp; Console</h3>
-            <p data-en="Direct spawn (shell: false), strict JAVA_HOME checks, exclusive port probing, shared CLI/desktop folder locks, active session.lock protection, and untouched eula.txt." data-tr="Doğrudan süreç başlatma (shell: false), sıkı JAVA_HOME doğrulaması, özel port denetimi, paylaşılan CLI/masaüstü kilitleri, aktif session.lock koruması ve değiştirilmeyen eula.txt.">
-              Direct spawn (shell: false), strict JAVA_HOME checks, exclusive port probing, shared CLI/desktop folder locks, active session.lock protection, and untouched eula.txt.
-            </p>
+            <span class="card-tag">01 · LIFECYCLE</span>
+            <h3 data-en="Hardened Process &amp; Lock Control" data-tr="Güvenli Süreç ve Kilit Yönetimi" data-ru="Защищённый запуск и блокировки">Hardened Process &amp; Lock Control</h3>
+            <p data-en="Direct spawn (shell: false), strict JAVA_HOME checks, exclusive port probing, shared CLI/desktop folder locks, and world session.lock protection." data-tr="Doğrudan süreç başlatma (shell: false), sıkı JAVA_HOME doğrulaması, özel port denetimi, paylaşılan kilitler ve session.lock koruması." data-ru="Прямой запуск (shell: false), строгая проверка JAVA_HOME, проверка порта, общие блокировки и защита session.lock.">Direct spawn (shell: false), strict JAVA_HOME checks, exclusive port probing, shared CLI/desktop folder locks, and world session.lock protection.</p>
           </article>
           <article class="card">
-            <h3 data-en="Real Telemetry &amp; spark TPS" data-tr="Gerçek Telemetri ve spark TPS">Real Telemetry &amp; spark TPS</h3>
-            <p data-en="Live managed JVM CPU/RAM and host CPU/RAM SVG history charts from real samples (zero synthetic data), plus on-demand spark 1-minute TPS and median/p95 MSPT." data-tr="Gerçek örneklerden beslenen JVM CPU/RAM ve sistem CPU/RAM geçmiş grafikleri (sıfır yapay veri) ile isteğe bağlı 1 dakikalık spark TPS ve medyan/p95 MSPT ölçümü.">
-              Live managed JVM CPU/RAM and host CPU/RAM SVG history charts from real samples (zero synthetic data), plus on-demand spark 1-minute TPS and median/p95 MSPT.
-            </p>
+            <span class="card-tag">02 · DIAGNOSTICS</span>
+            <h3 data-en="106-Rule Offline Server Doctor" data-tr="106 Kurallı Çevrimdışı Sunucu Doktoru" data-ru="Офлайн-доктор (106 правил)">106-Rule Offline Server Doctor</h3>
+            <p data-en="Scans ~21 MB logs in ~187 ms without AI. Redacts IPs, tokens, and URL credentials automatically. Optional session-only local Ollama support." data-tr="Yapay zekâ olmadan ~21 MB günlüğü ~187 ms'de tarar. IP ve kimlik bilgilerini otomatik maskeler. İsteğe bağlı yerel Ollama desteği sunar." data-ru="Анализирует ~21 МБ логов за ~187 мс без ИИ. Автоматически скрывает IP и токены. Опциональный локальный Ollama.">Scans ~21 MB logs in ~187 ms without AI. Redacts IPs, tokens, and URL credentials automatically. Optional session-only local Ollama support.</p>
           </article>
           <article class="card">
-            <h3 data-en="Typed Configuration &amp; Rollback" data-tr="Tür Destekli Ayarlar ve Geri Alma">Typed Configuration &amp; Rollback</h3>
-            <p data-en="Shared schema validation across CLI, HTTP API, and UI before disk writes, preserving unknown keys and line endings, with SHA-256 verified rollback journals." data-tr="CLI, HTTP API ve arayüzde diske yazmadan önce ortak şema doğrulaması, bilinmeyen anahtarların ve satır sonlarının korunması ile SHA-256 doğrulamalı geri alma geçmişi.">
-              Shared schema validation across CLI, HTTP API, and UI before disk writes, preserving unknown keys and line endings, with SHA-256 verified rollback journals.
-            </p>
+            <span class="card-tag">03 · MODS &amp; LAB</span>
+            <h3 data-en="Binary-Search Mod Isolation Lab" data-tr="İkili Arama Mod İzolasyon Labı" data-ru="Бинарный поиск битых модов">Binary-Search Mod Isolation Lab</h3>
+            <p data-en="Pinpoint crashing mods in log2(N) steps, check pre-migration mod compatibility, and install from Modrinth or CurseForge with SHA-512 verification." data-tr="Çökmeye yol açan modları log2(N) adımda bulun, sürüm geçişi öncesi uyumluluğu tarayın ve Modrinth/CurseForge'dan SHA-512 ile indirin." data-ru="Находите сбойный мод за log2(N) шагов, проверяйте совместимость перед обновлением и качайте с Modrinth/CurseForge с SHA-512.">Pinpoint crashing mods in log2(N) steps, check pre-migration mod compatibility, and install from Modrinth or CurseForge with SHA-512 verification.</p>
           </article>
           <article class="card">
-            <h3 data-en="SHA-256 Verified Backups" data-tr="SHA-256 Doğrulamalı Yedekleme">SHA-256 Verified Backups</h3>
-            <p data-en="Same-filesystem atomic staging, ENOSPC disk preflight, in-flight mutation detection, symlink/junction blocking, and pre-restore .voxelhelm-manifest.json checks." data-tr="Aynı dosya sisteminde atomik hazırlama, ENOSPC alan kontrolü, kopyalama sırasında değişiklik tespiti, symlink/junction engelleme ve geri yükleme öncesi manifest doğrulaması.">
-              Same-filesystem atomic staging, ENOSPC disk preflight, in-flight mutation detection, symlink/junction blocking, and pre-restore .voxelhelm-manifest.json checks.
-            </p>
+            <span class="card-tag">04 · BACKUPS</span>
+            <h3 data-en="SHA-256 Manifest Atomic Backups" data-tr="SHA-256 Manifestli Atomik Yedekler" data-ru="Атомарные бэкапы с SHA-256">SHA-256 Manifest Atomic Backups</h3>
+            <p data-en="Same-filesystem atomic staging, ENOSPC disk preflight, symlink/junction blocking, retention/quarantine policies, and pre-restore verification." data-tr="Aynı dosya sisteminde atomik hazırlama, ENOSPC disk alanı kontrolü, symlink engelleme, saklama politikası ve geri yükleme öncesi doğrulama." data-ru="Атомарная подготовка, проверка свободного места, блокировка симлинков, политики хранения и проверка целостности перед восстановлением.">Same-filesystem atomic staging, ENOSPC disk preflight, symlink/junction blocking, retention/quarantine policies, and pre-restore verification.</p>
           </article>
           <article class="card">
-            <h3 data-en="Offline Doctor &amp; Compatibility" data-tr="Çevrimdışı Doktor ve Mod Analizi">Offline Doctor &amp; Compatibility</h3>
-            <p data-en="Diagnose latest.log and crash reports offline with credential/IP redaction, inspect nested mod/plugin JAR metadata, and query Modrinth only on demand." data-tr="latest.log ve çökme raporlarını kimlik/IP maskelemesiyle çevrimdışı analiz edin, iç içe JAR mod/eklenti metaverisini inceleyin ve yalnızca istediğinizde Modrinth sorgulayın.">
-              Diagnose latest.log and crash reports offline with credential/IP redaction, inspect nested mod/plugin JAR metadata, and query Modrinth only on demand.
-            </p>
+            <span class="card-tag">05 · CONFIG &amp; METRICS</span>
+            <h3 data-en="Typed Properties &amp; Spark Telemetry" data-tr="Tür Destekli Ayarlar ve Spark Telemetri" data-ru="Валидация настроек и Spark TPS">Typed Properties &amp; Spark Telemetry</h3>
+            <p data-en="Shared schema validation across CLI, API, and UI with rollback journals, plus live JVM CPU/RAM charts, spark TPS/MSPT, and Prometheus /metrics." data-tr="CLI, API ve arayüzde ortak şema doğrulaması ve geri alma geçmişi; ayrıca canlı JVM CPU/RAM, spark TPS/MSPT ve Prometheus /metrics." data-ru="Единая валидация server.properties с историей откатов, живые графики CPU/RAM, spark TPS/MSPT и Prometheus /metrics.">Shared schema validation across CLI, API, and UI with rollback journals, plus live JVM CPU/RAM charts, spark TPS/MSPT, and Prometheus /metrics.</p>
           </article>
           <article class="card">
-            <h3 data-en="OpenSSH &amp; Optional Local AI" data-tr="OpenSSH ve İsteğe Bağlı Yerel AI">OpenSSH &amp; Optional Local AI</h3>
-            <p data-en="Host-key-pinned SFTP transfers and Linux systemd service actions via Windows OpenSSH Client, plus session-opted local Ollama (127.0.0.1:11434) assistance." data-tr="Windows OpenSSH Client ile host-key doğrulamalı SFTP aktarımı ve Linux systemd denetimi; ayrıca yalnızca oturum izniyle yerel Ollama (127.0.0.1:11434) desteği.">
-              Host-key-pinned SFTP transfers and Linux systemd service actions via Windows OpenSSH Client, plus session-opted local Ollama (127.0.0.1:11434) assistance.
-            </p>
+            <span class="card-tag">06 · HEADLESS &amp; OPS</span>
+            <h3 data-en="Multi-Server Groups, SSH &amp; Docker" data-tr="Çoklu Sunucu, SSH ve Docker" data-ru="Группы серверов, SSH и Docker">Multi-Server Groups, SSH &amp; Docker</h3>
+            <p data-en="Organize servers into groups with crash-loop-protected auto-restart, manage Linux nodes via host-key-pinned OpenSSH SFTP/systemd, or run in Docker." data-tr="Çökme döngüsü korumalı otomatik yeniden başlatma ile sunucuları gruplayın, host-key doğrulamalı OpenSSH SFTP/systemd veya Docker ile yönetin." data-ru="Группы серверов с защитой от циклов сбоев, OpenSSH SFTP/systemd с проверкой ключей хоста и готовый Docker Compose.">Organize servers into groups with crash-loop-protected auto-restart, manage Linux nodes via host-key-pinned OpenSSH SFTP/systemd, or run in Docker.</p>
           </article>
         </div>
       </div>
     </section>
 
-    <section id="screenshots" class="section section-alt">
+    <!-- 3. INTERACTIVE APP TOUR -->
+    <section id="demo" class="section section-alt">
       <div class="container">
         <div class="section-head">
-          <h2 data-en="Workspace Screenshots" data-tr="Arayüz Ekran Görüntüleri">Workspace Screenshots</h2>
-          <p data-en="Click any screenshot to inspect full resolution." data-tr="Tam boyutta incelemek için herhangi bir ekran görüntüsüne tıklayın.">
-            Click any screenshot to inspect full resolution.
-          </p>
+          <h2 data-en="Interactive Workflow Explorer" data-tr="Etkileşimli Uygulama Turu" data-ru="Интерактивный обзор работы">Interactive Workflow Explorer</h2>
+          <p data-en="Switch between core workflows to inspect how VoxelHelm handles server lifecycle, diagnostics, mod isolation, backups, and headless deployment." data-tr="VoxelHelm'in sunucu yaşam döngüsü, tanılama, mod izolasyonu, yedekleme ve headless dağıtımı nasıl yönettiğini görmek için sekmeler arasında geçiş yapın." data-ru="Переключайтесь между вкладками, чтобы увидеть работу жизненного цикла, диагностики, изоляции модов, бэкапов и headless-режима.">Switch between core workflows to inspect how VoxelHelm handles server lifecycle, diagnostics, mod isolation, backups, and headless deployment.</p>
+        </div>
+        <div class="demo-shell">
+          <div class="demo-tabs" role="tablist" aria-label="Workflow tabs">
+            <button type="button" class="demo-tab" role="tab" aria-selected="true" data-demo="console" data-en="Lifecycle &amp; Console" data-tr="Yaşam Döngüsü" data-ru="Консоль">Lifecycle &amp; Console</button>
+            <button type="button" class="demo-tab" role="tab" aria-selected="false" data-demo="doctor" data-en="106-Rule Doctor" data-tr="106 Kurallı Doktor" data-ru="Доктор (106 правил)">106-Rule Doctor</button>
+            <button type="button" class="demo-tab" role="tab" aria-selected="false" data-demo="lab" data-en="Mod Isolation Lab" data-tr="Mod İzolasyon Labı" data-ru="Лаборатория модов">Mod Isolation Lab</button>
+            <button type="button" class="demo-tab" role="tab" aria-selected="false" data-demo="backup" data-en="SHA-256 Backups" data-tr="SHA-256 Yedekler" data-ru="SHA-256 Бэкапы">SHA-256 Backups</button>
+            <button type="button" class="demo-tab" role="tab" aria-selected="false" data-demo="headless" data-en="Headless &amp; Docker" data-tr="Headless &amp; Docker" data-ru="Headless и Docker">Headless &amp; Docker</button>
+          </div>
+          <div class="demo-body">
+            <div class="demo-info">
+              <h3 id="demo-title">Hardened Server Lifecycle &amp; Live Console</h3>
+              <p id="demo-desc"></p>
+              <ul class="demo-list" id="demo-list"></ul>
+            </div>
+            <pre class="terminal" id="demo-code"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. SCREENSHOTS GALLERY -->
+    <section id="screenshots" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-en="Workspace Screenshots" data-tr="Uygulama Ekran Görüntüleri" data-ru="Скриншоты интерфейса">Workspace Screenshots</h2>
+          <p data-en="Real captures from the VoxelHelm desktop interface. Click any image to inspect full resolution." data-tr="VoxelHelm masaüstü arayüzünden gerçek görüntüler. Tam boyutta incelemek için tıklayın." data-ru="Реальные скриншоты интерфейса VoxelHelm. Нажмите на изображение для увеличения.">Real captures from the VoxelHelm desktop interface. Click any image to inspect full resolution.</p>
         </div>
         <div class="gallery">
           <figure class="shot-card">
             <button type="button" class="shot-trigger" data-shot="assets/screenshots/overview.png" data-caption="Overview">
               <img src="assets/screenshots/overview.png" alt="VoxelHelm Overview view" loading="lazy" />
             </button>
-            <figcaption data-en="Overview — Server runtime &amp; quick actions" data-tr="Genel Bakış — Sunucu durumu ve hızlı işlemler">Overview — Server runtime &amp; quick actions</figcaption>
+            <figcaption data-en="Overview — Server runtime &amp; quick actions" data-tr="Genel Bakış — Sunucu durumu ve hızlı işlemler" data-ru="Обзор — статус сервера и быстрые действия">Overview — Server runtime &amp; quick actions</figcaption>
           </figure>
           <figure class="shot-card">
             <button type="button" class="shot-trigger" data-shot="assets/screenshots/console.png" data-caption="Live Console">
               <img src="assets/screenshots/console.png" alt="VoxelHelm Live Console view" loading="lazy" />
             </button>
-            <figcaption data-en="Live Console — INFO/WARN/ERROR &amp; lifecycle states" data-tr="Canlı Konsol — INFO/WARN/ERROR ve durum takibi">Live Console — INFO/WARN/ERROR &amp; lifecycle states</figcaption>
+            <figcaption data-en="Live Console — INFO/WARN/ERROR &amp; lifecycle states" data-tr="Canlı Konsol — INFO/WARN/ERROR ve durum takibi" data-ru="Живая консоль — уровни логов и состояния">Live Console — INFO/WARN/ERROR &amp; lifecycle states</figcaption>
           </figure>
           <figure class="shot-card">
             <button type="button" class="shot-trigger" data-shot="assets/screenshots/performance.png" data-caption="Performance &amp; spark">
               <img src="assets/screenshots/performance.png" alt="VoxelHelm Performance and spark telemetry view" loading="lazy" />
             </button>
-            <figcaption data-en="Performance — CPU/RAM charts &amp; spark TPS/MSPT" data-tr="Performans — CPU/RAM grafikleri ve spark TPS/MSPT">Performance — CPU/RAM charts &amp; spark TPS/MSPT</figcaption>
+            <figcaption data-en="Performance — CPU/RAM charts &amp; spark TPS/MSPT" data-tr="Performans — CPU/RAM grafikleri ve spark TPS/MSPT" data-ru="Производительность — CPU/RAM и spark TPS/MSPT">Performance — CPU/RAM charts &amp; spark TPS/MSPT</figcaption>
           </figure>
           <figure class="shot-card">
             <button type="button" class="shot-trigger" data-shot="assets/screenshots/configuration.png" data-caption="Configuration Editor">
               <img src="assets/screenshots/configuration.png" alt="VoxelHelm Configuration Editor view" loading="lazy" />
             </button>
-            <figcaption data-en="Configuration — Typed server.properties &amp; rollback" data-tr="Yapılandırma — Tür destekli server.properties ve geri alma">Configuration — Typed server.properties &amp; rollback</figcaption>
+            <figcaption data-en="Configuration — Typed server.properties &amp; rollback" data-tr="Yapılandırma — Tür destekli server.properties ve geri alma" data-ru="Конфигурация — валидация server.properties и откат">Configuration — Typed server.properties &amp; rollback</figcaption>
           </figure>
           <figure class="shot-card">
             <button type="button" class="shot-trigger" data-shot="assets/screenshots/backups.png" data-caption="Verified Backups">
               <img src="assets/screenshots/backups.png" alt="VoxelHelm Verified Backups view" loading="lazy" />
             </button>
-            <figcaption data-en="Backups — SHA-256 manifest verification &amp; restore" data-tr="Yedekler — SHA-256 manifest doğrulama ve geri yükleme">Backups — SHA-256 manifest verification &amp; restore</figcaption>
+            <figcaption data-en="Backups — SHA-256 manifest verification &amp; restore" data-tr="Yedekler — SHA-256 manifest doğrulama ve geri yükleme" data-ru="Бэкапы — проверка SHA-256 и восстановление">Backups — SHA-256 manifest verification &amp; restore</figcaption>
           </figure>
           <figure class="shot-card">
             <button type="button" class="shot-trigger" data-shot="assets/screenshots/diagnostics.png" data-caption="Server Doctor">
               <img src="assets/screenshots/diagnostics.png" alt="VoxelHelm Server Doctor diagnostics view" loading="lazy" />
             </button>
-            <figcaption data-en="Server Doctor — Offline log analysis &amp; local AI" data-tr="Sunucu Doktoru — Çevrimdışı günlük analizi ve yerel AI">Server Doctor — Offline log analysis &amp; local AI</figcaption>
+            <figcaption data-en="Server Doctor — Offline log analysis &amp; local AI" data-tr="Sunucu Doktoru — Çevrimdışı günlük analizi ve yerel AI" data-ru="Доктор сервера — офлайн-анализ логов и локальный ИИ">Server Doctor — Offline log analysis &amp; local AI</figcaption>
           </figure>
         </div>
       </div>
     </section>
 
-    <section id="downloads" class="section">
+    <!-- 5. COMPETITOR COMPARISON -->
+    <section id="compare" class="section section-alt">
       <div class="container">
         <div class="section-head">
-          <h2 data-en="Downloads &amp; SHA-256 Checksums (v1.0.1)" data-tr="İndirmeler ve SHA-256 Doğrulaması (v1.0.1)">Downloads &amp; SHA-256 Checksums (v1.0.1)</h2>
-          <p data-en="Windows packages are unsigned. Compare SHA-256 checksums before executing." data-tr="Windows paketleri imzasızdır. Çalıştırmadan önce SHA-256 özetlerini karşılaştırın.">
-            Windows packages are unsigned. Compare SHA-256 checksums before executing.
-          </p>
+          <h2 data-en="How VoxelHelm compares" data-tr="Rakiplerle Karşılaştırma" data-ru="Сравнение с аналогами">How VoxelHelm compares</h2>
+          <p data-en="An honest side-by-side look at architecture, setup footprint, and Minecraft-specific tooling." data-tr="Mimari, kurulum yükü ve Minecraft'a özel araçlar açısından dürüst bir karşılaştırma." data-ru="Честное сравнение архитектуры, требований к установке и инструментов для Minecraft.">An honest side-by-side look at architecture, setup footprint, and Minecraft-specific tooling.</p>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th data-en="Artifact" data-tr="Dosya">Artifact</th>
-                <th data-en="Type" data-tr="Tür">Type</th>
-                <th>SHA-256</th>
-                <th data-en="Verify" data-tr="Doğrula">Verify</th>
+                <th data-en="Capability" data-tr="Özellik" data-ru="Критерий">Capability</th>
+                <th class="col-vh">VoxelHelm v1.1.0</th>
+                <th>Pterodactyl / Pelican</th>
+                <th>Crafty Controller 4</th>
+                <th>MCSManager</th>
+                <th>CubeCoders AMP</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><a href="https://github.com/Mustikx/VoxelHelm/releases/download/v1.0.1/VoxelHelm.Setup.1.0.1.exe">VoxelHelm.Setup.1.0.1.exe</a></td>
-                <td data-en="Windows x64 NSIS Installer (unsigned)" data-tr="Windows x64 NSIS Kurulumu (imzasız)">Windows x64 NSIS Installer (unsigned)</td>
-                <td><code>a769bfbeab6cd64dbe2f3e8c9d96853c9dfccac05ce38b8023cfcdd3cc0f78d3</code></td>
-                <td><button type="button" class="copy-btn" data-copy="a769bfbeab6cd64dbe2f3e8c9d96853c9dfccac05ce38b8023cfcdd3cc0f78d3">Copy</button></td>
+                <td data-en="License &amp; Cost" data-tr="Lisans ve Ücret" data-ru="Лицензия и цена">License &amp; Cost</td>
+                <td class="col-vh">MIT (Free)</td>
+                <td>MIT (Free)</td>
+                <td>GPL-3.0 (Free)</td>
+                <td>Apache-2.0 (Free)</td>
+                <td>Proprietary (Paid)</td>
               </tr>
               <tr>
-                <td><a href="https://github.com/Mustikx/VoxelHelm/releases/download/v1.0.1/VoxelHelm.1.0.1.exe">VoxelHelm.1.0.1.exe</a></td>
-                <td data-en="Windows x64 Portable EXE (unsigned)" data-tr="Windows x64 Taşınabilir EXE (imzasız)">Windows x64 Portable EXE (unsigned)</td>
-                <td><code>7e55e5d02fd23a20b79fed00e82eb536d03880f684b1b4110cee089bb973efea</code></td>
-                <td><button type="button" class="copy-btn" data-copy="7e55e5d02fd23a20b79fed00e82eb536d03880f684b1b4110cee089bb973efea">Copy</button></td>
+                <td data-en="External DB / Redis Required" data-tr="Harici Veritabanı / Redis" data-ru="Внешняя БД / Redis">External DB / Redis Required</td>
+                <td class="col-vh" data-en="No (single process)" data-tr="Hayır (tek süreç)" data-ru="Нет (один процесс)">No (single process)</td>
+                <td>MySQL + Redis (Pterodactyl)</td>
+                <td>No (SQLite)</td>
+                <td>No</td>
+                <td>No</td>
               </tr>
               <tr>
-                <td><a href="https://github.com/Mustikx/VoxelHelm/releases/download/v1.0.1/VoxelHelm-1.0.1-Source.zip">VoxelHelm-1.0.1-Source.zip</a></td>
-                <td data-en="Verified Source Archive (Node.js 24+)" data-tr="Doğrulanmış Kaynak Arşivi (Node.js 24+)">Verified Source Archive (Node.js 24+)</td>
-                <td><code>13029c169b8ecea98ad3212b53d9c121ebc497c3b0afd647836bc85ed151cd45</code></td>
-                <td><button type="button" class="copy-btn" data-copy="13029c169b8ecea98ad3212b53d9c121ebc497c3b0afd647836bc85ed151cd45">Copy</button></td>
+                <td data-en="Desktop + Headless + CLI" data-tr="Masaüstü + Headless + CLI" data-ru="Desktop + Headless + CLI">Desktop + Headless + CLI</td>
+                <td class="col-vh" data-en="All 3 built-in" data-tr="Üçü bir arada" data-ru="Все 3 режима">All 3 built-in</td>
+                <td>Web + Artisan CLI</td>
+                <td>Web only</td>
+                <td>Web only</td>
+                <td>Web + CLI</td>
               </tr>
               <tr>
-                <td><a href="https://github.com/Mustikx/VoxelHelm/releases/download/v1.0.1/SHA256SUMS.txt">SHA256SUMS.txt</a></td>
-                <td data-en="Checksum Manifest" data-tr="Özet Dosyası">Checksum Manifest</td>
-                <td><code>b5049298b637e1d4f9c9e4892ec1a3845cf1907c007e4253c48398c4535dde8d</code></td>
-                <td><button type="button" class="copy-btn" data-copy="b5049298b637e1d4f9c9e4892ec1a3845cf1907c007e4253c48398c4535dde8d">Copy</button></td>
+                <td data-en="Windows &amp; Linux x64/ARM64" data-tr="Windows ve Linux x64/ARM64" data-ru="Windows и Linux x64/ARM64">Windows &amp; Linux x64/ARM64</td>
+                <td class="col-vh" data-en="Yes" data-tr="Evet" data-ru="Да">Yes</td>
+                <td>Linux Wings-centric</td>
+                <td>Yes</td>
+                <td>Yes</td>
+                <td>Yes</td>
+              </tr>
+              <tr>
+                <td data-en="106-Rule Offline Crash Doctor" data-tr="106 Kurallı Çökme Doktoru" data-ru="Офлайн-доктор сбоев (106 правил)">106-Rule Offline Crash Doctor</td>
+                <td class="col-vh" data-en="Yes (~187 ms / 21 MB)" data-tr="Evet (~187 ms / 21 MB)" data-ru="Да (~187 мс / 21 МБ)">Yes (~187 ms / 21 MB)</td>
+                <td>No</td>
+                <td>No</td>
+                <td>No</td>
+                <td>Basic</td>
+              </tr>
+              <tr>
+                <td data-en="Binary-Search Mod Isolation Lab" data-tr="İkili Arama Mod İzolasyonu" data-ru="Бинарный поиск битых модов">Binary-Search Mod Isolation Lab</td>
+                <td class="col-vh" data-en="Yes" data-tr="Evet" data-ru="Да">Yes</td>
+                <td>No</td>
+                <td>No</td>
+                <td>No</td>
+                <td>No</td>
+              </tr>
+              <tr>
+                <td data-en="SHA-256 Backup Manifest" data-tr="SHA-256 Yedek Manifesti" data-ru="SHA-256 манифест бэкапов">SHA-256 Backup Manifest</td>
+                <td class="col-vh" data-en="Yes (atomic staging)" data-tr="Evet (atomik)" data-ru="Да (атомарно)">Yes (atomic staging)</td>
+                <td>Tar / S3</td>
+                <td>Tar / Zip</td>
+                <td>Zip</td>
+                <td>Zip / Incremental</td>
+              </tr>
+              <tr>
+                <td data-en="Multi-Node Commercial Hosting" data-tr="Çoklu Düğüm Ticari Hosting" data-ru="Мульти-нода для хостингов">Multi-Node Commercial Hosting</td>
+                <td class="col-vh" data-en="Single host + SSH/Docker" data-tr="Tek sunucu + SSH/Docker" data-ru="1 хост + SSH/Docker">Single host + SSH/Docker</td>
+                <td>Yes (Built for hosts)</td>
+                <td>Single host</td>
+                <td>Yes (Web + Daemon)</td>
+                <td>Yes (Controller + Target)</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <pre class="code-block"><code>Get-FileHash "VoxelHelm.Setup.1.0.1.exe" -Algorithm SHA256</code></pre>
-        <p class="micro-note" data-en="Code signing policy: SignPath Foundation application is pending (production signing is currently disabled). Read CODE_SIGNING_POLICY.md and PRIVACY.md on GitHub." data-tr="Kod imzalama politikası: SignPath Foundation başvurusu beklemededir (üretim imzalama şu an devre dışıdır). GitHub üzerinde CODE_SIGNING_POLICY.md ve PRIVACY.md dosyalarını inceleyin.">
-          Code signing policy: SignPath Foundation application is pending (production signing is currently disabled). Read
-          <a href="https://github.com/Mustikx/VoxelHelm/blob/main/CODE_SIGNING_POLICY.md" target="_blank" rel="noopener noreferrer">CODE_SIGNING_POLICY.md</a> and
-          <a href="https://github.com/Mustikx/VoxelHelm/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">PRIVACY.md</a> on GitHub.
-        </p>
-        <p class="legacy-note" data-en="Migrating from MineServer Toolkit? VoxelHelm automatically and non-destructively copies schedules and property rollback journals from ~/.mineserver-toolkit to ~/.voxelhelm on first launch and keeps the mst CLI alias." data-tr="MineServer Toolkit'ten mi geçiyorsunuz? VoxelHelm ilk açılışta ~/.mineserver-toolkit altındaki zamanlama ve geri alma kayıtlarını ~/.voxelhelm dizinine bozulmadan aktarır ve mst komut takma adını korur.">
-          Migrating from MineServer Toolkit? VoxelHelm automatically and non-destructively copies schedules and property rollback journals from ~/.mineserver-toolkit to ~/.voxelhelm on first launch and keeps the mst CLI alias.
-        </p>
+      </div>
+    </section>
+
+    <!-- 6. DOWNLOAD CENTER -->
+    <section id="downloads" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-en="Download Center" data-tr="İndirme Merkezi" data-ru="Центр загрузок">Download Center</h2>
+          <p data-en="Detected platform:" data-tr="Algılanan platform:" data-ru="Определена платформа:">Detected platform:</p>
+          <p class="pill accent" id="detected-os">Detecting...</p>
+        </div>
+
+        <div class="notice-banner" role="note">
+          <strong data-en="Unsigned Binaries &amp; Linux x64 Notice:" data-tr="İmzasız Paketler ve Linux x64 Notu:" data-ru="Важно о подписи и Linux x64:">Unsigned Binaries &amp; Linux x64 Notice:</strong>
+          <span data-en="All v1.1.0 binaries are currently unsigned (SignPath Foundation approval is pending). Windows SmartScreen may warn until signed — always verify SHA-256 against SHA256SUMS.txt. Note: v1.1.0 Linux x64 provides .tar.gz (x64 .AppImage/.deb were omitted by a CI filename glob and are fixed for v1.1.1)." data-tr="Tüm v1.1.0 ikili dosyaları şu anda imzasızdır (SignPath Foundation onayı bekleniyor). Windows SmartScreen uyarı verebilir — mutlaka SHA256SUMS.txt ile doğrulayın. Not: v1.1.0 Linux x64 için şu an yalnızca .tar.gz mevcuttur (.AppImage/.deb CI dosya adı filtresi nedeniyle atlandı, v1.1.1 için düzeltildi)." data-ru="Все бинарники v1.1.0 пока без цифровой подписи (ожидается одобрение SignPath). Проверяйте SHA-256 по SHA256SUMS.txt. Для Linux x64 в v1.1.0 доступен только .tar.gz (.AppImage/.deb исправлены для v1.1.1).">
+            All v1.1.0 binaries are currently unsigned (SignPath Foundation approval is pending). Windows SmartScreen may warn until signed — always verify SHA-256 against SHA256SUMS.txt. Note: v1.1.0 Linux x64 provides .tar.gz (x64 .AppImage/.deb were omitted by a CI filename glob and are fixed for v1.1.1).
+          </span>
+        </div>
+
+        <div class="dl-controls">
+          <div class="dl-platforms" role="group" aria-label="Platform filter">
+            <button type="button" class="dl-filter active" data-filter="all" data-en="All Packages (8)" data-tr="Tüm Paketler (8)" data-ru="Все пакеты (8)">All Packages (8)</button>
+            <button type="button" class="dl-filter" data-filter="win-x64">Windows x64</button>
+            <button type="button" class="dl-filter" data-filter="win-arm64">Windows ARM64</button>
+            <button type="button" class="dl-filter" data-filter="linux-x64">Linux x64</button>
+            <button type="button" class="dl-filter" data-filter="linux-arm64">Linux ARM64</button>
+          </div>
+          <div class="cta-row" style="margin-bottom:0;">
+            <a class="btn ghost btn-sm" href="https://github.com/Mustikx/VoxelHelm/releases/download/v1.1.0/SHA256SUMS.txt" target="_blank" rel="noopener noreferrer">SHA256SUMS.txt</a>
+            <a class="btn ghost btn-sm" href="https://github.com/Mustikx/VoxelHelm/releases" target="_blank" rel="noopener noreferrer" data-en="Older Versions (v1.0.1 / v1.0.0)" data-tr="Eski Sürümler (v1.0.1 / v1.0.0)" data-ru="Предыдущие версии (v1.0.1 / v1.0.0)">Older Versions (v1.0.1 / v1.0.0)</a>
+          </div>
+        </div>
+
+        <div class="dl-grid" id="dl-grid"></div>
+      </div>
+    </section>
+
+    <!-- 7. INSTALLATION GUIDE -->
+    <section id="install" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-en="Installation &amp; Quick Start" data-tr="Kurulum ve Hızlı Başlangıç" data-ru="Установка и быстрый старт">Installation &amp; Quick Start</h2>
+          <p data-en="Run VoxelHelm as a desktop app, an Electron-free headless web panel on Linux/VPS, or inside Docker." data-tr="VoxelHelm'i masaüstü uygulaması, Linux/VPS üzerinde Electron'suz headless web paneli veya Docker konteyneri olarak çalıştırın." data-ru="Запускайте VoxelHelm как настольное приложение, headless веб-панель на Linux/VPS или в Docker.">Run VoxelHelm as a desktop app, an Electron-free headless web panel on Linux/VPS, or inside Docker.</p>
+        </div>
+        <div class="two-col">
+          <article class="card">
+            <h3 data-en="From Source &amp; Headless Web Panel (Node.js 24+)" data-tr="Kaynaktan ve Headless Web Paneli (Node.js 24+)" data-ru="Из исходников и Headless-режим (Node.js 24+)">From Source &amp; Headless Web Panel (Node.js 24+)</h3>
+            <p style="margin-bottom:0.85rem;" data-en="Ideal for Linux VPS, Raspberry Pi / ARM64 boards, or macOS without Electron." data-tr="Linux VPS, Raspberry Pi / ARM64 veya macOS için idealdir." data-ru="Отлично подходит для Linux VPS, ARM64 и macOS без Electron.">Ideal for Linux VPS, Raspberry Pi / ARM64 boards, or macOS without Electron.</p>
+            <pre class="terminal">git clone https://github.com/Mustikx/VoxelHelm.git
+cd VoxelHelm
+npm ci
+npm run headless -- --port=48721 --data-dir=/var/lib/voxelhelm</pre>
+            <div class="cta-row" style="margin-top:0.75rem;margin-bottom:0;">
+              <button type="button" class="btn secondary btn-sm copy-btn" data-copy="git clone https://github.com/Mustikx/VoxelHelm.git && cd VoxelHelm && npm ci && npm run headless" data-en="Copy Command" data-tr="Komutu Kopyala" data-ru="Копировать команду">Copy Command</button>
+            </div>
+          </article>
+          <article class="card">
+            <h3 data-en="Docker Compose (Non-Root, 127.0.0.1)" data-tr="Docker Compose (Non-Root, 127.0.0.1)" data-ru="Docker Compose (Non-Root, 127.0.0.1)">Docker Compose (Non-Root, 127.0.0.1)</h3>
+            <p style="margin-bottom:0.85rem;" data-en="Runs as non-root user voxelhelm with Java 21 JRE and built-in /healthz check." data-tr="Kök olmayan voxelhelm kullanıcısı, Java 21 JRE ve yerleşik /healthz denetimi ile çalışır." data-ru="Запускается от непривилегированного пользователя с Java 21 JRE и проверкой /healthz.">Runs as non-root user voxelhelm with Java 21 JRE and built-in /healthz check.</p>
+            <pre class="terminal">docker compose up -d --build
+docker compose ps
+# Session URL is written with 0600 perms inside /data/headless-url.txt
+ssh -L 48721:127.0.0.1:48721 user@your-vps</pre>
+            <div class="cta-row" style="margin-top:0.75rem;margin-bottom:0;">
+              <button type="button" class="btn secondary btn-sm copy-btn" data-copy="docker compose up -d --build" data-en="Copy Command" data-tr="Komutu Kopyala" data-ru="Копировать команду">Copy Command</button>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. DOCUMENTATION & 10. CHANGELOG & 11. ROADMAP -->
+    <section id="docs" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-en="Documentation, Releases &amp; Roadmap" data-tr="Dokümantasyon, Sürümler ve Yol Haritası" data-ru="Документация, релизы и дорожная карта">Documentation, Releases &amp; Roadmap</h2>
+          <p data-en="Everything in the repository is openly documented and verifiable." data-tr="Depodaki tüm süreçler açıkça belgelenmiştir." data-ru="Вся документация открыта и доступна в репозитории.">Everything in the repository is openly documented and verifiable.</p>
+        </div>
+        <div class="cards">
+          <article class="card">
+            <span class="card-tag">DOCS</span>
+            <h3 data-en="Guides &amp; References" data-tr="Rehberler ve Başvuru" data-ru="Руководства">Guides &amp; References</h3>
+            <ul class="demo-list">
+              <li><a href="https://github.com/Mustikx/VoxelHelm/blob/main/docs/USAGE.md" target="_blank" rel="noopener noreferrer">docs/USAGE.md</a></li>
+              <li><a href="https://github.com/Mustikx/VoxelHelm/blob/main/docs/LINUX_HEADLESS.md" target="_blank" rel="noopener noreferrer">docs/LINUX_HEADLESS.md</a></li>
+              <li><a href="https://github.com/Mustikx/VoxelHelm/blob/main/docs/TROUBLESHOOTING.md" target="_blank" rel="noopener noreferrer">docs/TROUBLESHOOTING.md</a></li>
+              <li><a href="https://github.com/Mustikx/VoxelHelm/blob/main/docs/plugin-sdk.md" target="_blank" rel="noopener noreferrer">docs/plugin-sdk.md</a></li>
+            </ul>
+          </article>
+          <article class="card">
+            <span class="card-tag">CHANGELOG</span>
+            <h3 data-en="Release History" data-tr="Sürüm Geçmişi" data-ru="История версий">Release History</h3>
+            <ul class="demo-list">
+              <li><strong>v1.1.0 (2026-12-14):</strong> Linux/ARM64 headless, Docker, systemd, 106-rule Doctor, `.mrpack` export, multi-server groups.</li>
+              <li><strong>v1.0.1 (2026-12-06):</strong> CodeQL ReDoS remediation, least-privilege CI, strict payload/Java validation.</li>
+              <li><strong>v1.0.0 (2026-12-06):</strong> VoxelHelm rebrand, SHA-256 backup manifest, typed properties, spark TPS.</li>
+            </ul>
+          </article>
+          <article class="card">
+            <span class="card-tag">ROADMAP</span>
+            <h3 data-en="Upcoming Milestones" data-tr="Yaklaşan Hedefler" data-ru="Дорожная карта">Upcoming Milestones</h3>
+            <ul class="demo-list">
+              <li><strong>v1.1.1:</strong> Linux x64 `.AppImage`/`.deb`/`.rpm` CI artifacts, SignPath code signing, native Linux host verification.</li>
+              <li><strong>v1.2.0:</strong> macOS `.dmg` builds, Bedrock &amp; GeyserMC presets, datapack/region tools.</li>
+              <li><a href="https://github.com/Mustikx/VoxelHelm/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer">ROADMAP.md</a></li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. FAQ -->
+    <section id="faq" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-en="Frequently Asked Questions" data-tr="Sıkça Sorulan Sorular" data-ru="Частые вопросы">Frequently Asked Questions</h2>
+        </div>
+        <div class="faq-list">
+          <details class="faq">
+            <summary data-en="Why does Windows SmartScreen warn when I run the installer?" data-tr="Windows SmartScreen neden uyarı veriyor?" data-ru="Почему Windows SmartScreen показывает предупреждение?">Why does Windows SmartScreen warn when I run the installer?</summary>
+            <p data-en="VoxelHelm's Windows binaries are currently unsigned while our SignPath Foundation open-source code signing application is pending. Always verify the SHA-256 checksum against SHA256SUMS.txt or build directly from source with npm ci && npm run desktop." data-tr="SignPath Foundation açık kaynak kod imzalama başvurumuz onay aşamasında olduğu için Windows paketleri şu an imzasızdır. İndirdiğiniz dosyayı mutlaka SHA256SUMS.txt ile doğrulayın veya kaynaktan çalıştırın." data-ru="Бинарные файлы Windows пока не имеют цифровой подписи, пока заявка в SignPath Foundation находится на рассмотрении. Всегда проверяйте SHA-256 по файлу SHA256SUMS.txt.">VoxelHelm's Windows binaries are currently unsigned while our SignPath Foundation open-source code signing application is pending. Always verify the SHA-256 checksum against SHA256SUMS.txt or build directly from source with npm ci && npm run desktop.</p>
+          </details>
+          <details class="faq">
+            <summary data-en="Does VoxelHelm bundle Java or Minecraft server JARs?" data-tr="VoxelHelm içinde Java veya Minecraft sunucu JAR dosyası geliyor mu?" data-ru="Включает ли VoxelHelm Java или серверные JAR-файлы Minecraft?">Does VoxelHelm bundle Java or Minecraft server JARs?</summary>
+            <p data-en="No. VoxelHelm does not redistribute Mojang/Microsoft binaries or Oracle/Adoptium JDKs inside its installers. You can use your existing Java installation or run voxelhelm java-install 21 to download Temurin JRE on demand, and explicitly accept the Minecraft EULA." data-tr="Hayır. VoxelHelm kurulum paketleri Mojang/Microsoft veya Java ikililerini içermez. Mevcut Java'nızı kullanabilir veya voxelhelm java-install 21 ile isteğe bağlı Temurin JRE indirebilirsiniz." data-ru="Нет. VoxelHelm не распространяет файлы Mojang/Microsoft или Java. Вы можете использовать установленную Java или загрузить Temurin JRE командой voxelhelm java-install 21.">No. VoxelHelm does not redistribute Mojang/Microsoft binaries or Oracle/Adoptium JDKs inside its installers. You can use your existing Java installation or run voxelhelm java-install 21 to download Temurin JRE on demand, and explicitly accept the Minecraft EULA.</p>
+          </details>
+          <details class="faq">
+            <summary data-en="Does VoxelHelm collect analytics or phone home?" data-tr="VoxelHelm telemetri veya analitik verisi topluyor mu?" data-ru="Собирает ли VoxelHelm телеметрию или аналитику?">Does VoxelHelm collect analytics or phone home?</summary>
+            <p data-en="No. VoxelHelm has zero telemetry, zero analytics, and zero background update checks. External network requests happen only when you trigger them (Modrinth/CurseForge searches, distribution downloads, SSH, or optional AI)." data-tr="Hayır. Sıfır telemetri ve sıfır arka plan güncelleme kontrolü vardır. Dış ağ istekleri yalnızca siz tetiklediğinizde (Modrinth/CurseForge araması, SSH vb.) yapılır." data-ru="Нет. В VoxelHelm полностью отсутствует телеметрия, аналитика и фоновые проверки обновлений. Внешние запросы выполняются только по вашему явному действию.">No. VoxelHelm has zero telemetry, zero analytics, and zero background update checks. External network requests happen only when you trigger them (Modrinth/CurseForge searches, distribution downloads, SSH, or optional AI).</p>
+          </details>
+          <details class="faq">
+            <summary data-en="Where are Linux x64 .AppImage and .deb packages for v1.1.0?" data-tr="v1.1.0 için Linux x64 .AppImage ve .deb paketleri nerede?" data-ru="Где пакеты .AppImage и .deb для Linux x64 в v1.1.0?">Where are Linux x64 .AppImage and .deb packages for v1.1.0?</summary>
+            <p data-en="In v1.1.0, the CI upload glob missed electron-builder's x86_64/amd64 filenames on Linux x64, so only VoxelHelm-v1.1.0-Linux-x64.tar.gz was attached. The CI glob is fixed for the next release; meanwhile use the .tar.gz archive, Docker Compose, or npm run headless." data-tr="v1.1.0 sürümünde CI dosya filtresi electron-builder'ın x86_64/amd64 dosya adlarını yakalayamadığı için yalnızca .tar.gz yüklendi. Sonraki sürüm için düzeltildi; şimdilik .tar.gz, Docker Compose veya npm run headless kullanabilirsiniz." data-ru="В v1.1.0 фильтр CI пропустил имена файлов x86_64/amd64 для Linux x64, поэтому прикреплён только .tar.gz. Это исправлено для следующего релиза; пока используйте .tar.gz, Docker Compose или npm run headless.">In v1.1.0, the CI upload glob missed electron-builder's x86_64/amd64 filenames on Linux x64, so only VoxelHelm-v1.1.0-Linux-x64.tar.gz was attached. The CI glob is fixed for the next release; meanwhile use the .tar.gz archive, Docker Compose, or npm run headless.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- 12. CONTRIBUTING & 13. SECURITY & 14. PRIVACY -->
+    <section id="security" class="section">
+      <div class="container two-col">
+        <article class="card">
+          <span class="card-tag">SECURITY &amp; CODE SIGNING</span>
+          <h3 data-en="Security Architecture &amp; Privacy" data-tr="Güvenlik Mimarisi ve Gizlilik" data-ru="Безопасность и конфиденциальность">Security Architecture &amp; Privacy</h3>
+          <p style="margin-bottom:0.75rem;" data-en="Sandboxed Electron renderer (nodeIntegration: false, contextIsolation: true), strict CSP (script-src 'self', style-src 'self'), loopback-only default listener (127.0.0.1) with constant-time token auth and HTTP 429 rate limiting, and 0 open CodeQL alerts." data-tr="Korumalı Electron renderer, katı CSP, varsayılan yalnızca 127.0.0.1 dinleme, sabit zamanlı token doğrulaması, HTTP 429 hız sınırlama ve 0 açık CodeQL uyarısı." data-ru="Изолированный Electron renderer, строгий CSP, прослушивание только 127.0.0.1 по умолчанию, защита от перебора (HTTP 429) и 0 открытых предупреждений CodeQL.">Sandboxed Electron renderer (nodeIntegration: false, contextIsolation: true), strict CSP (script-src 'self', style-src 'self'), loopback-only default listener (127.0.0.1) with constant-time token auth and HTTP 429 rate limiting, and 0 open CodeQL alerts.</p>
+          <div class="footer-links">
+            <a href="https://github.com/Mustikx/VoxelHelm/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a>
+            <a href="https://github.com/Mustikx/VoxelHelm/blob/main/CODE_SIGNING_POLICY.md" target="_blank" rel="noopener noreferrer">CODE_SIGNING_POLICY.md</a>
+            <a href="https://github.com/Mustikx/VoxelHelm/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">PRIVACY.md</a>
+          </div>
+        </article>
+        <article class="card">
+          <span class="card-tag">OPEN SOURCE</span>
+          <h3 data-en="Contribute to VoxelHelm" data-tr="VoxelHelm'e Katkıda Bulunun" data-ru="Участие в разработке">Contribute to VoxelHelm</h3>
+          <p style="margin-bottom:0.75rem;" data-en="Licensed under MIT. Contributions are welcome across diagnostic rules (src/doctor-rules.js), translations (src/ui/strings.js), Linux/Docker validation, and documentation." data-tr="MIT lisansı altındadır. Tanılama kuralları, çeviriler, Linux/Docker testleri ve dokümantasyon katkılarınız beklenir." data-ru="Лицензия MIT. Приветствуются вклады в правила диагностики, переводы, тестирование Linux/Docker и документацию.">Licensed under MIT. Contributions are welcome across diagnostic rules (src/doctor-rules.js), translations (src/ui/strings.js), Linux/Docker validation, and documentation.</p>
+          <div class="footer-links">
+            <a href="https://github.com/Mustikx/VoxelHelm/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">CONTRIBUTING.md</a>
+            <a href="https://github.com/Mustikx/VoxelHelm/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+            <a href="https://github.com/Mustikx/VoxelHelm/discussions" target="_blank" rel="noopener noreferrer">Discussions</a>
+          </div>
+        </article>
       </div>
     </section>
   </main>
 
   <footer class="footer">
-    <div class="container footer-inner">
+    <div class="container footer-grid">
       <div>
-        <strong>VoxelHelm</strong> · <a href="https://github.com/Mustikx/VoxelHelm/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a> · Copyright (c) 2026 VoxelHelm contributors (formerly MineServer Toolkit)
+        <strong>VoxelHelm</strong> · MIT License ·
+        <span data-en="NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT." data-tr="RESMİ BİR MINECRAFT ÜRÜNÜ DEĞİLDİR. MOJANG VEYA MICROSOFT TARAFINDAN ONAYLANMAMIŞTIR." data-ru="НЕ ЯВЛЯЕТСЯ ОФИЦИАЛЬНЫМ ПРОДУКТОМ MINECRAFT. НЕ ОДОБРЕНО И НЕ СВЯЗАНО С MOJANG ИЛИ MICROSOFT.">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</span>
       </div>
       <div class="footer-links">
-        <a href="https://github.com/Mustikx/VoxelHelm" target="_blank" rel="noopener noreferrer">Repository</a>
-        <a href="https://github.com/Mustikx/VoxelHelm/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a>
-        <a href="https://github.com/Mustikx/VoxelHelm/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
-        <a href="https://github.com/Mustikx/VoxelHelm/blob/main/CODE_SIGNING_POLICY.md" target="_blank" rel="noopener noreferrer">Code Signing Policy</a>
-        <a href="https://github.com/Mustikx/VoxelHelm/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy</a>
-        <a href="https://github.com/Mustikx/VoxelHelm/blob/main/docs/USAGE.md" target="_blank" rel="noopener noreferrer">Docs</a>
+        <a href="https://github.com/Mustikx/VoxelHelm" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/Mustikx/VoxelHelm/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/Mustikx/VoxelHelm/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+        <a href="https://github.com/Mustikx/VoxelHelm/security/advisories" target="_blank" rel="noopener noreferrer">Security</a>
       </div>
-      <p class="disclaimer" data-en="Independent open-source software. NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT." data-tr="Bağımsız açık kaynak yazılımdır. RESMİ BİR MINECRAFT ÜRÜNÜ DEĞİLDİR; MOJANG VEYA MICROSOFT İLE İLİŞKİLİ DEĞİLDİR.">
-        Independent open-source software. NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
-      </p>
     </div>
   </footer>
 
-  <div id="lightbox" class="lightbox" hidden aria-modal="true" role="dialog" aria-label="Screenshot preview">
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-labelledby="lightbox-caption">
     <div class="lightbox-backdrop"></div>
-    <div class="lightbox-panel">
-      <div class="lightbox-head">
-        <span id="lightbox-caption"></span>
-        <button type="button" id="lightbox-close" aria-label="Close">×</button>
-      </div>
+    <div class="lightbox-dialog">
       <img id="lightbox-img" src="" alt="" />
+      <div class="lightbox-bar">
+        <span id="lightbox-caption"></span>
+        <button type="button" class="btn secondary btn-sm" id="lightbox-close" data-en="Close" data-tr="Kapat" data-ru="Закрыть">Close</button>
+      </div>
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js" defer></script>
 </body>
 </html>
